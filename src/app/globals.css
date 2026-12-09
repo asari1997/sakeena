@@ -7,3 +7,14 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
+
+.font-arabic {
+  font-family: var(--font-arabic-uthmani), 'KFGQPC Uthmanic Script HAFS',
+    'Traditional Arabic', 'Scheherazade New', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+}
+
+.font-arabic-naskh {
+  font-family: var(--font-arabic-naskh), 'Traditional Arabic', 'Amiri', serif;
+  font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+}

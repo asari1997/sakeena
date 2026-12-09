@@ -13,6 +13,7 @@ import {
   EyeOff,
   ArrowRight,
   AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 
 export default function RegisterPage() {
@@ -23,18 +24,20 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setErrorMsg(null);
+    setInfoMsg(null);
 
     const { data, error } = await supabase.auth.signUp({
-      email,
+      email: email.trim(),
       password,
       options: {
         data: {
-          full_name: fullName,
+          full_name: fullName.trim(),
         },
       },
     });
@@ -46,12 +49,11 @@ export default function RegisterPage() {
     }
 
     if (data.user) {
-      localStorage.setItem('sakeena_pending_name', fullName);
-      
-      // Jika Confirm Email di Supabase masih aktif, data.session akan null
+      localStorage.setItem('sakeena_pending_name', fullName.trim());
+
       if (!data.session) {
-        setErrorMsg(
-          'Pendaftaran berhasil! Silakan cek inbox/spam email Anda untuk verifikasi akun sebelum masuk.'
+        setInfoMsg(
+          'Pendaftaran berhasil! Silakan cek inbox atau folder spam email Anda untuk verifikasi akun sebelum masuk.'
         );
         setLoading(false);
         return;
@@ -62,20 +64,27 @@ export default function RegisterPage() {
   };
 
   return (
-    <div>
+    <div className="w-full antialiased">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-stone-800">
           Buat Akun Baru
         </h1>
-        <p className="mt-1.5 text-sm text-stone-500">
-          Mulai bangun ruang digital yang rapi untuk keluarga Anda.
+        <p className="mt-1.5 text-xs sm:text-sm font-normal text-stone-500 leading-relaxed">
+          Mulai bangun ruang digital yang rapi dan hangat untuk keluarga Anda.
         </p>
       </div>
 
       {errorMsg && (
-        <div className="mb-5 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700">
+        <div className="mb-5 flex items-start gap-2.5 rounded-2xl bg-rose-50 border border-rose-200/80 p-3.5 text-xs text-rose-700 leading-relaxed">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {infoMsg && (
+        <div className="mb-5 flex items-start gap-2.5 rounded-2xl bg-[#EBF3EF] border border-[#3B665A]/25 p-3.5 text-xs text-[#2F5249] leading-relaxed">
+          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#3B665A]" />
+          <span>{infoMsg}</span>
         </div>
       )}
 
@@ -89,10 +98,11 @@ export default function RegisterPage() {
             <input
               type="text"
               required
-              placeholder="Contoh: Ayah / Ibu / Nama Anda"
+              autoComplete="name"
+              placeholder="Contoh: Fulan / Fulanah"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+              className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
             />
           </div>
         </div>
@@ -106,10 +116,11 @@ export default function RegisterPage() {
             <input
               type="email"
               required
-              placeholder="nama@domain.com"
+              autoComplete="email"
+              placeholder="nama@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+              className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
             />
           </div>
         </div>
@@ -124,15 +135,16 @@ export default function RegisterPage() {
               type={showPassword ? 'text' : 'password'}
               required
               minLength={6}
+              autoComplete="new-password"
               placeholder="Minimal 6 karakter"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-11 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+              className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-11 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 cursor-pointer"
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-stone-400 hover:text-stone-600 rounded-xl cursor-pointer"
               aria-label="Tampilkan atau sembunyikan kata sandi"
             >
               {showPassword ? (
@@ -147,7 +159,7 @@ export default function RegisterPage() {
         <button
           type="submit"
           disabled={loading}
-          className="mt-2 w-full flex items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-sm font-semibold text-white shadow-md shadow-teal-900/10 hover:bg-teal-800 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+          className="mt-2 w-full flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] py-3.5 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(45,82,72,0.45)] hover:bg-[#31554B] disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
         >
           {loading ? (
             <>
@@ -168,7 +180,7 @@ export default function RegisterPage() {
           Sudah punya akun Sakeena?{' '}
           <Link
             href="/login"
-            className="font-semibold text-teal-700 hover:text-teal-800 hover:underline"
+            className="font-semibold text-[#3B665A] hover:text-[#2F5249] hover:underline"
           >
             Masuk di sini
           </Link>

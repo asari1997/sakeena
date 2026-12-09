@@ -28,12 +28,14 @@ export default function LoginPage() {
     setErrorMsg(null);
 
     const { data, error } = await supabase.auth.signInWithPassword({
-      email,
+      email: email.trim(),
       password,
     });
 
     if (error) {
-      setErrorMsg('Email atau kata sandi tidak sesuai. Silakan periksa kembali.');
+      setErrorMsg(
+        'Email atau kata sandi tidak sesuai. Silakan periksa kembali.'
+      );
       setLoading(false);
       return;
     }
@@ -43,7 +45,7 @@ export default function LoginPage() {
         .from('family_members')
         .select('id, family_id, full_name, role, families(name, invite_code)')
         .eq('id', data.user.id)
-        .single();
+        .maybeSingle();
 
       if (memberData && memberData.family_id) {
         const familyInfo = Array.isArray(memberData.families)
@@ -69,18 +71,18 @@ export default function LoginPage() {
   };
 
   return (
-    <div>
+    <div className="w-full antialiased">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-stone-800">
           Selamat Datang Kembali
         </h1>
-        <p className="mt-1.5 text-sm text-stone-500">
+        <p className="mt-1.5 text-xs sm:text-sm font-normal text-stone-500 leading-relaxed">
           Masuk untuk mengakses dashboard dan catatan keluarga Anda.
         </p>
       </div>
 
       {errorMsg && (
-        <div className="mb-5 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700">
+        <div className="mb-5 flex items-start gap-2.5 rounded-2xl bg-rose-50 border border-rose-200/80 p-3.5 text-xs text-rose-700 leading-relaxed">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
@@ -96,10 +98,11 @@ export default function LoginPage() {
             <input
               type="email"
               required
-              placeholder="nama@domain.com"
+              autoComplete="email"
+              placeholder="nama@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+              className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
             />
           </div>
         </div>
@@ -113,15 +116,16 @@ export default function LoginPage() {
             <input
               type={showPassword ? 'text' : 'password'}
               required
+              autoComplete="current-password"
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-11 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+              className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-11 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 cursor-pointer"
+              className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-stone-400 hover:text-stone-600 rounded-xl cursor-pointer"
               aria-label="Tampilkan atau sembunyikan kata sandi"
             >
               {showPassword ? (
@@ -136,7 +140,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="mt-2 w-full flex items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-sm font-semibold text-white shadow-md shadow-teal-900/10 hover:bg-teal-800 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+          className="mt-2 w-full flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] py-3.5 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(45,82,72,0.45)] hover:bg-[#31554B] disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
         >
           {loading ? (
             <>
@@ -157,7 +161,7 @@ export default function LoginPage() {
           Belum punya akun?{' '}
           <Link
             href="/register"
-            className="font-semibold text-teal-700 hover:text-teal-800 hover:underline"
+            className="font-semibold text-[#3B665A] hover:text-[#2F5249] hover:underline"
           >
             Daftar gratis sekarang
           </Link>

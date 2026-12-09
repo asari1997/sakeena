@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import * as webpush from 'web-push';
+import { Coordinates, CalculationMethod, PrayerTimes } from 'adhan';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,13 @@ interface PushSubscriptionRow {
   auth: string;
 }
 
+type ReminderType =
+  | 'daily'
+  | 'weekly'
+  | 'prayer'
+  | 'zikir_pagi'
+  | 'zikir_petang';
+
 function getJakartaTimeInfo() {
   const now = new Date();
   const jakartaDate = new Date(
@@ -24,9 +32,65 @@ function getJakartaTimeInfo() {
   const dd = String(jakartaDate.getDate()).padStart(2, '0');
 
   return {
+    now,
+    jakartaDate,
     todayStr: `${yyyy}-${mm}-${dd}`,
-    dayOfWeek: jakartaDate.getDay(), // 0 = Minggu, 1 = Senin
+    dayOfWeek: jakartaDate.getDay(), // 0 = Minggu
     hour: jakartaDate.getHours(),
+    minute: jakartaDate.getMinutes(),
+  };
+}
+
+function formatHHMMJakarta(date: Date): string {
+  return date.toLocaleTimeString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+// Hitung jadwal sholat Kemenag RI (Fajr 20°, Isya 18°) - Default koordinat Sleman, DIY
+function getTodayPrayerWindow(
+  now: Date,
+  lat = -7.716,
+  lon = 110.355
+): {
+  activePrayer: { key: string; label: string; timeStr: string } | null;
+  fajrStr: string;
+  maghribStr: string;
+} {
+  const coords = new Coordinates(lat, lon);
+  const params = CalculationMethod.Singapore();
+  params.fajrAngle = 20;
+  params.ishaAngle = 18;
+
+  const times = new PrayerTimes(coords, now, params);
+  const prayers = [
+    { key: 'fajr', label: 'Subuh', time: times.fajr },
+    { key: 'dhuhr', label: 'Dzuhur', time: times.dhuhr },
+    { key: 'asr', label: 'Ashar', time: times.asr },
+    { key: 'maghrib', label: 'Maghrib', time: times.maghrib },
+    { key: 'isha', label: 'Isya', time: times.isha },
+  ];
+
+  const nowMs = now.getTime();
+  // Window 10 menit (0 s.d. < 10 menit setelah adzan) agar cocok dengan cron interval 10 menit
+  const matched = prayers.find((p) => {
+    const diffMs = nowMs - p.time.getTime();
+    return diffMs >= 0 && diffMs < 10 * 60 * 1000;
+  });
+
+  return {
+    activePrayer: matched
+      ? {
+          key: matched.key,
+          label: matched.label,
+          timeStr: formatHHMMJakarta(matched.time),
+        }
+      : null,
+    fajrStr: formatHHMMJakarta(times.fajr),
+    maghribStr: formatHHMMJakarta(times.maghrib),
   };
 }
 
@@ -69,15 +133,34 @@ export async function GET(request: NextRequest) {
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // 3. Tentukan jenis pengingat: 'daily' atau 'weekly'
+    // 3. Tentukan jenis pengingat
     const { searchParams } = new URL(request.url);
-    const { todayStr, dayOfWeek } = getJakartaTimeInfo();
-    const requestedType = searchParams.get('type');
-    const reminderType: 'daily' | 'weekly' =
+    const { now, todayStr, dayOfWeek } = getJakartaTimeInfo();
+    const requestedType = searchParams.get('type') as ReminderType | null;
+
+    let reminderType: ReminderType = 'daily';
+    if (
       requestedType === 'weekly' ||
-      (requestedType !== 'daily' && dayOfWeek === 0)
-        ? 'weekly'
-        : 'daily';
+      requestedType === 'prayer' ||
+      requestedType === 'zikir_pagi' ||
+      requestedType === 'zikir_petang' ||
+      requestedType === 'daily'
+    ) {
+      reminderType = requestedType;
+    } else if (dayOfWeek === 0) {
+      reminderType = 'weekly';
+    }
+
+    // Jika mode 'prayer', cek dulu apakah sekarang masuk jendela waktu sholat
+    const prayerInfo = getTodayPrayerWindow(now);
+    if (reminderType === 'prayer' && !prayerInfo.activePrayer) {
+      return NextResponse.json({
+        ok: true,
+        type: 'prayer',
+        sent: 0,
+        message: 'Belum masuk jendela waktu sholat wajib.',
+      });
+    }
 
     // 4. Ambil seluruh langganan Web Push aktif
     const { data: subscriptions, error: subError } = await supabase
@@ -97,41 +180,56 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 5. Kelompokkan berdasarkan family_id agar query aktivitas keluarga efisien
+    // 5. Kelompokkan berdasarkan family_id untuk ringkasan harian
     const familyIds = Array.from(
       new Set((subscriptions as PushSubscriptionRow[]).map((s) => s.family_id))
     );
 
     const familySummaryMap = new Map<
       string,
-      { meals: number; pendingTasks: number; pendingCart: number }
+      {
+        meals: number;
+        pendingTasks: number;
+        pendingCart: number;
+        recentChats: number;
+      }
     >();
 
     if (reminderType === 'daily') {
-      const [{ data: activities }, { data: shopping }] = await Promise.all([
-        supabase
-          .from('family_activities')
-          .select('family_id, activity_type, is_completed')
-          .in('family_id', familyIds)
-          .eq('scheduled_date', todayStr)
-          .is('deleted_at', null),
-        supabase
-          .from('shopping_items')
-          .select('family_id')
-          .in('family_id', familyIds)
-          .neq('status', 'purchased')
-          .is('deleted_at', null),
-      ]);
+      const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+
+      const [{ data: activities }, { data: shopping }, { data: chats }] =
+        await Promise.all([
+          supabase
+            .from('family_activities')
+            .select('family_id, activity_type, is_completed')
+            .in('family_id', familyIds)
+            .eq('scheduled_date', todayStr)
+            .is('deleted_at', null),
+          supabase
+            .from('shopping_items')
+            .select('family_id')
+            .in('family_id', familyIds)
+            .neq('status', 'purchased')
+            .is('deleted_at', null),
+          supabase
+            .from('family_messages')
+            .select('family_id')
+            .in('family_id', familyIds)
+            .gte('created_at', since24h),
+        ]);
 
       for (const fid of familyIds) {
         const famActs = (activities || []).filter((a) => a.family_id === fid);
         const famCart = (shopping || []).filter((s) => s.family_id === fid);
+        const famChats = (chats || []).filter((c) => c.family_id === fid);
         familySummaryMap.set(fid, {
           meals: famActs.filter((a) => a.activity_type === 'meal_plan').length,
           pendingTasks: famActs.filter(
             (a) => a.activity_type !== 'meal_plan' && !a.is_completed
           ).length,
           pendingCart: famCart.length,
+          recentChats: famChats.length,
         });
       }
     }
@@ -150,7 +248,28 @@ export async function GET(request: NextRequest) {
           url: string;
         };
 
-        if (reminderType === 'weekly') {
+        if (reminderType === 'prayer' && prayerInfo.activePrayer) {
+          payload = {
+            title: `Waktu ${prayerInfo.activePrayer.label} (${prayerInfo.activePrayer.timeStr}) • Sakeena`,
+            body: `Telah masuk waktu sholat ${prayerInfo.activePrayer.label}. Mari tunaikan sholat tepat waktu.`,
+            tag: `sakeena-prayer-${todayStr}-${prayerInfo.activePrayer.key}`,
+            url: '/sholat',
+          };
+        } else if (reminderType === 'zikir_pagi') {
+          payload = {
+            title: 'Waktunya Zikir Pagi • Sakeena',
+            body: 'Awali aktivitas pagi dengan membaca Zikir Pagi agar hati tenang dan terlindungi.',
+            tag: `sakeena-zikir-pagi-${todayStr}`,
+            url: '/zikir',
+          };
+        } else if (reminderType === 'zikir_petang') {
+          payload = {
+            title: 'Waktunya Zikir Petang • Sakeena',
+            body: 'Luangkan sejenak membaca Zikir Petang menjelang sore & malam hari.',
+            tag: `sakeena-zikir-petang-${todayStr}`,
+            url: '/zikir',
+          };
+        } else if (reminderType === 'weekly') {
           payload = {
             title: 'Perencanaan Pekanan • Sakeena',
             body: 'Waktunya menyusun Meal Plan mingguan, cek stok dapur, dan jadwal bintang anak.',
@@ -162,12 +281,18 @@ export async function GET(request: NextRequest) {
             meals: 0,
             pendingTasks: 0,
             pendingCart: 0,
+            recentChats: 0,
           };
+
+          const chatNote =
+            stats.recentChats > 0
+              ? ` • ${stats.recentChats} pesan obrolan keluarga.`
+              : '.';
 
           const bodyText =
             stats.meals > 0 || stats.pendingTasks > 0
-              ? `Hari ini ada ${stats.meals} rencana menu masak, ${stats.pendingTasks} agenda/tugas, dan ${stats.pendingCart} item di keranjang belanja.`
-              : 'Selamat pagi! Yuk cek jadwal keluarga dan rencana menu masak hari ini.';
+              ? `Subuh ${prayerInfo.fajrStr}, Maghrib ${prayerInfo.maghribStr}. Ada ${stats.meals} menu masak, ${stats.pendingTasks} agenda, & ${stats.pendingCart} item belanja${chatNote}`
+              : `Subuh ${prayerInfo.fajrStr} • Maghrib ${prayerInfo.maghribStr}. Yuk awali hari dengan zikir pagi & cek agenda keluarga${chatNote}`;
 
           payload = {
             title: 'Ringkasan Hari Ini • Sakeena',
@@ -195,7 +320,6 @@ export async function GET(request: NextRequest) {
             typeof err === 'object' && err !== null && 'statusCode' in err
               ? Number((err as { statusCode?: number }).statusCode)
               : 0;
-          // Hapus endpoint yang sudah tidak valid / dicabut izinnya oleh pengguna
           if (statusCode === 404 || statusCode === 410) {
             staleSubscriptionIds.push(sub.id);
           }
@@ -214,6 +338,7 @@ export async function GET(request: NextRequest) {
       ok: true,
       date: todayStr,
       type: reminderType,
+      prayer: prayerInfo.activePrayer?.label || null,
       sent: sentCount,
       failed: failedCount,
       cleaned: staleSubscriptionIds.length,
@@ -222,5 +347,78 @@ export async function GET(request: NextRequest) {
     const message =
       error instanceof Error ? error.message : 'Internal server error';
     return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
+    const vapidSubject =
+      process.env.VAPID_SUBJECT || 'mailto:admin@sakeena.app';
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseServiceKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!vapidPublicKey || !vapidPrivateKey || !supabaseUrl || !supabaseServiceKey) {
+      return NextResponse.json({ ok: false }, { status: 500 });
+    }
+
+    const body = await request.json();
+    const { familyId, senderId, senderName, topic, content } = body as {
+      familyId?: string;
+      senderId?: string;
+      senderName?: string;
+      topic?: string;
+      content?: string;
+    };
+
+    if (!familyId || !senderId || !content) {
+      return NextResponse.json({ error: 'Data pesan tidak lengkap' }, { status: 400 });
+    }
+
+    webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
+    const supabase = createClient(supabaseUrl, supabaseServiceKey);
+
+    // Ambil perangkat milik anggota keluarga LAINNYA (kecuali pengirim pesan)
+    const { data: subscriptions } = await supabase
+      .from('push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .eq('family_id', familyId)
+      .neq('member_id', senderId);
+
+    if (!subscriptions || subscriptions.length === 0) {
+      return NextResponse.json({ ok: true, sent: 0 });
+    }
+
+    const payload = JSON.stringify({
+      title: `${senderName || 'Keluarga'} (${topic || 'Obrolan'}) • Sakeena`,
+      body: content.length > 110 ? `${content.slice(0, 107)}...` : content,
+      tag: `sakeena-chat-${familyId}`,
+      url: '/obrolan',
+    });
+
+    let sent = 0;
+    await Promise.all(
+      subscriptions.map(async (sub) => {
+        try {
+          await webpush.sendNotification(
+            {
+              endpoint: sub.endpoint,
+              keys: { p256dh: sub.p256dh, auth: sub.auth },
+            },
+            payload
+          );
+          sent += 1;
+        } catch {
+          // Abaikan subscription kadaluarsa (akan dibersihkan oleh cron GET)
+        }
+      })
+    );
+
+    return NextResponse.json({ ok: true, sent });
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

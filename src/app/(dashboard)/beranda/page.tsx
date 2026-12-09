@@ -38,6 +38,10 @@ import {
   CalendarPlus,
   PenLine,
   RefreshCw,
+  Clock,
+  BookOpenCheck,
+  MessageCircleHeart,
+  Target,
 } from 'lucide-react';
 
 interface MemberProfile {
@@ -51,28 +55,64 @@ interface MemberProfile {
 
 const COMPLEMENTARY_SHORTCUTS = [
   {
+    label: 'Sholat',
+    shortMobile: 'Sholat',
+    desc: 'Adzan & pengingat',
+    href: '/sholat',
+    icon: Clock,
+    bg: 'bg-[#3B665A]',
+  },
+  {
+    label: 'Zikir Pagi Petang',
+    shortMobile: 'Zikir',
+    desc: 'Bacaan & tasbih',
+    href: '/zikir',
+    icon: BookOpenCheck,
+    bg: 'bg-[#4E7A6D]',
+  },
+  {
+    label: 'Obrolan Keluarga',
+    shortMobile: 'Obrolan',
+    desc: 'Diskusi bersama',
+    href: '/obrolan',
+    icon: MessageCircleHeart,
+    bg: 'bg-[#5A7D8A]',
+  },
+  {
+    label: 'Target & Impian',
+    shortMobile: 'Impian',
+    desc: 'Progres harapan',
+    href: '/impian',
+    icon: Target,
+    bg: 'bg-[#B08358]',
+  },
+  {
     label: 'Jurnal',
+    shortMobile: 'Jurnal',
     desc: 'Catatan & momen',
     href: '/jurnal',
     icon: BookHeart,
     bg: 'bg-[#5B8275]',
   },
   {
-    label: 'Laporan',
-    desc: 'Grafik pos dana',
-    href: '/keuangan/laporan',
-    icon: BarChart3,
-    bg: 'bg-[#7A9478]',
-  },
-  {
     label: 'Berdua',
+    shortMobile: 'Berdua',
     desc: 'Ruang pasangan',
     href: '/berdua',
     icon: Heart,
     bg: 'bg-[#B57B82]',
   },
   {
+    label: 'Laporan',
+    shortMobile: 'Laporan',
+    desc: 'Grafik pos dana',
+    href: '/keuangan/laporan',
+    icon: BarChart3,
+    bg: 'bg-[#7A9478]',
+  },
+  {
     label: 'Pengaturan',
+    shortMobile: 'Pengaturan',
     desc: 'Ruang & pos',
     href: '/pengaturan',
     icon: Settings,
@@ -430,9 +470,10 @@ export default function BerandaPage() {
         </div>
       </section>
 
-      {/* 2. PINTASAN PELENGKAP */}
+      {/* 2. PINTASAN PELENGKAP (8 ITEM: GRID 4x2 DI MOBILE & 4x2 DI DESKTOP) */}
       <section aria-label="Pintasan Fitur">
-        <div className="grid grid-cols-4 gap-3 px-1 md:hidden">
+        {/* Tampilan Mobile: Grid 4x2 Ikonik */}
+        <div className="grid grid-cols-4 gap-x-3 gap-y-4 px-1 md:hidden">
           {COMPLEMENTARY_SHORTCUTS.map((item) => {
             const Icon = item.icon;
             return (
@@ -447,21 +488,22 @@ export default function BerandaPage() {
                   <Icon className="h-5 w-5" strokeWidth={1.75} />
                 </div>
                 <span className="text-xs font-medium text-stone-700 leading-tight">
-                  {item.label}
+                  {item.shortMobile}
                 </span>
               </Link>
             );
           })}
         </div>
 
-        <div className="hidden md:grid md:grid-cols-4 gap-4">
+        {/* Tampilan Desktop: Grid 4x2 Kartu Horizontal Rapi */}
+        <div className="hidden md:grid md:grid-cols-4 gap-3.5">
           {COMPLEMENTARY_SHORTCUTS.map((item) => {
             const Icon = item.icon;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className="group flex items-center gap-3.5 rounded-2xl bg-white p-4 border border-stone-200/75 hover:border-[#6B9080] transition-all"
+                className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/75 hover:border-[#6B9080] transition-all"
               >
                 <div
                   className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.bg} text-white shrink-0 transition-transform duration-200 group-hover:scale-105`}

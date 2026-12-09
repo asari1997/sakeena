@@ -11,7 +11,10 @@ import {
   KeyRound,
   AlertCircle,
   ArrowRight,
+  Users,
 } from 'lucide-react';
+
+const ROLE_PRESETS = ['Suami', 'Istri', 'Anak', 'Orang Tua'];
 
 function generateInviteCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -28,7 +31,7 @@ export default function OnboardingPage() {
   const [memberName, setMemberName] = useState('');
   const [familyName, setFamilyName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
-  const [joinRole, setJoinRole] = useState<'admin' | 'kid'>('admin');
+  const [selectedRole, setSelectedRole] = useState<string>('Suami');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -36,7 +39,6 @@ export default function OnboardingPage() {
     const savedName = localStorage.getItem('sakeena_pending_name');
     if (savedName) setMemberName(savedName);
 
-    // Cek sesi saat halaman dimuat
     const verifySession = async () => {
       const { data } = await supabase.auth.getSession();
       if (!data.session) {
@@ -63,7 +65,6 @@ export default function OnboardingPage() {
     setErrorMsg(null);
 
     const user = await getActiveUser();
-
     if (!user) {
       setErrorMsg(
         'Sesi login tidak ditemukan. Silakan masuk ulang melalui halaman Login.'
@@ -74,7 +75,6 @@ export default function OnboardingPage() {
 
     const code = generateInviteCode();
 
-    // 1. Buat workspace keluarga baru
     const { data: newFamily, error: famError } = await supabase
       .from('families')
       .insert({
@@ -90,16 +90,17 @@ export default function OnboardingPage() {
       return;
     }
 
-    // 2. Daftarkan pembuat sebagai Admin keluarga
     const finalName =
-      memberName.trim() || user.user_metadata?.full_name || 'Orang Tua';
+      memberName.trim() || user.user_metadata?.full_name || 'Anggota';
+    const finalRole = selectedRole.trim() || 'Anggota';
+
     const { error: memberError } = await supabase
       .from('family_members')
       .insert({
         id: user.id,
         family_id: newFamily.id,
         full_name: finalName,
-        role: 'admin',
+        role: finalRole,
       });
 
     if (memberError) {
@@ -108,7 +109,6 @@ export default function OnboardingPage() {
       return;
     }
 
-    // 3. Simpan profil aktif ke penyimpanan lokal agar siap offline
     localStorage.setItem(
       'sakeena_member_profile',
       JSON.stringify({
@@ -117,7 +117,7 @@ export default function OnboardingPage() {
         familyName: newFamily.name,
         inviteCode: newFamily.invite_code,
         fullName: finalName,
-        role: 'admin',
+        role: finalRole,
       })
     );
     localStorage.removeItem('sakeena_pending_name');
@@ -131,7 +131,6 @@ export default function OnboardingPage() {
     setErrorMsg(null);
 
     const user = await getActiveUser();
-
     if (!user) {
       setErrorMsg(
         'Sesi login tidak ditemukan. Silakan masuk ulang melalui halaman Login.'
@@ -140,13 +139,12 @@ export default function OnboardingPage() {
       return;
     }
 
-    // 1. Cari keluarga berdasarkan kode undangan
     const cleanCode = inviteCode.trim().toUpperCase();
     const { data: targetFamily, error: findError } = await supabase
       .from('families')
       .select('id, name, invite_code')
       .eq('invite_code', cleanCode)
-      .single();
+      .maybeSingle();
 
     if (findError || !targetFamily) {
       setErrorMsg(
@@ -156,16 +154,17 @@ export default function OnboardingPage() {
       return;
     }
 
-    // 2. Tambahkan user ke keluarga tersebut
     const finalName =
       memberName.trim() || user.user_metadata?.full_name || 'Anggota';
+    const finalRole = selectedRole.trim() || 'Anggota';
+
     const { error: joinError } = await supabase
       .from('family_members')
       .insert({
         id: user.id,
         family_id: targetFamily.id,
         full_name: finalName,
-        role: joinRole,
+        role: finalRole,
       });
 
     if (joinError) {
@@ -182,7 +181,7 @@ export default function OnboardingPage() {
         familyName: targetFamily.name,
         inviteCode: targetFamily.invite_code,
         fullName: finalName,
-        role: joinRole,
+        role: finalRole,
       })
     );
     localStorage.removeItem('sakeena_pending_name');
@@ -190,43 +189,83 @@ export default function OnboardingPage() {
     router.push('/beranda');
   };
 
-  return (
+  const renderRoleSelector = () => (
     <div>
+      <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+        Peran di Keluarga
+      </label>
+      <div className="flex flex-wrap gap-1.5 mb-2">
+        {ROLE_PRESETS.map((preset) => {
+          const active = selectedRole.toLowerCase() === preset.toLowerCase();
+          return (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setSelectedRole(preset)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#3B665A] text-white'
+                  : 'bg-[#F3F1EC] text-stone-600 hover:bg-stone-200/70'
+              }`}
+            >
+              {preset}
+            </button>
+          );
+        })}
+      </div>
+      <div className="relative">
+        <Users className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
+        <input
+          type="text"
+          required
+          placeholder="Atau ketik peran kustom (misal: Kakak, Adik, Nenek)"
+          value={selectedRole}
+          onChange={(e) => setSelectedRole(e.target.value)}
+          className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-2.5 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
+        />
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="w-full antialiased">
       <div className="mb-5">
-        <h1 className="text-2xl font-bold tracking-tight text-stone-900">
+        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-stone-800">
           Siapkan Ruang Keluarga
         </h1>
-        <p className="mt-1.5 text-sm text-stone-500">
+        <p className="mt-1.5 text-xs sm:text-sm font-normal text-stone-500 leading-relaxed">
           Buat ruang baru atau gabung dengan keluarga yang sudah ada.
         </p>
       </div>
 
       {/* Switcher Tab */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-stone-100 p-1">
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#F3F1EC] p-1.5">
         <button
           type="button"
           onClick={() => {
             setMode('create');
+            setSelectedRole('Suami');
             setErrorMsg(null);
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all cursor-pointer ${
             mode === 'create'
-              ? 'bg-white text-teal-800 shadow-xs'
+              ? 'bg-[#3B665A] text-white shadow-2xs'
               : 'text-stone-600 hover:text-stone-900'
           }`}
         >
           <Home className="h-3.5 w-3.5" />
-          <span>Buat Keluarga Baru</span>
+          <span>Buat Keluarga</span>
         </button>
         <button
           type="button"
           onClick={() => {
             setMode('join');
+            setSelectedRole('Istri');
             setErrorMsg(null);
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition-all cursor-pointer ${
             mode === 'join'
-              ? 'bg-white text-teal-800 shadow-xs'
+              ? 'bg-[#3B665A] text-white shadow-2xs'
               : 'text-stone-600 hover:text-stone-900'
           }`}
         >
@@ -236,7 +275,7 @@ export default function OnboardingPage() {
       </div>
 
       {errorMsg && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-700">
+        <div className="mt-4 flex items-start gap-2.5 rounded-2xl bg-rose-50 border border-rose-200/80 p-3.5 text-xs text-rose-700 leading-relaxed">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
@@ -246,20 +285,22 @@ export default function OnboardingPage() {
         <form onSubmit={handleCreateFamily} className="mt-5 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1.5">
-              Nama Anda di Keluarga
+              Nama Panggilan Anda
             </label>
             <div className="relative">
               <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
               <input
                 type="text"
                 required
-                placeholder="Contoh: Ayah / Ibu"
+                placeholder="Contoh: Fulan / Fulanah"
                 value={memberName}
                 onChange={(e) => setMemberName(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+                className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
               />
             </div>
           </div>
+
+          {renderRoleSelector()}
 
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1.5">
@@ -270,10 +311,10 @@ export default function OnboardingPage() {
               <input
                 type="text"
                 required
-                placeholder="Contoh: Keluarga Cemara"
+                placeholder="Contoh: Keluarga Sakinah"
                 value={familyName}
                 onChange={(e) => setFamilyName(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+                className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
               />
             </div>
           </div>
@@ -281,7 +322,7 @@ export default function OnboardingPage() {
           <button
             type="submit"
             disabled={loading}
-            className="mt-2 w-full flex items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-sm font-semibold text-white shadow-md shadow-teal-900/10 hover:bg-teal-800 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+            className="mt-2 w-full flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] py-3.5 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(45,82,72,0.45)] hover:bg-[#31554B] disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
           >
             {loading ? (
               <>
@@ -300,20 +341,22 @@ export default function OnboardingPage() {
         <form onSubmit={handleJoinFamily} className="mt-5 space-y-4">
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1.5">
-              Nama Anda di Keluarga
+              Nama Panggilan Anda
             </label>
             <div className="relative">
               <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-stone-400" />
               <input
                 type="text"
                 required
-                placeholder="Contoh: Ibu / Kakak / Adik"
+                placeholder="Contoh: Bunda Alifa / Kakak"
                 value={memberName}
                 onChange={(e) => setMemberName(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+                className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
               />
             </div>
           </div>
+
+          {renderRoleSelector()}
 
           <div>
             <label className="block text-xs font-semibold text-stone-700 mb-1.5">
@@ -328,29 +371,15 @@ export default function OnboardingPage() {
                 placeholder="Contoh: X9K2LP"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                className="w-full rounded-xl border border-stone-200 bg-stone-50/50 pl-10 pr-4 py-2.5 text-sm font-mono uppercase tracking-widest text-stone-900 placeholder:text-stone-400 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
+                className="w-full rounded-2xl border border-stone-200/85 bg-[#F8F7F4] pl-10 pr-4 py-3 text-sm font-mono uppercase tracking-widest text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#3B665A] focus:outline-none focus:ring-4 focus:ring-[#3B665A]/12 transition-all"
               />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
-              Peran di Rumah
-            </label>
-            <select
-              value={joinRole}
-              onChange={(e) => setJoinRole(e.target.value as 'admin' | 'kid')}
-              className="w-full rounded-xl border border-stone-200 bg-stone-50/50 px-3.5 py-2.5 text-sm text-stone-900 focus:bg-white focus:border-teal-600 focus:outline-none focus:ring-4 focus:ring-teal-600/10 transition-all"
-            >
-              <option value="admin">Pasangan / Orang Tua (Akses Penuh)</option>
-              <option value="kid">Anak (Jadwal, Tugas & Titip Belanja)</option>
-            </select>
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="mt-2 w-full flex items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-sm font-semibold text-white shadow-md shadow-teal-900/10 hover:bg-teal-800 disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
+            className="mt-2 w-full flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] py-3.5 text-sm font-semibold text-white shadow-[0_8px_20px_-8px_rgba(45,82,72,0.45)] hover:bg-[#31554B] disabled:opacity-60 transition-all active:scale-[0.99] cursor-pointer"
           >
             {loading ? (
               <>
