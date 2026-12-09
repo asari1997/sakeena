@@ -1,146 +1,103 @@
-import { localDB, LocalShoppingItem, LocalTransaction, LocalFamilyActivity } from './dexie';
+import { RealtimeChannel } from '@supabase/supabase-js';
+import { localDB } from './dexie';
 import { supabase } from '../supabase/client';
-
-type SyncableTable = 'shopping_items' | 'transactions' | 'family_activities';
-
-const TABLES: SyncableTable[] = ['shopping_items', 'transactions', 'family_activities'];
 
 class SakeenaSyncEngine {
   private isSyncing = false;
-  private realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+  private realtimeChannel: RealtimeChannel | null = null;
+  private activeFamilyId: string | null = null;
 
-  /**
-   * 1. PUSH: Kirim semua perubahan lokal yang statusnya 'pending' ke Supabase
-   */
-  async pushLocalChanges(familyId: string): Promise<void> {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
-    for (const tableName of TABLES) {
-      const table = localDB.table(tableName);
-      const pendingRecords = await table
-        .where('sync_status')
-        .equals('pending')
-        .and((item) => item.family_id === familyId)
-        .toArray();
-
-      if (pendingRecords.length === 0) continue;
-
-      // Hapus field internal 'sync_status' sebelum dikirim ke PostgreSQL Supabase
-      const payload = pendingRecords.map(({ sync_status, ...rest }) => rest);
-
-      const { error } = await supabase
-        .from(tableName)
-        .upsert(payload, { onConflict: 'id' });
-
-      if (!error) {
-        // Tandai data lokal sebagai 'synced'
-        const syncedIds = pendingRecords.map((r) => r.id);
-        await table.where('id').anyOf(syncedIds).modify({ sync_status: 'synced' });
-      } else {
-        console.error(`[Sakeena Sync] Gagal push tabel ${tableName}:`, error.message);
-      }
+  async syncAll(familyId: string): Promise<{ success: boolean; error?: string }> {
+    if (this.isSyncing || typeof window === 'undefined' || !navigator.onLine) {
+      return { success: false, error: 'Offline or sync in progress' };
     }
-  }
-
-  /**
-   * 2. PULL: Ambil perubahan terbaru dari cloud sejak terakhir kali sinkronisasi
-   */
-  async pullRemoteChanges(familyId: string): Promise<void> {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
-    for (const tableName of TABLES) {
-      const lastSyncKey = `sakeena_last_sync_${tableName}_${familyId}`;
-      const lastSyncTime = localStorage.getItem(lastSyncKey) || '1970-01-01T00:00:00.000Z';
-
-      const { data, error } = await supabase
-        .from(tableName)
-        .select('*')
-        .eq('family_id', familyId)
-        .gt('updated_at', lastSyncTime)
-        .order('updated_at', { ascending: true });
-
-      if (error || !data || data.length === 0) continue;
-
-      const table = localDB.table(tableName);
-
-      await localDB.transaction('rw', table, async () => {
-        for (const remoteItem of data) {
-          const localItem = await table.get(remoteItem.id);
-
-          // Jika lokal masih punya perubahan 'pending' yang lebih baru, jangan ditimpa
-          if (
-            localItem &&
-            localItem.sync_status === 'pending' &&
-            new Date(localItem.updated_at) > new Date(remoteItem.updated_at)
-          ) {
-            continue;
-          }
-
-          await table.put({
-            ...remoteItem,
-            sync_status: 'synced',
-          });
-        }
-      });
-
-      // Simpan timestamp item terbaru sebagai acuan delta sync berikutnya
-      const newestTimestamp = data[data.length - 1].updated_at;
-      localStorage.setItem(lastSyncKey, newestTimestamp);
-    }
-  }
-
-  /**
-   * 3. FULL DELTA SYNC: Jalankan Push lalu Pull secara berurutan
-   */
-  async syncAll(familyId: string): Promise<boolean> {
-    if (this.isSyncing || !familyId) return false;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
 
     this.isSyncing = true;
     try {
-      await this.pushLocalChanges(familyId);
-      await this.pullRemoteChanges(familyId);
-      return true;
+      // 1. PUSH: Kirim perubahan lokal yang berstatus 'pending' ke Supabase
+      await this.pushShoppingItems();
+      await this.pushTransactions();
+      await this.pushFamilyActivities();
+
+      // 2. PULL: Tarik pembaruan terbaru dari Supabase ke IndexedDB lokal
+      await this.pullFromCloud(familyId);
+
+      // 3. CATALOG SYNC: Tarik katalog master Shopee ke cache lokal
+      await this.syncCatalogItems();
+
+      return { success: true };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Unknown sync error';
+      console.error('[SakeenaSyncEngine] Sync failed:', message);
+      return { success: false, error: message };
     } finally {
       this.isSyncing = false;
     }
   }
 
   /**
-   * 4. REALTIME LISTENER: Sinkronisasi instan saat anggota keluarga lain mengubah data
+   * Mendengarkan perubahan real-time dari Supabase untuk familyId tertentu
+   * dan langsung memperbarui IndexedDB lokal (useLiveQuery otomatis re-render)
    */
-  subscribeRealtime(familyId: string): void {
+  subscribeRealtime(familyId: string) {
+    if (typeof window === 'undefined' || !familyId) return;
+
+    // Hindari duplikasi channel untuk keluarga yang sama
+    if (this.realtimeChannel && this.activeFamilyId === familyId) {
+      return;
+    }
+
     this.unsubscribeRealtime();
+    this.activeFamilyId = familyId;
 
     this.realtimeChannel = supabase
-      .channel(`family-sync-${familyId}`)
+      .channel(`sakeena-family-${familyId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
+          table: 'shopping_items',
           filter: `family_id=eq.${familyId}`,
         },
         async (payload) => {
-          const tableName = payload.table as SyncableTable;
-          if (!TABLES.includes(tableName)) return;
-
-          const record = payload.new as
-            | LocalShoppingItem
-            | LocalTransaction
-            | LocalFamilyActivity;
-          if (!record || !record.id) return;
-
-          const table = localDB.table(tableName);
-          const existing = await table.get(record.id);
-
-          if (
-            !existing ||
-            existing.sync_status !== 'pending' ||
-            new Date(record.updated_at) >= new Date(existing.updated_at)
-          ) {
-            await table.put({
-              ...record,
+          if (payload.new && 'id' in payload.new) {
+            await localDB.shopping_items.put({
+              ...(payload.new as any),
+              sync_status: 'synced',
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transactions',
+          filter: `family_id=eq.${familyId}`,
+        },
+        async (payload) => {
+          if (payload.new && 'id' in payload.new) {
+            await localDB.transactions.put({
+              ...(payload.new as any),
+              sync_status: 'synced',
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'family_activities',
+          filter: `family_id=eq.${familyId}`,
+        },
+        async (payload) => {
+          if (payload.new && 'id' in payload.new) {
+            await localDB.family_activities.put({
+              ...(payload.new as any),
               sync_status: 'synced',
             });
           }
@@ -149,10 +106,108 @@ class SakeenaSyncEngine {
       .subscribe();
   }
 
-  unsubscribeRealtime(): void {
+  unsubscribeRealtime() {
     if (this.realtimeChannel) {
       supabase.removeChannel(this.realtimeChannel);
       this.realtimeChannel = null;
+      this.activeFamilyId = null;
+    }
+  }
+
+  private async pushShoppingItems() {
+    const pending = await localDB.shopping_items
+      .where('sync_status')
+      .equals('pending')
+      .toArray();
+    if (pending.length === 0) return;
+
+    const payload = pending.map(({ sync_status, ...rest }) => rest);
+    const { error } = await supabase
+      .from('shopping_items')
+      .upsert(payload, { onConflict: 'id' });
+
+    if (!error) {
+      await localDB.shopping_items.bulkUpdate(
+        pending.map((item) => ({
+          key: item.id,
+          changes: { sync_status: 'synced' },
+        }))
+      );
+    }
+  }
+
+  private async pushTransactions() {
+    const pending = await localDB.transactions
+      .where('sync_status')
+      .equals('pending')
+      .toArray();
+    if (pending.length === 0) return;
+
+    const payload = pending.map(({ sync_status, ...rest }) => rest);
+    const { error } = await supabase
+      .from('transactions')
+      .upsert(payload, { onConflict: 'id' });
+
+    if (!error) {
+      await localDB.transactions.bulkUpdate(
+        pending.map((item) => ({
+          key: item.id,
+          changes: { sync_status: 'synced' },
+        }))
+      );
+    }
+  }
+
+  private async pushFamilyActivities() {
+    const pending = await localDB.family_activities
+      .where('sync_status')
+      .equals('pending')
+      .toArray();
+    if (pending.length === 0) return;
+
+    const payload = pending.map(({ sync_status, ...rest }) => rest);
+    const { error } = await supabase
+      .from('family_activities')
+      .upsert(payload, { onConflict: 'id' });
+
+    if (!error) {
+      await localDB.family_activities.bulkUpdate(
+        pending.map((item) => ({
+          key: item.id,
+          changes: { sync_status: 'synced' },
+        }))
+      );
+    }
+  }
+
+  private async pullFromCloud(familyId: string) {
+    const [shopRes, txRes, actRes] = await Promise.all([
+      supabase.from('shopping_items').select('*').eq('family_id', familyId),
+      supabase.from('transactions').select('*').eq('family_id', familyId),
+      supabase.from('family_activities').select('*').eq('family_id', familyId),
+    ]);
+
+    if (shopRes.data) {
+      await localDB.shopping_items.bulkPut(
+        shopRes.data.map((row) => ({ ...row, sync_status: 'synced' }))
+      );
+    }
+    if (txRes.data) {
+      await localDB.transactions.bulkPut(
+        txRes.data.map((row) => ({ ...row, sync_status: 'synced' }))
+      );
+    }
+    if (actRes.data) {
+      await localDB.family_activities.bulkPut(
+        actRes.data.map((row) => ({ ...row, sync_status: 'synced' }))
+      );
+    }
+  }
+
+  private async syncCatalogItems() {
+    const { data, error } = await supabase.from('catalog_items').select('*');
+    if (!error && data && data.length > 0) {
+      await localDB.catalog_items.bulkPut(data);
     }
   }
 }

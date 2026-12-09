@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { DesktopSidebar } from '@/components/layout/DesktopSidebar';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { SyncStatusBadge } from '@/components/layout/SyncStatusBadge';
+import { AutoReminderBootstrap } from '@/components/pwa/AutoReminderBootstrap';
 import { useSakeenaSync } from '@/hooks/useSakeenaSync';
 import { Sparkles } from 'lucide-react';
 
@@ -48,8 +49,8 @@ export default function DashboardLayout({
   // Tampilkan layar transisi singkat saat memeriksa sesi lokal agar tidak berkedip
   if (isCheckingAuth || !profile) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center">
-        <div className="flex items-center gap-2.5 text-teal-700 font-semibold text-sm">
+      <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center antialiased">
+        <div className="flex items-center gap-2.5 text-[#3B665A] font-medium text-sm">
           <Sparkles className="h-5 w-5 animate-pulse" />
           <span>Membuka Ruang Keluarga...</span>
         </div>
@@ -58,7 +59,10 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-stone-800 selection:bg-teal-100 selection:text-teal-900">
+    <div className="min-h-screen bg-[#FAF8F5] text-stone-800 selection:bg-[#EBF3EF] selection:text-[#2F5249] antialiased">
+      {/* Inisialisasi Otomatis Service Worker, Web Push & Reminder Harian/Pekanan */}
+      <AutoReminderBootstrap />
+
       {/* Navigasi Desktop (Tersembunyi di Mobile) */}
       <DesktopSidebar
         familyName={profile.familyName}
@@ -72,16 +76,16 @@ export default function DashboardLayout({
       {/* Area Konten Utama */}
       <div className="md:pl-64 lg:pl-72 flex flex-col min-h-screen">
         {/* Top App Bar Khusus Mobile (Tersembunyi di Desktop) */}
-        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between bg-[#FAF8F5]/90 backdrop-blur-md px-4 py-3 border-b border-stone-200/70">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-700 text-white">
-              <Sparkles className="h-4 w-4" />
+        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between bg-[#FAF8F5]/92 backdrop-blur-md px-4 py-3 border-b border-stone-200/70">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#3B665A] text-white">
+              <Sparkles className="h-4 w-4" strokeWidth={1.9} />
             </div>
             <div>
-              <h1 className="text-sm font-bold text-stone-900 leading-tight">
+              <h1 className="text-sm font-semibold text-stone-800 leading-tight">
                 Sakeena
               </h1>
-              <p className="text-[11px] text-stone-500 leading-none">
+              <p className="text-[11px] font-normal text-stone-500 leading-none mt-0.5">
                 {profile.familyName}
               </p>
             </div>

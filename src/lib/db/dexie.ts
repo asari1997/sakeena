@@ -1,9 +1,9 @@
-import Dexie, { Table } from 'dexie';
+import Dexie, { type Table } from 'dexie';
 
 export type SyncStatus = 'synced' | 'pending' | 'error';
 
 export interface LocalShoppingItem {
-  id: string; // UUIDv4
+  id: string;
   family_id: string;
   added_by: string;
   item_name: string;
@@ -12,13 +12,11 @@ export interface LocalShoppingItem {
   unit: string;
   estimated_price: number;
   status: 'requested' | 'approved' | 'in_cart' | 'purchased';
-  marketplace_keyword?: string;
+  marketplace_keyword: string;
   affiliate_url?: string;
   is_restock_routine: boolean;
-  restock_interval_days?: number;
   updated_at: string;
   deleted_at?: string | null;
-  // Metadata khusus sinkronisasi lokal
   sync_status: SyncStatus;
 }
 
@@ -29,7 +27,8 @@ export interface LocalTransaction {
   title: string;
   amount: number;
   type: 'income' | 'expense';
-  budget_pocket: string;
+  budget_pocket?: string;
+  category?: string;
   transaction_date: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -41,7 +40,7 @@ export interface LocalFamilyActivity {
   family_id: string;
   assigned_to?: string;
   title: string;
-  activity_type: 'meal_plan' | 'schedule' | 'kid_chore';
+  activity_type: 'meal_plan' | 'kid_chore' | 'schedule';
   scheduled_date: string;
   is_completed: boolean;
   reward_points: number;
@@ -50,19 +49,55 @@ export interface LocalFamilyActivity {
   sync_status: SyncStatus;
 }
 
+export interface LocalCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  item_type: 'product' | 'expense_only';
+  default_unit: string;
+  estimated_price: number;
+  shopee_keyword: string;
+  shopee_affiliate_url?: string | null;
+  is_featured: boolean;
+  updated_at: string;
+}
+
 export class SakeenaDatabase extends Dexie {
   shopping_items!: Table<LocalShoppingItem, string>;
   transactions!: Table<LocalTransaction, string>;
   family_activities!: Table<LocalFamilyActivity, string>;
+  catalog_items!: Table<LocalCatalogItem, string>;
 
   constructor() {
-    super('SakeenaLocalDB');
-    
-    // Indexing hanya pada kolom yang sering di-filter atau di-sort
+    super('SakeenaOfflineDB');
+
     this.version(1).stores({
       shopping_items: 'id, family_id, status, category, sync_status, updated_at',
-      transactions: 'id, family_id, budget_pocket, transaction_date, sync_status, updated_at',
-      family_activities: 'id, family_id, scheduled_date, activity_type, sync_status, updated_at',
+      transactions: 'id, family_id, type, budget_pocket, transaction_date, sync_status',
+      family_activities: 'id, family_id, activity_type, scheduled_date, sync_status',
+    });
+
+    this.version(2).stores({
+      shopping_items: 'id, family_id, status, category, sync_status, updated_at',
+      transactions: 'id, family_id, type, budget_pocket, category, transaction_date, sync_status',
+      family_activities: 'id, family_id, activity_type, scheduled_date, sync_status',
+      catalog_items: 'id, name, category, item_type, is_featured',
+    });
+
+    // Jaga kompatibilitas antara field `category` dan `budget_pocket` saat tulis & baca
+    this.transactions.hook('creating', (_primKey, obj) => {
+      const pocket = obj.category || obj.budget_pocket || 'dapur';
+      obj.category = pocket;
+      obj.budget_pocket = pocket;
+    });
+
+    this.transactions.hook('reading', (obj) => {
+      if (obj) {
+        const pocket = obj.category || obj.budget_pocket || 'dapur';
+        obj.category = pocket;
+        obj.budget_pocket = pocket;
+      }
+      return obj;
     });
   }
 }
