@@ -281,6 +281,7 @@ export default function KatalogBelanjaPage() {
 
     const cleanName = formName.trim();
     const priceNum = Number(formPrice) || 0;
+    const now = new Date().toISOString();
 
     if (editingItem) {
       await localDB.catalog_items.update(editingItem.id, {
@@ -290,6 +291,7 @@ export default function KatalogBelanjaPage() {
         estimated_price: priceNum,
         shopee_keyword: sanitizeShopeeKeyword(cleanName),
         is_featured: formIsFeatured,
+        updated_at: now,
       });
       showToast(`Referensi "${cleanName}" diperbarui`);
     } else {
@@ -301,9 +303,9 @@ export default function KatalogBelanjaPage() {
         default_unit: formUnit || 'pcs',
         estimated_price: priceNum,
         shopee_keyword: sanitizeShopeeKeyword(cleanName),
-        // Dikosongkan agar buildShopeeAffiliateUrl otomatis menggunakan ID affiliate pengembang
         shopee_affiliate_url: undefined,
         is_featured: formIsFeatured,
+        updated_at: now,
       });
       showToast(`"${cleanName}" disimpan ke katalog referensi`);
     }
@@ -316,6 +318,7 @@ export default function KatalogBelanjaPage() {
     const nextVal = !item.is_featured;
     await localDB.catalog_items.update(item.id, {
       is_featured: nextVal,
+      updated_at: new Date().toISOString(),
     });
     showToast(
       nextVal

@@ -1,7 +1,6 @@
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
+const E2EE_PREFIX = 'enc:v1:';
 
-function bytesToBase64(bytes: Uint8Array): string {
+function toBase64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.byteLength; i++) {
     binary += String.fromCharCode(bytes[i]);
@@ -9,23 +8,31 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+function fromBase64(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
 }
 
-// Menurunkan kunci AES-GCM 256-bit dari passphrase/key material keluarga
+function encodeUtf8(text: string): Uint8Array<ArrayBuffer> {
+  const encoded = new TextEncoder().encode(text);
+  const buffer = new ArrayBuffer(encoded.byteLength);
+  const copy = new Uint8Array(buffer);
+  copy.set(encoded);
+  return copy;
+}
+
 export async function deriveFamilyAesKey(
-  secretMaterial: string,
-  saltText: string
+  passphrase: string,
+  familyId: string
 ): Promise<CryptoKey> {
-  const keyMaterial = await window.crypto.subtle.importKey(
+  const baseKey = await window.crypto.subtle.importKey(
     'raw',
-    encoder.encode(secretMaterial),
+    encodeUtf8(passphrase),
     'PBKDF2',
     false,
     ['deriveKey']
@@ -34,57 +41,58 @@ export async function deriveFamilyAesKey(
   return window.crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt: encoder.encode(saltText),
-      iterations: 150_000,
+      salt: encodeUtf8(`sakeena-salt-${familyId}`),
+      iterations: 100_000,
       hash: 'SHA-256',
     },
-    keyMaterial,
+    baseKey,
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt', 'decrypt']
   );
 }
 
-// Mengenkripsi teks chat sebelum dikirim ke Supabase
 export async function encryptMessageContent(
   plainText: string,
-  aesKey: CryptoKey
+  key: CryptoKey
 ): Promise<string> {
-  const iv = window.crypto.getRandomValues(new Uint8Array(12));
+  const iv = window.crypto.getRandomValues(new Uint8Array(new ArrayBuffer(12)));
+  const plainBytes = encodeUtf8(plainText);
+
   const cipherBuffer = await window.crypto.subtle.encrypt(
     { name: 'AES-GCM', iv },
-    aesKey,
-    encoder.encode(plainText)
+    key,
+    plainBytes
   );
 
-  return `v1:${bytesToBase64(iv)}:${bytesToBase64(new Uint8Array(cipherBuffer))}`;
+  const cipherBytes = new Uint8Array(cipherBuffer);
+  return `${E2EE_PREFIX}${toBase64(iv)}:${toBase64(cipherBytes)}`;
 }
 
-// Mendekripsi payload terenkripsi saat dimuat dari Supabase
 export async function decryptMessageContent(
-  cipherPayload: string,
-  aesKey: CryptoKey
+  storedContent: string,
+  key: CryptoKey
 ): Promise<string> {
-  if (!cipherPayload.startsWith('v1:')) {
-    // Kompatibel mundur jika ada pesan lama yang belum terenkripsi
-    return cipherPayload;
+  if (!storedContent.startsWith(E2EE_PREFIX)) {
+    return storedContent;
   }
 
-  const parts = cipherPayload.split(':');
-  if (parts.length !== 3) return '[Pesan terenkripsi tidak valid]';
-
   try {
-    const iv = base64ToBytes(parts[1]);
-    const data = base64ToBytes(parts[2]);
+    const payload = storedContent.slice(E2EE_PREFIX.length);
+    const [ivB64, cipherB64] = payload.split(':');
+    if (!ivB64 || !cipherB64) return storedContent;
+
+    const iv = fromBase64(ivB64);
+    const cipherBytes = fromBase64(cipherB64);
 
     const plainBuffer = await window.crypto.subtle.decrypt(
       { name: 'AES-GCM', iv },
-      aesKey,
-      data
+      key,
+      cipherBytes
     );
 
-    return decoder.decode(plainBuffer);
+    return new TextDecoder().decode(plainBuffer);
   } catch {
-    return '[Tidak dapat mendekripsi pesan — kunci keluarga berbeda]';
+    return '[Pesan terenkripsi — kunci perangkat berbeda]';
   }
 }
