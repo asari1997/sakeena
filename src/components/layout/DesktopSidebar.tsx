@@ -30,8 +30,12 @@ export function DesktopSidebar({
       {/* Brand Header */}
       <div className="flex items-center justify-between px-6 py-5 border-b border-stone-100">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3B665A] text-white">
-            <Sparkles className="h-4 w-4" strokeWidth={1.9} />
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] border border-[#3B665A]/15 p-0.5 overflow-hidden shrink-0">
+            <img
+              src="/icons/icon-192x192.png"
+              alt="Logo Sakeena"
+              className="h-full w-full object-contain scale-110"
+            />
           </div>
           <div>
             <span className="text-base font-semibold tracking-tight text-stone-800 block leading-tight">

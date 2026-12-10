@@ -30,6 +30,10 @@ import {
   RotateCcw,
   X,
   BookOpen,
+  Copy,
+  ListChecks,
+  LayoutGrid,
+  Circle,
 } from 'lucide-react';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
@@ -46,6 +50,10 @@ export default function BelanjaPage() {
   const [filterPocket, setFilterPocket] = useState<string>('all');
   const [searchListQuery, setSearchListQuery] = useState<string>('');
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
+
+  // Mode Tampilan: 'card' (default) vs 'compact' (ceklis ringkas untuk toko fisik/grosir)
+  const [viewMode, setViewMode] = useState<'card' | 'compact'>('card');
+  const [copiedList, setCopiedList] = useState<boolean>(false);
 
   // Pos Anggaran Aktif Milik Keluarga (Sinkron dengan Keuangan)
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
@@ -198,6 +206,72 @@ export default function BelanjaPage() {
         allowInShopping: true,
       }
     );
+  };
+
+  // Salin ringkasan daftar belanja aktif siap kirim ke Obrolan Keluarga / WhatsApp
+  const handleCopyShoppingList = async () => {
+    const itemsToCopy = allItems.filter((item) => {
+      if (item.status === 'purchased') return false;
+      if (filterPocket !== 'all' && item.category !== filterPocket) return false;
+      return true;
+    });
+
+    if (itemsToCopy.length === 0) {
+      showToast('Tidak ada item aktif untuk disalin');
+      return;
+    }
+
+    // Kelompokkan per pos anggaran agar rapi saat belanja di toko fisik/grosir
+    const grouped = new Map<string, LocalShoppingItem[]>();
+    for (const item of itemsToCopy) {
+      const list = grouped.get(item.category) || [];
+      list.push(item);
+      grouped.set(item.category, list);
+    }
+
+    const dateLabel = new Date().toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    const lines: string[] = [
+      `🛒 *Daftar Belanja Keluarga* (${dateLabel})`,
+      filterPocket !== 'all'
+        ? `Pos: ${getPocketInfo(filterPocket).shortLabel}`
+        : '',
+      '',
+    ].filter((line, idx) => idx !== 1 || line !== '');
+
+    let totalEst = 0;
+
+    grouped.forEach((groupItems, pocketKey) => {
+      const pocketName = getPocketInfo(pocketKey).shortLabel;
+      lines.push(`*${pocketName}:*`);
+      for (const it of groupItems) {
+        const qtyStr = `${it.quantity} ${it.unit}`;
+        const est = Number(it.estimated_price || 0) * Number(it.quantity || 1);
+        totalEst += est;
+        const estSuffix =
+          est > 0 ? ` (~Rp ${est.toLocaleString('id-ID')})` : '';
+        lines.push(`☐ ${it.item_name} — ${qtyStr}${estSuffix}`);
+      }
+      lines.push('');
+    });
+
+    lines.push(`Total: ${itemsToCopy.length} item`);
+    if (totalEst > 0) {
+      lines.push(`Estimasi dana: ~Rp ${totalEst.toLocaleString('id-ID')}`);
+    }
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n').trim());
+      setCopiedList(true);
+      showToast('Daftar belanja tersalin! Siap ditempel ke Obrolan / WA');
+      setTimeout(() => setCopiedList(false), 2200);
+    } catch {
+      showToast('Gagal menyalin daftar belanja');
+    }
   };
 
   const handleSelectCatalogSuggestion = (catalogItem: LocalCatalogItem) => {
@@ -413,12 +487,32 @@ export default function BelanjaPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {/* Tombol Salin List untuk Toko Fisik / Chat Obrolan */}
+            <button
+              type="button"
+              onClick={handleCopyShoppingList}
+              title="Salin daftar belanja aktif untuk dikirim ke Obrolan atau dibawa ke toko fisik"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 px-3.5 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
+            >
+              {copiedList ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-200" />
+                  <span>Tersalin</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Salin List</span>
+                </>
+              )}
+            </button>
+
             <Link
               href="/belanja/katalog"
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 px-3.5 py-2 text-xs font-medium text-white transition-colors"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              <span>Katalog Referensi</span>
+              <span>Katalog</span>
             </Link>
 
             <button
@@ -429,12 +523,12 @@ export default function BelanjaPage() {
               {mobileFormOpen ? (
                 <>
                   <X className="h-3.5 w-3.5" />
-                  <span>Tutup Form</span>
+                  <span>Tutup</span>
                 </>
               ) : (
                 <>
                   <Plus className="h-3.5 w-3.5" />
-                  <span>{profile.role === 'kid' ? 'Titip Beli' : 'Tambah Item'}</span>
+                  <span>{profile.role === 'kid' ? 'Titip Beli' : 'Tambah'}</span>
                 </>
               )}
             </button>
@@ -619,9 +713,9 @@ export default function BelanjaPage() {
           )}
         </div>
 
-        {/* KOLOM KANAN: Filter Status, Pencarian & Daftar Kartu Belanja */}
+        {/* KOLOM KANAN: Filter Status, Mode Ringkas Toko Fisik & Daftar Belanja */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Bar Filter Status, Pencarian & Pos Anggaran */}
+          {/* Bar Filter Status, Mode Tampilan, Pencarian & Pos Anggaran */}
           <div className="rounded-[24px] bg-white p-4 border border-stone-200/75 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               {/* Tab Status */}
@@ -668,19 +762,51 @@ export default function BelanjaPage() {
                 </button>
               </div>
 
-              {/* Cari di Daftar */}
-              <div className="relative sm:w-48">
-                <Search
-                  className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
-                  strokeWidth={1.75}
-                />
-                <input
-                  type="text"
-                  value={searchListQuery}
-                  onChange={(e) => setSearchListQuery(e.target.value)}
-                  placeholder="Cari di daftar..."
-                  className="w-full rounded-xl bg-[#F8F7F4] pl-8 pr-3 py-1.5 text-xs font-normal text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
-                />
+              {/* Switch Mode Ringkas (Toko Fisik) + Cari */}
+              <div className="flex items-center gap-2">
+                <div
+                  className="inline-flex rounded-xl bg-[#F5F3EE] p-0.5 shrink-0"
+                  title="Ganti tampilan kartu atau ceklis ringkas untuk belanja di toko fisik"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('card')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      viewMode === 'card'
+                        ? 'bg-white text-stone-800 shadow-2xs'
+                        : 'text-stone-500 hover:text-stone-700'
+                    }`}
+                  >
+                    <LayoutGrid className="h-3 w-3" />
+                    <span>Kartu</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('compact')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                      viewMode === 'compact'
+                        ? 'bg-white text-[#2F5249] shadow-2xs'
+                        : 'text-stone-500 hover:text-stone-700'
+                    }`}
+                  >
+                    <ListChecks className="h-3 w-3" />
+                    <span>Toko Fisik</span>
+                  </button>
+                </div>
+
+                <div className="relative flex-1 sm:w-40">
+                  <Search
+                    className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
+                    strokeWidth={1.75}
+                  />
+                  <input
+                    type="text"
+                    value={searchListQuery}
+                    onChange={(e) => setSearchListQuery(e.target.value)}
+                    placeholder="Cari..."
+                    className="w-full rounded-xl bg-[#F8F7F4] pl-8 pr-3 py-1.5 text-xs font-normal text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
+                  />
+                </div>
               </div>
             </div>
 
@@ -716,7 +842,7 @@ export default function BelanjaPage() {
             </div>
           </div>
 
-          {/* Daftar Kartu Item Belanja */}
+          {/* Daftar Item Belanja */}
           {filteredItems.length === 0 ? (
             <div className="rounded-[26px] bg-white border border-dashed border-stone-200 p-10 text-center space-y-2">
               <ShoppingBag
@@ -738,7 +864,107 @@ export default function BelanjaPage() {
                 <span>Tambah Kebutuhan</span>
               </button>
             </div>
+          ) : viewMode === 'compact' ? (
+            /* MODE TOKO FISIK / GROSIR: Daftar Ceklis Ringkas 1-Baris per Item */
+            <div className="rounded-[24px] bg-white border border-stone-200/75 divide-y divide-stone-100 overflow-hidden">
+              {filteredItems.map((item) => {
+                const pocketCfg = getPocketInfo(item.category);
+                const subtotal =
+                  Number(item.estimated_price || 0) * Number(item.quantity || 1);
+                const isPurchased = item.status === 'purchased';
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-[#FAF9F6] transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isPurchased
+                          ? handleReorderItem(item)
+                          : openPurchaseModal(item)
+                      }
+                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      {isPurchased ? (
+                        <CheckCircle2
+                          className="h-5 w-5 text-[#3B665A] shrink-0"
+                          strokeWidth={1.85}
+                        />
+                      ) : (
+                        <Circle
+                          className="h-5 w-5 text-stone-300 hover:text-[#3B665A] shrink-0"
+                          strokeWidth={1.85}
+                        />
+                      )}
+
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-sm font-medium truncate ${
+                            isPurchased
+                              ? 'line-through text-stone-400'
+                              : 'text-stone-800'
+                          }`}
+                        >
+                          {item.item_name}
+                        </p>
+                        <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5">
+                          <span className="font-medium text-stone-600">
+                            {item.quantity} {item.unit}
+                          </span>
+                          <span>•</span>
+                          <span>{pocketCfg.shortLabel}</span>
+                          {subtotal > 0 && (
+                            <>
+                              <span>•</span>
+                              <span>~Rp {subtotal.toLocaleString('id-ID')}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!isPurchased && (
+                        <div className="inline-flex items-center gap-1 rounded-lg bg-[#F5F3EE] px-1.5 py-1">
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustQuantity(item, -1)}
+                            className="p-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
+                            aria-label="Kurangi"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span className="text-[11px] font-semibold text-stone-700 min-w-[1.25rem] text-center">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAdjustQuantity(item, 1)}
+                            className="p-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
+                            aria-label="Tambah"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleSoftDelete(item.id)}
+                        title="Hapus item"
+                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           ) : (
+            /* MODE KARTU LENGKAP */
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredItems.map((item) => {
                 const pocketCfg = getPocketInfo(item.category);

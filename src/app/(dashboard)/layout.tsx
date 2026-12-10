@@ -7,7 +7,6 @@ import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { SyncStatusBadge } from '@/components/layout/SyncStatusBadge';
 import { AutoReminderBootstrap } from '@/components/pwa/AutoReminderBootstrap';
 import { useSakeenaSync } from '@/hooks/useSakeenaSync';
-import { Sparkles } from 'lucide-react';
 
 interface MemberProfile {
   memberId: string;
@@ -51,7 +50,11 @@ export default function DashboardLayout({
     return (
       <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center antialiased">
         <div className="flex items-center gap-2.5 text-[#3B665A] font-medium text-sm">
-          <Sparkles className="h-5 w-5 animate-pulse" />
+          <img
+            src="/icons/icon-192x192.png"
+            alt="Logo Sakeena"
+            className="h-6 w-6 object-contain animate-pulse"
+          />
           <span>Membuka Ruang Keluarga...</span>
         </div>
       </div>
@@ -78,8 +81,12 @@ export default function DashboardLayout({
         {/* Top App Bar Khusus Mobile (Tersembunyi di Desktop) */}
         <header className="md:hidden sticky top-0 z-30 flex items-center justify-between bg-[#FAF8F5]/92 backdrop-blur-md px-4 py-3 border-b border-stone-200/70">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#3B665A] text-white">
-              <Sparkles className="h-4 w-4" strokeWidth={1.9} />
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] border border-[#3B665A]/15 p-0.5 overflow-hidden shrink-0">
+              <img
+                src="/icons/icon-192x192.png"
+                alt="Logo Sakeena"
+                className="h-full w-full object-contain scale-110"
+              />
             </div>
             <div>
               <h1 className="text-sm font-semibold text-stone-800 leading-tight">
