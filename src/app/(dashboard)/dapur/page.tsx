@@ -8,6 +8,10 @@ import { localDB, LocalCatalogItem, LocalFamilyActivity } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
 import { sanitizeShopeeKeyword } from '@/lib/affiliate/shopeeBuilder';
 import {
+  getLocalDateString,
+  getRelativeLocalDateString,
+} from '@/lib/utils/localDate';
+import {
   MEAL_RECIPES_DB,
   MealRecipe,
   MealSlot,
@@ -238,7 +242,7 @@ export default function DapurCalendarPage() {
   const [dishName, setDishName] = useState('');
   const [missingIngredients, setMissingIngredients] = useState('');
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateString();
   const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
   const startDate = weekDays[0].dateStr;
   const endDate = weekDays[6].dateStr;

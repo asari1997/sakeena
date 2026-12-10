@@ -12,6 +12,10 @@ import {
   sanitizeShopeeKeyword,
 } from '@/lib/affiliate/shopeeBuilder';
 import {
+  getLocalDateString,
+  getLocalHourPrefix,
+} from '@/lib/utils/localDate';
+import {
   BudgetPocketConfig,
   DEFAULT_BUDGET_POCKETS,
   getFamilyActivePockets,
@@ -28,7 +32,6 @@ import {
   MapPin,
   Plus,
   Check,
-  Copy,
   CheckCircle2,
   Circle,
   ExternalLink,
@@ -42,6 +45,8 @@ import {
   BookOpenCheck,
   MessageCircleHeart,
   Target,
+  Droplets,
+  ChevronRight,
 } from 'lucide-react';
 
 interface MemberProfile {
@@ -51,6 +56,28 @@ interface MemberProfile {
   inviteCode: string;
   fullName: string;
   role: string;
+}
+
+interface HourlyForecastItem {
+  timeLabel: string;
+  temp: number;
+  code: number;
+  rainProb: number;
+}
+
+interface TomorrowForecast {
+  dateLabel: string;
+  tempMin: number;
+  tempMax: number;
+  code: number;
+  rainProbMax: number;
+  slots: Array<{ label: string; temp: number; code: number }>;
+}
+
+interface ExtendedWeatherDetail {
+  humidity?: number;
+  hourly: HourlyForecastItem[];
+  tomorrow: TomorrowForecast | null;
 }
 
 const COMPLEMENTARY_SHORTCUTS = [
@@ -120,23 +147,120 @@ const COMPLEMENTARY_SHORTCUTS = [
   },
 ];
 
-function renderWeatherIcon(code: number) {
+function getIndonesianTimezoneAbbr(date: Date): string {
+  const offsetMinutes = -date.getTimezoneOffset();
+  if (offsetMinutes === 420) return 'WIB';
+  if (offsetMinutes === 480) return 'WITA';
+  if (offsetMinutes === 540) return 'WIT';
+  return 'Lokal';
+}
+
+/**
+ * Komponen Jam Digital Modern terisolasi agar update tiap detik
+ * tidak memicu re-render pada daftar belanja maupun agenda.
+ */
+function LiveDigitalClock() {
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    setNow(new Date());
+    const timer = setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!now) {
+    return (
+      <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 px-3.5 py-2 text-right shrink-0">
+        <div className="text-lg sm:text-xl font-semibold tracking-tight text-white/70 tabular-nums">
+          --:--
+        </div>
+        <div className="text-[10px] text-white/60">WIB</div>
+      </div>
+    );
+  }
+
+  const hours = String(now.getHours()).padStart(2, '0');
+  const minutes = String(now.getMinutes()).padStart(2, '0');
+  const seconds = String(now.getSeconds()).padStart(2, '0');
+  const isEvenSecond = now.getSeconds() % 2 === 0;
+  const tzLabel = getIndonesianTimezoneAbbr(now);
+
+  return (
+    <Link
+      href="/sholat"
+      title="Lihat jadwal waktu sholat hari ini"
+      className="group inline-flex flex-col items-end rounded-2xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/15 px-3.5 py-2 transition-colors shrink-0"
+    >
+      <div className="flex items-baseline gap-0.5 tabular-nums leading-none">
+        <span className="text-lg sm:text-2xl font-semibold tracking-tight text-white">
+          {hours}
+        </span>
+        <span
+          className={`text-base sm:text-xl font-semibold text-emerald-200 transition-opacity duration-300 ${
+            isEvenSecond ? 'opacity-100' : 'opacity-35'
+          }`}
+        >
+          :
+        </span>
+        <span className="text-lg sm:text-2xl font-semibold tracking-tight text-white">
+          {minutes}
+        </span>
+        <span className="ml-1 text-[11px] font-medium text-white/75">
+          {seconds}
+        </span>
+      </div>
+
+      <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-emerald-100/90 tracking-wider uppercase">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
+        <span>{tzLabel}</span>
+      </div>
+    </Link>
+  );
+}
+
+function renderWeatherIcon(code: number, sizeClass = 'h-4 w-4') {
   if (code >= 51)
-    return <CloudRain className="h-4 w-4 text-white/90" strokeWidth={1.75} />;
+    return (
+      <CloudRain
+        className={`${sizeClass} text-current`}
+        strokeWidth={1.75}
+      />
+    );
   if (code >= 2 && code <= 3)
-    return <Cloud className="h-4 w-4 text-white/90" strokeWidth={1.75} />;
+    return (
+      <Cloud className={`${sizeClass} text-current`} strokeWidth={1.75} />
+    );
   if (code === 1)
-    return <CloudSun className="h-4 w-4 text-white/90" strokeWidth={1.75} />;
-  return <Sun className="h-4 w-4 text-white/90" strokeWidth={1.75} />;
+    return (
+      <CloudSun className={`${sizeClass} text-current`} strokeWidth={1.75} />
+    );
+  return <Sun className={`${sizeClass} text-current`} strokeWidth={1.75} />;
+}
+
+function describeWeatherCode(code: number): string {
+  if (code >= 80) return 'Hujan Lebat / Badai';
+  if (code >= 61) return 'Hujan';
+  if (code >= 51) return 'Gerimis';
+  if (code >= 2 && code <= 3) return 'Berawan';
+  if (code === 1) return 'Cerah Berawan';
+  return 'Cerah';
 }
 
 export default function BerandaPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Lokasi & Cuaca Real-Time (GPS + Open-Meteo)
   const { weather, loading: weatherLoading, refreshWeather } = useAutoWeather();
+
+  // Detail Cuaca Per Jam & Besok
+  const [showWeatherModal, setShowWeatherModal] = useState(false);
+  const [weatherTab, setWeatherTab] = useState<'hourly' | 'tomorrow'>('hourly');
+  const [extendedWeather, setExtendedWeather] =
+    useState<ExtendedWeatherDetail | null>(null);
+  const [loadingExtendedWeather, setLoadingExtendedWeather] = useState(false);
 
   // Pos anggaran
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
@@ -180,8 +304,114 @@ export default function BerandaPage() {
     setTotalMonthlyLimit(totalLimit);
   }, []);
 
+  // Ambil detail prakiraan per jam & besok dari Open-Meteo berdasarkan koordinat cache atau Sleman default
+  const loadExtendedWeather = async () => {
+    if (loadingExtendedWeather) return;
+    setLoadingExtendedWeather(true);
+
+    try {
+      let lat = -7.7325;
+      let lon = 110.3822;
+
+      const rawWeatherCache = localStorage.getItem('sakeena_weather_cache');
+      if (rawWeatherCache) {
+        try {
+          const parsedCache = JSON.parse(rawWeatherCache);
+          if (typeof parsedCache.lat === 'number') lat = parsedCache.lat;
+          if (typeof parsedCache.lon === 'number') lon = parsedCache.lon;
+        } catch {
+          // Gunakan default koordinat Sleman
+        }
+      }
+
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Gagal memuat detail cuaca');
+      const data = await res.json();
+
+      const nowLocalHour = getLocalHourPrefix();
+      const times: string[] = data?.hourly?.time || [];
+      const temps: number[] = data?.hourly?.temperature_2m || [];
+      const codes: number[] = data?.hourly?.weather_code || [];
+      const probs: number[] = data?.hourly?.precipitation_probability || [];
+      const humidities: number[] = data?.hourly?.relative_humidity_2m || [];
+
+      let startIdx = times.findIndex((t) => t.slice(0, 13) >= nowLocalHour);
+      if (startIdx < 0) startIdx = 0;
+
+      const hourlySlice: HourlyForecastItem[] = [];
+      for (let i = startIdx; i < Math.min(times.length, startIdx + 18); i++) {
+        const hourStr = times[i]?.split('T')[1]?.slice(0, 5) || '--:--';
+        hourlySlice.push({
+          timeLabel: i === startIdx ? 'Sekarang' : hourStr,
+          temp: Math.round(temps[i] ?? 27),
+          code: codes[i] ?? 1,
+          rainProb: Math.round(probs[i] ?? 0),
+        });
+      }
+
+      // Data besok (index ke-1 pada daily dan index 24..47 pada hourly)
+      const tomorrowDateStr: string | undefined = data?.daily?.time?.[1];
+      let tomorrowData: TomorrowForecast | null = null;
+
+      if (tomorrowDateStr) {
+        const dObj = new Date(`${tomorrowDateStr}T00:00:00`);
+        const dateLabel = dObj.toLocaleDateString('id-ID', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'short',
+        });
+
+        const pickHourSlot = (targetHour: string, label: string) => {
+          const idx = times.findIndex(
+            (t) => t === `${tomorrowDateStr}T${targetHour}`
+          );
+          return {
+            label,
+            temp: Math.round(idx >= 0 ? temps[idx] : 27),
+            code: idx >= 0 ? codes[idx] : 1,
+          };
+        };
+
+        tomorrowData = {
+          dateLabel,
+          tempMin: Math.round(data?.daily?.temperature_2m_min?.[1] ?? 23),
+          tempMax: Math.round(data?.daily?.temperature_2m_max?.[1] ?? 31),
+          code: data?.daily?.weather_code?.[1] ?? 1,
+          rainProbMax: Math.round(
+            data?.daily?.precipitation_probability_max?.[1] ?? 20
+          ),
+          slots: [
+            pickHourSlot('07:00', 'Pagi'),
+            pickHourSlot('13:00', 'Siang'),
+            pickHourSlot('17:00', 'Sore'),
+            pickHourSlot('21:00', 'Malam'),
+          ],
+        };
+      }
+
+      setExtendedWeather({
+        humidity: humidities[startIdx],
+        hourly: hourlySlice,
+        tomorrow: tomorrowData,
+      });
+    } catch {
+      // Tetap gunakan fallback slot jika offline
+    } finally {
+      setLoadingExtendedWeather(false);
+    }
+  };
+
+  const handleOpenWeatherDetail = (initialTab: 'hourly' | 'tomorrow' = 'hourly') => {
+    setWeatherTab(initialTab);
+    setShowWeatherModal(true);
+    if (!extendedWeather) {
+      loadExtendedWeather();
+    }
+  };
+
   const familyId = profile?.familyId || '';
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateString();
   const currentMonthPrefix = todayStr.slice(0, 7);
 
   const activeShoppingItems = useLiveQuery(
@@ -263,14 +493,6 @@ export default function BerandaPage() {
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2300);
-  };
-
-  const handleCopyInviteCode = () => {
-    if (!profile?.inviteCode) return;
-    navigator.clipboard.writeText(profile.inviteCode);
-    setCopiedCode(true);
-    showToast('Kode undangan tersalin');
-    setTimeout(() => setCopiedCode(false), 2000);
   };
 
   const handleSelectSuggestion = (item: LocalCatalogItem) => {
@@ -368,32 +590,38 @@ export default function BerandaPage() {
       {/* 1. HERO CARD HIJAU SAGE KALEM (RESPONSIF MOBILE & DESKTOP) */}
       <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#73998D] text-white p-5 sm:p-7 lg:p-8 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.25)]">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          {/* Sisi Kiri Hero: Sapaan, Tanggal & Aksi Cepat Desktop */}
+          {/* Sisi Kiri Hero: Sapaan, Tanggal, Lokasi Rata Kiri, Jam Digital & Aksi Cepat Desktop */}
           <div className="flex-1 min-w-0 space-y-4">
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0 flex-1 text-left">
                 <p className="text-xs font-normal text-white/80 tracking-wide">
                   {formattedToday}
                 </p>
                 <h1 className="mt-1 text-xl sm:text-2xl font-medium text-white leading-snug">
                   {getGreeting()}, {profile.fullName}
                 </h1>
-                <div className="mt-0.5 text-xs sm:text-sm font-normal text-white/80 flex items-center gap-1.5 flex-wrap">
-                  <span>{profile.familyName}</span>
-                  <span>•</span>
+                <p className="mt-0.5 text-xs sm:text-sm font-normal text-white/85 truncate">
+                  {profile.familyName}
+                </p>
+
+                {/* Baris Lokasi Rata Kiri */}
+                <div className="mt-1.5 flex items-center justify-start">
                   <button
                     type="button"
                     onClick={() => {
                       refreshWeather();
+                      setExtendedWeather(null);
                       showToast('Memperbarui lokasi & cuaca...');
                     }}
                     title="Ketuk untuk mendeteksi lokasi GPS & cuaca terkini"
-                    className="inline-flex items-center gap-1 hover:text-white underline decoration-white/30 underline-offset-2 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-left text-xs text-white/85 hover:text-white transition-colors cursor-pointer max-w-full"
                   >
-                    <MapPin className="h-3 w-3 inline" />
-                    <span>{weather.locationName}</span>
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-200" />
+                    <span className="truncate underline decoration-white/30 underline-offset-2">
+                      {weather.locationName}
+                    </span>
                     <RefreshCw
-                      className={`h-2.5 w-2.5 text-white/75 ${
+                      className={`h-3 w-3 shrink-0 text-white/75 ${
                         weatherLoading ? 'animate-spin' : ''
                       }`}
                     />
@@ -401,22 +629,8 @@ export default function BerandaPage() {
                 </div>
               </div>
 
-              {/* Pil Kode Undangan */}
-              {profile.inviteCode && (
-                <button
-                  type="button"
-                  onClick={handleCopyInviteCode}
-                  title="Salin kode ruang keluarga"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md px-3.5 py-1.5 text-xs font-medium text-white border border-white/15 transition-colors cursor-pointer shrink-0"
-                >
-                  <span className="tracking-wider">{profile.inviteCode}</span>
-                  {copiedCode ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-200" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 text-white/80" />
-                  )}
-                </button>
-              )}
+              {/* Jam Digital Real-Time Modern */}
+              <LiveDigitalClock />
             </div>
 
             {/* Bar Tombol Cepat Khusus Desktop */}
@@ -448,9 +662,9 @@ export default function BerandaPage() {
             </div>
           </div>
 
-          {/* Sisi Kanan Hero: Strip Prakiraan Cuaca 4 Waktu */}
-          <div className="lg:w-[360px] xl:w-[400px] shrink-0 rounded-2xl bg-white/12 backdrop-blur-md border border-white/15 px-4 py-3.5">
-            <div className="grid grid-cols-4 gap-2 text-center">
+          {/* Sisi Kanan Hero: Strip Prakiraan Cuaca 4 Waktu + Trigger Per Jam / Besok */}
+          <div className="lg:w-[360px] xl:w-[400px] shrink-0 rounded-2xl bg-white/12 backdrop-blur-md border border-white/15 px-4 py-3.5 space-y-2.5">
+            <div className="grid grid-cols-4 gap-2 text-center text-white/90">
               {weather.slots.map((slot) => (
                 <div
                   key={slot.label}
@@ -465,6 +679,25 @@ export default function BerandaPage() {
                   </span>
                 </div>
               ))}
+            </div>
+
+            <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => handleOpenWeatherDetail('hourly')}
+                className="inline-flex items-center gap-1 text-white/85 hover:text-white font-medium cursor-pointer"
+              >
+                <span>Detail per jam</span>
+                <ChevronRight className="h-3 w-3" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleOpenWeatherDetail('tomorrow')}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-white font-medium transition-colors cursor-pointer"
+              >
+                <span>Prakiraan Besok</span>
+              </button>
             </div>
           </div>
         </div>
@@ -875,6 +1108,156 @@ export default function BerandaPage() {
           <Plus className="h-6 w-6" strokeWidth={2} />
         </button>
       </div>
+
+      {/* MODAL DETAIL PRAKIRAAN CUACA PER JAM & BESOK */}
+      {showWeatherModal && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[85dvh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
+              <div className="text-left min-w-0">
+                <h3 className="text-base font-semibold text-stone-800">
+                  Prakiraan Cuaca
+                </h3>
+                <p className="text-xs text-stone-500 flex items-center gap-1 mt-0.5 truncate">
+                  <MapPin className="h-3 w-3 text-[#3B665A] shrink-0" />
+                  <span className="truncate">{weather.locationName}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWeatherModal(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Tab Per Jam vs Besok */}
+            <div className="mt-3.5 inline-flex w-full rounded-xl bg-[#F5F3EE] p-1">
+              <button
+                type="button"
+                onClick={() => setWeatherTab('hourly')}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  weatherTab === 'hourly'
+                    ? 'bg-white text-[#2F5249] shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                Per Jam (Hari Ini)
+              </button>
+              <button
+                type="button"
+                onClick={() => setWeatherTab('tomorrow')}
+                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  weatherTab === 'tomorrow'
+                    ? 'bg-white text-[#2F5249] shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                Prakiraan Besok
+              </button>
+            </div>
+
+            {loadingExtendedWeather ? (
+              <div className="py-10 text-center text-xs text-stone-500 flex items-center justify-center gap-2">
+                <RefreshCw className="h-4 w-4 animate-spin text-[#3B665A]" />
+                <span>Memuat detail prakiraan cuaca...</span>
+              </div>
+            ) : weatherTab === 'hourly' ? (
+              <div className="mt-4 space-y-2 max-h-72 overflow-y-auto pr-1">
+                {extendedWeather?.hourly && extendedWeather.hourly.length > 0 ? (
+                  extendedWeather.hourly.map((h, i) => (
+                    <div
+                      key={`${h.timeLabel}-${i}`}
+                      className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 border ${
+                        i === 0
+                          ? 'bg-[#EBF3EF]/75 border-[#3B665A]/25'
+                          : 'bg-[#F8F7F4] border-stone-200/60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="w-16 text-xs font-semibold text-stone-700">
+                          {h.timeLabel}
+                        </span>
+                        <span className="text-[#3B665A]">
+                          {renderWeatherIcon(h.code)}
+                        </span>
+                        <span className="text-xs text-stone-600">
+                          {describeWeatherCode(h.code)}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-sky-700">
+                          <Droplets className="h-3 w-3" />
+                          {h.rainProb}%
+                        </span>
+                        <span className="text-sm font-semibold text-stone-800 w-9 text-right">
+                          {h.temp}°
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <p className="py-6 text-center text-xs text-stone-400">
+                    Detail per jam belum tersedia saat offline.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3.5">
+                {extendedWeather?.tomorrow ? (
+                  <>
+                    <div className="rounded-2xl bg-gradient-to-br from-[#3B665A] to-[#568476] p-4 text-white">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-xs text-emerald-100">
+                            {extendedWeather.tomorrow.dateLabel}
+                          </p>
+                          <p className="text-base font-semibold mt-0.5">
+                            {describeWeatherCode(extendedWeather.tomorrow.code)}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-lg font-bold">
+                            {extendedWeather.tomorrow.tempMin}° –{' '}
+                            {extendedWeather.tomorrow.tempMax}°
+                          </p>
+                          <p className="text-[11px] text-emerald-100 inline-flex items-center gap-1">
+                            <Droplets className="h-3 w-3" />
+                            Peluang hujan {extendedWeather.tomorrow.rainProbMax}%
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-2 text-center">
+                      {extendedWeather.tomorrow.slots.map((slot) => (
+                        <div
+                          key={slot.label}
+                          className="rounded-2xl bg-[#F8F7F4] border border-stone-200/70 p-3 flex flex-col items-center gap-1.5 text-[#3B665A]"
+                        >
+                          <span className="text-[11px] text-stone-500">
+                            {slot.label}
+                          </span>
+                          {renderWeatherIcon(slot.code)}
+                          <span className="text-sm font-semibold text-stone-800">
+                            {slot.temp}°
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <p className="py-6 text-center text-xs text-stone-400">
+                    Prakiraan besok belum tersedia saat offline.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MODAL CATAT CEPAT KEBUTUHAN */}
       {showQuickModal && (

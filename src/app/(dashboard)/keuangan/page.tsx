@@ -6,6 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { localDB, LocalCatalogItem } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
+import { getLocalDateString } from '@/lib/utils/localDate';
 import {
   BudgetPocketConfig,
   DEFAULT_BUDGET_POCKETS,
@@ -30,6 +31,7 @@ import {
   BarChart3,
   Search,
 } from 'lucide-react';
+import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
 interface MemberProfile {
   memberId: string;
@@ -71,7 +73,7 @@ export default function KeuanganPage() {
 
   // Form tambah pos kustom di dalam modal
   const [newPocketName, setNewPocketName] = useState('');
-  const [newPocketLimit, setNewPocketLimit] = useState('500000');
+  const [newPocketLimit, setNewPocketLimit] = useState<number>(500000);
 
   // State Pintasan Pemasukan & Pengeluaran Rutin
   const [selectedRoutines, setSelectedRoutines] = useState<RoutinePresetItem[]>([]);
@@ -79,15 +81,15 @@ export default function KeuanganPage() {
   const [customRoutineTitle, setCustomRoutineTitle] = useState('');
   const [customRoutineType, setCustomRoutineType] = useState<'expense' | 'income'>('expense');
   const [customRoutinePocket, setCustomRoutinePocket] = useState('dapur');
-  const [customRoutineAmount, setCustomRoutineAmount] = useState('');
+  const [customRoutineAmount, setCustomRoutineAmount] = useState<number>(0);
 
   const [filterPocket, setFilterPocket] = useState<string>('all');
 
-  // Form transaksi baru
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Form transaksi baru (menggunakan tanggal lokal WIB)
+  const todayStr = getLocalDateString();
   const [txType, setTxType] = useState<'expense' | 'income'>('expense');
   const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState<number>(0);
   const [budgetPocket, setBudgetPocket] = useState('dapur');
   const [txDate, setTxDate] = useState(todayStr);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -240,7 +242,7 @@ export default function KeuanganPage() {
   const handleApplyRoutineChip = (routine: RoutinePresetItem) => {
     setTxType(routine.type);
     setTitle(routine.title);
-    setAmount(String(routine.defaultAmount || ''));
+    setAmount(Number(routine.defaultAmount || 0));
     if (routine.type === 'expense') {
       const validPocket = activePockets.some((p) => p.key === routine.pocketKey)
         ? routine.pocketKey
@@ -252,7 +254,7 @@ export default function KeuanganPage() {
   const handleSelectCatalogExpense = (item: LocalCatalogItem) => {
     setTxType('expense');
     setTitle(item.name);
-    setAmount(String(item.estimated_price || ''));
+    setAmount(Number(item.estimated_price || 0));
     const validPocket = activePockets.some((p) => p.key === item.category)
       ? item.category
       : activePockets[0]?.key || 'dapur';
@@ -262,10 +264,12 @@ export default function KeuanganPage() {
 
   const handleAddTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !amount || !profile) return;
+    if (!title.trim() || !profile) return;
 
-    const numericAmount = Number(amount);
-    if (isNaN(numericAmount) || numericAmount <= 0) return;
+    if (!amount || amount <= 0) {
+      showToast('Masukkan nominal transaksi terlebih dahulu');
+      return;
+    }
 
     const resolvedCategory = txType === 'income' ? 'pemasukan' : budgetPocket;
 
@@ -274,7 +278,7 @@ export default function KeuanganPage() {
       family_id: profile.familyId,
       recorded_by: profile.memberId,
       title: title.trim(),
-      amount: numericAmount,
+      amount,
       type: txType,
       category: resolvedCategory,
       budget_pocket: resolvedCategory,
@@ -285,7 +289,7 @@ export default function KeuanganPage() {
     });
 
     setTitle('');
-    setAmount('');
+    setAmount(0);
     setShowSuggestions(false);
     setMobileFormOpen(false);
     showToast(
@@ -330,7 +334,7 @@ export default function KeuanganPage() {
       return;
     }
 
-    const limitNum = Number(newPocketLimit) || 500000;
+    const limitNum = newPocketLimit > 0 ? newPocketLimit : 500000;
     const newItem: BudgetPocketConfig = {
       key: slug,
       label: clean.startsWith('Pos ') ? clean : `Pos ${clean}`,
@@ -346,7 +350,7 @@ export default function KeuanganPage() {
     setCustomPockets((prev) => [...prev, newItem]);
     setPocketLimits((prev) => ({ ...prev, [slug]: limitNum }));
     setNewPocketName('');
-    setNewPocketLimit('500000');
+    setNewPocketLimit(500000);
   };
 
   const handleRemoveCustomPocket = (key: string) => {
@@ -407,11 +411,11 @@ export default function KeuanganPage() {
       title: clean,
       type: customRoutineType,
       pocketKey: customRoutineType === 'income' ? 'pemasukan' : customRoutinePocket,
-      defaultAmount: Number(customRoutineAmount) || 0,
+      defaultAmount: customRoutineAmount || 0,
     };
     setSelectedRoutines((prev) => [...prev, newItem]);
     setCustomRoutineTitle('');
-    setCustomRoutineAmount('');
+    setCustomRoutineAmount(0);
   };
 
   const handleSaveRoutines = (e: React.FormEvent) => {
@@ -694,14 +698,12 @@ export default function KeuanganPage() {
                     <label className="block text-[11px] font-medium text-stone-600 mb-1">
                       Nominal (Rp)
                     </label>
-                    <input
-                      type="number"
+                    <CurrencyInput
                       required
-                      min="100"
-                      step="100"
-                      placeholder="50000"
+                      allowEmpty
+                      placeholder="50.000"
                       value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
+                      onValueChange={(val) => setAmount(val)}
                       className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                     />
                   </div>
@@ -1006,20 +1008,20 @@ export default function KeuanganPage() {
                         />
                         <span>{p.label}</span>
                       </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="50000"
-                        disabled={!isEnabled}
-                        value={pocketLimits[p.key] ?? p.defaultLimit}
-                        onChange={(e) =>
-                          setPocketLimits((prev) => ({
-                            ...prev,
-                            [p.key]: Number(e.target.value),
-                          }))
-                        }
-                        className="w-32 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-right text-xs font-semibold text-stone-800 disabled:opacity-40 focus:border-[#4D7C72] focus:outline-none"
-                      />
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs text-stone-400">Rp</span>
+                        <CurrencyInput
+                          disabled={!isEnabled}
+                          value={pocketLimits[p.key] ?? p.defaultLimit}
+                          onValueChange={(val) =>
+                            setPocketLimits((prev) => ({
+                              ...prev,
+                              [p.key]: val,
+                            }))
+                          }
+                          className="w-32 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-right text-xs font-semibold text-stone-800 disabled:opacity-40 focus:border-[#4D7C72] focus:outline-none"
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -1039,18 +1041,16 @@ export default function KeuanganPage() {
                         {cp.label}
                       </span>
                       <div className="flex items-center gap-2">
-                        <input
-                          type="number"
-                          min="0"
-                          step="50000"
+                        <span className="text-xs text-stone-400">Rp</span>
+                        <CurrencyInput
                           value={pocketLimits[cp.key] ?? cp.defaultLimit}
-                          onChange={(e) =>
+                          onValueChange={(val) =>
                             setPocketLimits((prev) => ({
                               ...prev,
-                              [cp.key]: Number(e.target.value),
+                              [cp.key]: val,
                             }))
                           }
-                          className="w-28 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-right text-xs font-semibold text-stone-800"
+                          className="w-28 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-right text-xs font-semibold text-stone-800 focus:border-[#4D7C72] focus:outline-none"
                         />
                         <button
                           type="button"
@@ -1077,17 +1077,17 @@ export default function KeuanganPage() {
                     onChange={(e) => setNewPocketName(e.target.value)}
                     className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   />
-                  <input
-                    type="number"
+                  <CurrencyInput
+                    allowEmpty
                     placeholder="Pagu (Rp)"
                     value={newPocketLimit}
-                    onChange={(e) => setNewPocketLimit(e.target.value)}
-                    className="w-28 rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    onValueChange={(val) => setNewPocketLimit(val)}
+                    className="w-28 rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-right text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleCreateCustomPocket}
-                    className="rounded-xl bg-stone-800 px-3 py-2 text-xs font-medium text-white hover:bg-stone-900 cursor-pointer"
+                    className="rounded-xl bg-stone-800 px-3 py-2 text-xs font-medium text-white hover:bg-stone-900 cursor-pointer shrink-0"
                   >
                     + Pos
                   </button>
@@ -1169,17 +1169,17 @@ export default function KeuanganPage() {
                         </span>
                       </label>
 
-                      <input
-                        type="number"
-                        min="0"
-                        step="10000"
-                        disabled={!isChecked}
-                        value={activeItem ? activeItem.defaultAmount : preset.defaultAmount}
-                        onChange={(e) =>
-                          handleUpdateRoutineAmount(preset.id, Number(e.target.value))
-                        }
-                        className="w-28 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-right text-xs font-semibold text-stone-800 disabled:opacity-40"
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs text-stone-400">Rp</span>
+                        <CurrencyInput
+                          disabled={!isChecked}
+                          value={activeItem ? activeItem.defaultAmount : preset.defaultAmount}
+                          onValueChange={(val) =>
+                            handleUpdateRoutineAmount(preset.id, val)
+                          }
+                          className="w-28 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-right text-xs font-semibold text-stone-800 disabled:opacity-40 focus:border-[#4D7C72] focus:outline-none"
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -1264,17 +1264,17 @@ export default function KeuanganPage() {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number"
+                  <CurrencyInput
+                    allowEmpty
                     placeholder="Nominal default (Rp)"
                     value={customRoutineAmount}
-                    onChange={(e) => setCustomRoutineAmount(e.target.value)}
-                    className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    onValueChange={(val) => setCustomRoutineAmount(val)}
+                    className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddCustomRoutine}
-                    className="rounded-xl bg-stone-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-stone-900 cursor-pointer"
+                    className="rounded-xl bg-stone-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-stone-900 cursor-pointer shrink-0"
                   >
                     + Tambah
                   </button>

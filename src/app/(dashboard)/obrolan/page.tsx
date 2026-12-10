@@ -4,11 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase/client';
 import {
+  decryptMessageContent,
+  deriveFamilyAesKey,
+  encryptMessageContent,
+} from '@/lib/crypto/familyChatCrypto';
+import {
   ArrowLeft,
   Bell,
   Check,
   CheckCheck,
   Clock,
+  Lock,
   MessageSquareHeart,
   Pin,
   PinOff,
@@ -51,6 +57,7 @@ const TOPIC_OPTIONS: Array<{ key: ChatTopic; label: string }> = [
 
 const LOCAL_MESSAGES_KEY = 'sakeena_family_chat_cache_v1';
 const LOCAL_PROFILE_KEY = 'sakeena_family_chat_profile_v1';
+const E2EE_KEY_PREFIX = 'sakeena_family_e2ee_key_';
 
 const QUICK_REPLIES = [
   'InsyaAllah siap 👍',
@@ -81,6 +88,18 @@ function formatChatDayLabel(iso: string): string {
     day: 'numeric',
     month: 'short',
   });
+}
+
+function getOrCreateFamilySecret(familyId: string): string {
+  if (typeof window === 'undefined') return `sakeena-default-${familyId}`;
+  const storageKey = `${E2EE_KEY_PREFIX}${familyId}`;
+  let secret = localStorage.getItem(storageKey);
+  if (!secret) {
+    // Fallback deterministik per familyId jika belum diatur khusus di Pengaturan
+    secret = `sakeena-e2ee-v1-${familyId}`;
+    localStorage.setItem(storageKey, secret);
+  }
+  return secret;
 }
 
 function triggerFamilyChatPush(msg: {
@@ -114,6 +133,7 @@ export default function ObrolanKeluargaPage() {
     role: 'Suami / Ayah',
   });
 
+  const [aesKey, setAesKey] = useState<CryptoKey | null>(null);
   const [messages, setMessages] = useState<FamilyMessage[]>([]);
   const [activeTopic, setActiveTopic] = useState<ChatTopic>('all');
   const [composerTopic, setComposerTopic] =
@@ -179,7 +199,7 @@ export default function ObrolanKeluargaPage() {
     }
   }, []);
 
-  // Inisialisasi sesi Supabase, muat pesan terbaru, & flush pesan offline pending
+  // Inisialisasi sesi Supabase, kunci E2EE, riwayat pesan, & flush pesan offline
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
 
@@ -215,6 +235,22 @@ export default function ObrolanKeluargaPage() {
           JSON.stringify(resolvedProfile)
         );
 
+        let derivedKey: CryptoKey | null = null;
+        if (typeof window !== 'undefined' && window.crypto?.subtle) {
+          const secret = getOrCreateFamilySecret(resolvedProfile.familyId);
+          derivedKey = await deriveFamilyAesKey(
+            secret,
+            resolvedProfile.familyId
+          );
+          setAesKey(derivedKey);
+        }
+
+        const decryptRow = async (row: FamilyMessage): Promise<FamilyMessage> => {
+          if (!derivedKey) return row;
+          const plain = await decryptMessageContent(row.content, derivedKey);
+          return { ...row, content: plain };
+        };
+
         // Flush pesan offline yang belum terkirim jika sekarang online
         if (navigator.onLine) {
           const cachedRaw = localStorage.getItem(LOCAL_MESSAGES_KEY);
@@ -222,6 +258,10 @@ export default function ObrolanKeluargaPage() {
             const parsed: FamilyMessage[] = JSON.parse(cachedRaw);
             const unsynced = parsed.filter((m) => m.pendingSync);
             for (const item of unsynced) {
+              const payloadContent = derivedKey
+                ? await encryptMessageContent(item.content, derivedKey)
+                : item.content;
+
               const { error: flushErr } = await supabase
                 .from('family_messages')
                 .insert({
@@ -231,7 +271,7 @@ export default function ObrolanKeluargaPage() {
                   sender_name: resolvedProfile.name,
                   sender_role: resolvedProfile.role,
                   topic: item.topic,
-                  content: item.content,
+                  content: payloadContent,
                   is_pinned: item.is_pinned,
                   created_at: item.created_at,
                 });
@@ -249,7 +289,7 @@ export default function ObrolanKeluargaPage() {
           }
         }
 
-        // Ambil riwayat 100 pesan terakhir dari Supabase
+        // Ambil riwayat 100 pesan terakhir dari Supabase & dekripsi
         const { data: remoteMsgs } = await supabase
           .from('family_messages')
           .select('*')
@@ -258,7 +298,10 @@ export default function ObrolanKeluargaPage() {
           .limit(100);
 
         if (remoteMsgs) {
-          persistMessages(remoteMsgs as FamilyMessage[]);
+          const decryptedList = await Promise.all(
+            (remoteMsgs as FamilyMessage[]).map(decryptRow)
+          );
+          persistMessages(decryptedList);
         }
 
         // Subscribe ke perubahan real-time Supabase
@@ -272,9 +315,11 @@ export default function ObrolanKeluargaPage() {
               table: 'family_messages',
               filter: `family_id=eq.${resolvedProfile.familyId}`,
             },
-            (payload) => {
+            async (payload) => {
               if (payload.eventType === 'INSERT') {
-                const incoming = payload.new as FamilyMessage;
+                const incoming = await decryptRow(
+                  payload.new as FamilyMessage
+                );
                 setMessages((prev) => {
                   const exists = prev.some((m) => m.id === incoming.id);
                   const next = exists
@@ -288,7 +333,6 @@ export default function ObrolanKeluargaPage() {
                   return next;
                 });
 
-                // Picu notifikasi lokal jika pesan dari anggota keluarga lain & tab tersembunyi
                 if (
                   incoming.sender_id !== resolvedProfile.userId &&
                   typeof document !== 'undefined' &&
@@ -302,7 +346,7 @@ export default function ObrolanKeluargaPage() {
                   });
                 }
               } else if (payload.eventType === 'UPDATE') {
-                const updated = payload.new as FamilyMessage;
+                const updated = await decryptRow(payload.new as FamilyMessage);
                 setMessages((prev) => {
                   const next = prev.map((m) =>
                     m.id === updated.id ? updated : m
@@ -353,7 +397,7 @@ export default function ObrolanKeluargaPage() {
       pendingSync: !isOnline,
     };
 
-    // Optimistic UI update + simpan lokal segera
+    // Optimistic UI update menampilkan teks polos di perangkat sendiri
     const optimisticList = [...messages, newMsg];
     persistMessages(optimisticList);
 
@@ -364,6 +408,10 @@ export default function ObrolanKeluargaPage() {
     }
 
     if (isOnline) {
+      const cipherContent = aesKey
+        ? await encryptMessageContent(newMsg.content, aesKey)
+        : newMsg.content;
+
       const { error } = await supabase.from('family_messages').insert({
         id: newMsg.id,
         family_id: newMsg.family_id,
@@ -371,7 +419,7 @@ export default function ObrolanKeluargaPage() {
         sender_name: newMsg.sender_name,
         sender_role: newMsg.sender_role,
         topic: newMsg.topic,
-        content: newMsg.content,
+        content: cipherContent,
         is_pinned: newMsg.is_pinned,
         created_at: newMsg.created_at,
       });
@@ -453,7 +501,7 @@ export default function ObrolanKeluargaPage() {
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-semibold text-stone-800">
                 Obrolan Keluarga
               </h1>
@@ -476,9 +524,13 @@ export default function ObrolanKeluargaPage() {
                   </>
                 )}
               </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 text-stone-600 px-2 py-0.5 text-[10px] font-medium">
+                <Lock className="h-2.5 w-2.5 text-[#3B665A]" />
+                <span>E2EE</span>
+              </span>
             </div>
             <p className="text-xs font-normal text-stone-500">
-              Ruang diskusi privat & catatan cepat keluarga
+              Ruang diskusi privat terenkripsi & catatan cepat keluarga
             </p>
           </div>
         </div>

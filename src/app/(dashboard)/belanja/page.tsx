@@ -31,6 +31,7 @@ import {
   X,
   BookOpen,
 } from 'lucide-react';
+import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
 interface MemberProfile {
   memberId: string;
@@ -560,13 +561,11 @@ export default function BelanjaPage() {
               <label className="block text-[11px] font-medium text-stone-600 mb-1">
                 Estimasi Harga Satuan (Rp)
               </label>
-              <input
-                type="number"
-                min="0"
-                step="500"
+              <CurrencyInput
+                allowEmpty
                 placeholder="Opsional"
                 value={estimatedPrice}
-                onChange={(e) => setEstimatedPrice(e.target.value)}
+                onValueChange={(val) => setEstimatedPrice(val ? String(val) : '')}
                 className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
               />
             </div>

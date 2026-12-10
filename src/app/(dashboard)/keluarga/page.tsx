@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { localDB, LocalFamilyActivity } from '@/lib/db/dexie';
@@ -20,26 +20,24 @@ import {
   CheckCircle2,
   Circle,
   Trash2,
-  Users,
-  Copy,
   Check,
-  LogOut,
   Calendar,
   Award,
   UserCheck,
   Wand2,
   Sparkles,
   X,
-  Share2,
   Gift,
   Edit3,
+  Settings,
+  CalendarRange,
 } from 'lucide-react';
 
 interface MemberProfile {
   memberId: string;
   familyId: string;
   familyName: string;
-  inviteCode: string;
+  inviteCode?: string;
   fullName: string;
   role: string;
 }
@@ -48,6 +46,19 @@ interface FamilyMemberItem {
   id: string;
   full_name: string;
   role: string;
+}
+
+const ROLE_LABELS: Record<string, string> = {
+  parent: 'Orang Tua',
+  admin: 'Pengelola',
+  husband: 'Suami',
+  wife: 'Istri',
+  kid: 'Anak',
+};
+
+function formatRoleLabel(role: string): string {
+  if (!role) return 'Anggota';
+  return ROLE_LABELS[role.toLowerCase()] || role;
 }
 
 function getCurrentWeekDates() {
@@ -71,10 +82,8 @@ function getCurrentWeekDates() {
 }
 
 export default function KeluargaPage() {
-  const router = useRouter();
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [members, setMembers] = useState<FamilyMemberItem[]>([]);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
 
@@ -87,9 +96,9 @@ export default function KeluargaPage() {
   }, []);
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [viewFilter, setViewFilter] = useState<'selected_date' | 'upcoming' | 'chores'>(
-    'selected_date'
-  );
+  const [viewFilter, setViewFilter] = useState<
+    'selected_date' | 'upcoming' | 'chores'
+  >('selected_date');
 
   // Target Hadiah Bintang Anak
   const [rewardGoalPoints, setRewardGoalPoints] = useState<number>(100);
@@ -146,7 +155,7 @@ export default function KeluargaPage() {
     if (cachedMembers) {
       const list: FamilyMemberItem[] = JSON.parse(cachedMembers);
       setMembers(list);
-      const firstKid = list.find((m) => m.role === 'kid');
+      const firstKid = list.find((m) => m.role.toLowerCase() === 'kid');
       setTargetKidId(firstKid ? firstKid.id : parsed.memberId);
     } else {
       setTargetKidId(parsed.memberId);
@@ -164,7 +173,7 @@ export default function KeluargaPage() {
               `sakeena_members_${parsed.familyId}`,
               JSON.stringify(data)
             );
-            const firstKid = data.find((m) => m.role === 'kid');
+            const firstKid = data.find((m) => m.role.toLowerCase() === 'kid');
             if (firstKid) setTargetKidId(firstKid.id);
           }
         });
@@ -181,7 +190,9 @@ export default function KeluargaPage() {
         .equals(familyId)
         .filter((act) => !act.deleted_at && act.activity_type !== 'meal_plan')
         .toArray();
-      return rows.sort((a, b) => a.scheduled_date.localeCompare(b.scheduled_date));
+      return rows.sort((a, b) =>
+        a.scheduled_date.localeCompare(b.scheduled_date)
+      );
     },
     [familyId],
     []
@@ -198,12 +209,32 @@ export default function KeluargaPage() {
   const pointsByMember = useMemo(() => {
     const map: Record<string, number> = {};
     for (const act of allActivities) {
-      if (act.activity_type === 'kid_chore' && act.is_completed && act.assigned_to) {
+      if (
+        act.activity_type === 'kid_chore' &&
+        act.is_completed &&
+        act.assigned_to
+      ) {
         map[act.assigned_to] =
           (map[act.assigned_to] || 0) + Number(act.reward_points || 0);
       }
     }
     return map;
+  }, [allActivities]);
+
+  const weeklySummary = useMemo(() => {
+    const weekDates = getCurrentWeekDates().map((d) => d.dateStr);
+    const weekActs = allActivities.filter((a) =>
+      weekDates.includes(a.scheduled_date)
+    );
+    const schedules = weekActs.filter((a) => a.activity_type === 'schedule');
+    const chores = weekActs.filter((a) => a.activity_type === 'kid_chore');
+    const choresDone = chores.filter((a) => a.is_completed).length;
+
+    return {
+      totalSchedules: schedules.length,
+      totalChores: chores.length,
+      choresDone,
+    };
   }, [allActivities]);
 
   const displayedActivities = useMemo(() => {
@@ -246,7 +277,8 @@ export default function KeluargaPage() {
       activity_type: activityType,
       scheduled_date: scheduledDate || todayStr,
       is_completed: false,
-      reward_points: activityType === 'kid_chore' ? Number(rewardPoints) || 10 : 0,
+      reward_points:
+        activityType === 'kid_chore' ? Number(rewardPoints) || 10 : 0,
       updated_at: new Date().toISOString(),
       deleted_at: null,
       sync_status: 'pending',
@@ -372,30 +404,6 @@ export default function KeluargaPage() {
     syncEngine.syncAll(profile.familyId);
   };
 
-  const handleCopyCode = () => {
-    if (!profile?.inviteCode) return;
-    navigator.clipboard.writeText(profile.inviteCode);
-    setCopiedCode(true);
-    showToast('Kode undangan tersalin');
-    setTimeout(() => setCopiedCode(false), 2000);
-  };
-
-  const handleShareCode = () => {
-    if (!profile?.inviteCode) return;
-    const text = `Yuk gabung ke Ruang Keluarga "${profile.familyName}" di Sakeena! Kode undangan: ${profile.inviteCode}`;
-    if (navigator.share) {
-      navigator.share({ title: 'Undangan Keluarga Sakeena', text });
-    } else {
-      handleCopyCode();
-    }
-  };
-
-  const handleLogout = async () => {
-    await supabase.auth.signOut();
-    localStorage.removeItem('sakeena_member_profile');
-    router.replace('/login');
-  };
-
   const getMemberName = (memberId?: string) => {
     if (!memberId) return 'Semua Anggota';
     const found = members.find((m) => m.id === memberId);
@@ -417,6 +425,7 @@ export default function KeluargaPage() {
 
   if (!profile) return null;
 
+  const isKid = profile.role.toLowerCase() === 'kid';
   const rewardProgressPct = Math.min(
     100,
     Math.round((totalEarnedPoints / Math.max(1, rewardGoalPoints)) * 100)
@@ -466,6 +475,14 @@ export default function KeluargaPage() {
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>Generate Rutinitas Anak</span>
               </button>
+
+              <Link
+                href="/pengaturan"
+                className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white border border-white/15 px-3.5 py-2 text-xs font-medium transition-colors"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>Kelola Anggota</span>
+              </Link>
             </div>
           </div>
 
@@ -489,7 +506,7 @@ export default function KeluargaPage() {
                 </div>
               </div>
 
-              {profile.role !== 'kid' && (
+              {!isKid && (
                 <button
                   type="button"
                   onClick={() => setEditingRewardGoal((v) => !v)}
@@ -658,7 +675,7 @@ export default function KeluargaPage() {
               >
                 {memberList.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.full_name} ({m.role === 'kid' ? 'Anak' : 'Orang Tua'})
+                    {m.full_name} ({formatRoleLabel(m.role)})
                   </option>
                 ))}
               </select>
@@ -712,7 +729,7 @@ export default function KeluargaPage() {
         </form>
       </div>
 
-      {/* 3. GRID UTAMA: Kiri Daftar Agenda/Tugas (8 Kolom) & Kanan Anggota Keluarga (4 Kolom) */}
+      {/* 3. GRID UTAMA: Kiri Daftar Agenda/Tugas (8 Kolom) & Kanan Rekap Bintang & Pekan Ini (4 Kolom) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 space-y-4">
           {/* Bar Filter & Navigasi Tanggal Cepat */}
@@ -872,24 +889,57 @@ export default function KeluargaPage() {
           )}
         </div>
 
-        {/* Kolom Kanan: Anggota Ruang Keluarga & Perolehan Bintang */}
+        {/* Kolom Kanan: Ringkasan Pekan Ini & Papan Poin Bintang */}
         <div className="lg:col-span-4 space-y-4">
-          <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4">
+          {/* Ringkasan Aktivitas Pekan Ini */}
+          <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                <Users className="h-4 w-4" />
+                <CalendarRange className="h-4 w-4" />
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-stone-800">
-                  Anggota {profile.familyName}
+                  Ringkasan Pekan Ini
                 </h2>
                 <p className="text-[11px] font-normal text-stone-500">
-                  Terhubung dalam satu ruang
+                  Capaian agenda & rutinitas anak
                 </p>
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60">
+                <p className="text-[11px] text-stone-500">Agenda Keluarga</p>
+                <p className="text-base font-semibold text-stone-800 mt-0.5">
+                  {weeklySummary.totalSchedules}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60">
+                <p className="text-[11px] text-stone-500">Tugas Anak Selesai</p>
+                <p className="text-base font-semibold text-[#3B665A] mt-0.5">
+                  {weeklySummary.choresDone}/{weeklySummary.totalChores}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Papan Bintang Kebaikan */}
+          <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-stone-800">
+                  Papan Bintang Kebaikan
+                </h2>
+                <p className="text-[11px] font-normal text-stone-500">
+                  Akumulasi poin tugas yang selesai
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
               {memberList.map((member) => {
                 const earned = pointsByMember[member.id] || 0;
                 return (
@@ -903,79 +953,23 @@ export default function KeluargaPage() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-stone-800 truncate">
-                          {member.full_name}{' '}
-                          {member.id === profile.memberId && (
-                            <span className="text-[10px] font-normal text-stone-400">
-                              (Anda)
-                            </span>
-                          )}
+                          {member.full_name}
                         </p>
-                        <p className="text-[11px] font-normal text-stone-500">
-                          {member.role === 'kid' ? 'Anak' : 'Orang Tua / Admin'}
+                        <p className="text-[10px] font-normal text-stone-500">
+                          {formatRoleLabel(member.role)}
                         </p>
                       </div>
                     </div>
 
-                    {earned > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2 py-0.5 text-[10px] font-medium shrink-0">
-                        <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
-                        {earned}
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2.5 py-0.5 text-[11px] font-semibold shrink-0">
+                      <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                      {earned}
+                    </span>
                   </div>
                 );
               })}
             </div>
-
-            {profile.inviteCode && (
-              <div className="pt-3 border-t border-stone-100">
-                <p className="text-[11px] font-normal text-stone-500 mb-1.5">
-                  Kode Undangan Keluarga
-                </p>
-                <div className="flex items-center justify-between gap-1.5 rounded-xl bg-[#F3F7F5] border border-[#CFE2DB] px-3 py-2">
-                  <span className="font-mono text-xs sm:text-sm font-semibold tracking-widest text-[#2F5249]">
-                    {profile.inviteCode}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={handleCopyCode}
-                      className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-medium text-[#2F5249] border border-stone-200 hover:bg-stone-50 cursor-pointer"
-                    >
-                      {copiedCode ? (
-                        <>
-                          <Check className="h-3 w-3 text-[#3B665A]" />
-                          <span>Tersalin</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />
-                          <span>Salin</span>
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleShareCode}
-                      title="Bagikan kode undangan"
-                      className="p-1.5 rounded-lg bg-white text-[#2F5249] border border-stone-200 hover:bg-stone-50 cursor-pointer"
-                    >
-                      <Share2 className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 rounded-2xl bg-white border border-rose-200/80 px-4 py-3 text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" strokeWidth={1.75} />
-            <span>Keluar dari Akun</span>
-          </button>
         </div>
       </div>
 
@@ -1006,7 +1000,10 @@ export default function KeluargaPage() {
               </button>
             </div>
 
-            <form onSubmit={handleGenerateKidRoutines} className="mt-4 space-y-4">
+            <form
+              onSubmit={handleGenerateKidRoutines}
+              className="mt-4 space-y-4"
+            >
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1.5">
                   Pilih Anggota Keluarga
@@ -1018,7 +1015,7 @@ export default function KeluargaPage() {
                 >
                   {memberList.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.full_name} ({m.role === 'kid' ? 'Anak' : 'Orang Tua'})
+                      {m.full_name} ({formatRoleLabel(m.role)})
                     </option>
                   ))}
                 </select>
