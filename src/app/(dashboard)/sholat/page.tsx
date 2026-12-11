@@ -17,6 +17,7 @@ import {
   Compass,
   MapPin,
   Moon,
+  Navigation,
   RefreshCw,
   Sun,
   Sunrise,
@@ -43,6 +44,10 @@ interface PrayerScheduleItem {
   isObligatory: boolean;
 }
 
+interface DeviceOrientationEventWithWebkit extends DeviceOrientationEvent {
+  webkitCompassHeading?: number;
+}
+
 const LOCATION_CACHE_KEY = 'sakeena_prayer_location_v1';
 const NOTIF_PREFS_KEY = 'sakeena_prayer_notif_prefs_v1';
 const DEFAULT_LOCATION: LocationInfo = {
@@ -61,6 +66,46 @@ const DEFAULT_NOTIF_PREFS: Record<PrayerKey, boolean> = {
   maghrib: true,
   isha: true,
 };
+
+const HIJRI_MONTHS_ID = [
+  'Muharram',
+  'Safar',
+  'Rabiul Awal',
+  'Rabiul Akhir',
+  'Jumadil Awal',
+  'Jumadil Akhir',
+  'Rajab',
+  'Syaban',
+  'Ramadhan',
+  'Syawal',
+  'Dzulqaidah',
+  'Dzulhijjah',
+];
+
+function formatHijriIndonesian(date: Date): string {
+  const calendars = ['islamic-umalqura', 'islamic-civil', 'islamic'];
+  for (const cal of calendars) {
+    try {
+      const formatter = new Intl.DateTimeFormat(`en-u-ca-${cal}`, {
+        day: 'numeric',
+        month: 'numeric',
+        year: 'numeric',
+      });
+      const parts = formatter.formatToParts(date);
+      const day = parts.find((p) => p.type === 'day')?.value;
+      const monthNum = Number(parts.find((p) => p.type === 'month')?.value);
+      const year = parts.find((p) => p.type === 'year')?.value;
+
+      if (day && monthNum >= 1 && monthNum <= 12 && year) {
+        const monthName = HIJRI_MONTHS_ID[monthNum - 1];
+        return `${day} ${monthName} ${year} H`;
+      }
+    } catch {
+      // Coba kalender fallback berikutnya
+    }
+  }
+  return '';
+}
 
 function formatTime24(date: Date): string {
   return date.toLocaleTimeString('id-ID', {
@@ -106,6 +151,10 @@ export default function JadwalSholatPage() {
     useState<NotificationPermission>('default');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  // State Kompas Kiblat Interaktif
+  const [compassActive, setCompassActive] = useState<boolean>(false);
+  const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
@@ -134,6 +183,65 @@ export default function JadwalSholatPage() {
       }
     }
   }, []);
+
+  // Listener sensor kompas perangkat saat mode kompas diaktifkan
+  useEffect(() => {
+    if (!compassActive || typeof window === 'undefined') return;
+
+    const handleOrientation = (event: Event) => {
+      const e = event as DeviceOrientationEventWithWebkit;
+      let heading: number | null = null;
+
+      if (typeof e.webkitCompassHeading === 'number') {
+        // iOS Safari
+        heading = e.webkitCompassHeading;
+      } else if (typeof e.alpha === 'number') {
+        // Android Chrome / WebView
+        heading = (360 - e.alpha) % 360;
+      }
+
+      if (heading !== null && !Number.isNaN(heading)) {
+        setDeviceHeading(Math.round(heading));
+      }
+    };
+
+    window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+    window.addEventListener('deviceorientation', handleOrientation, true);
+
+    return () => {
+      window.removeEventListener(
+        'deviceorientationabsolute',
+        handleOrientation,
+        true
+      );
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+    };
+  }, [compassActive]);
+
+  const handleEnableCompass = async () => {
+    if (typeof window === 'undefined') return;
+
+    const DeviceOrientationConstructor =
+      window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+
+    if (typeof DeviceOrientationConstructor?.requestPermission === 'function') {
+      try {
+        const perm = await DeviceOrientationConstructor.requestPermission();
+        if (perm !== 'granted') {
+          showToast('Izin sensor kompas ditolak perangkat.');
+          return;
+        }
+      } catch {
+        showToast('Gagal mengakses sensor kompas.');
+        return;
+      }
+    }
+
+    setCompassActive(true);
+    showToast('Kompas aktif. Posisikan HP mendatar.');
+  };
 
   const detectLocation = useCallback((forceFresh = false) => {
     if (typeof window === 'undefined') return;
@@ -313,6 +421,19 @@ export default function JadwalSholatPage() {
     };
   }, [location, now]);
 
+  // Sudut rotasi jarum kiblat relatif terhadap arah hadap HP
+  const qiblaRelativeAngle = useMemo(() => {
+    if (deviceHeading === null) return qiblaDirection;
+    return (qiblaDirection - deviceHeading + 360) % 360;
+  }, [deviceHeading, qiblaDirection]);
+
+  // Cek apakah HP sudah lurus menghadap kiblat (toleransi ±4°)
+  const isFacingQibla = useMemo(() => {
+    if (deviceHeading === null) return false;
+    const diff = Math.abs(((qiblaDirection - deviceHeading + 540) % 360) - 180);
+    return diff <= 4;
+  }, [deviceHeading, qiblaDirection]);
+
   // Trigger otomatis notifikasi browser/SW tepat saat masuk menit sholat yang diaktifkan
   useEffect(() => {
     if (notifPermission !== 'granted') return;
@@ -420,16 +541,7 @@ export default function JadwalSholatPage() {
       month: 'long',
       year: 'numeric',
     });
-    let hijri = '';
-    try {
-      hijri = new Intl.DateTimeFormat('id-ID-u-ca-islamic-umalqura', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }).format(now);
-    } catch {
-      hijri = '';
-    }
+    const hijri = formatHijriIndonesian(now);
     return { masehi, hijri };
   }, [now]);
 
@@ -517,8 +629,125 @@ export default function JadwalSholatPage() {
             </p>
             <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-white/80">
               <Compass className="h-3 w-3" />
-              <span>Arah Kiblat {qiblaDirection}° NW</span>
+              <span>Arah Kiblat {qiblaDirection}° Barat Laut</span>
             </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Kartu Kompas Arah Kiblat Interaktif */}
+      <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-5">
+          <div className="space-y-1.5 text-center sm:text-left">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] px-3 py-1 text-[11px] font-medium text-[#2F5249]">
+              <Compass className="h-3.5 w-3.5" />
+              <span>Penunjuk Arah Kiblat</span>
+            </div>
+            <h2 className="text-base font-semibold text-stone-800">
+              {qiblaDirection}° dari Utara (Barat Laut)
+            </h2>
+            <p className="text-xs text-stone-500 max-w-md leading-relaxed">
+              {compassActive && deviceHeading !== null
+                ? isFacingQibla
+                  ? 'Alhamdulillah, perangkat Anda sudah menghadap tepat ke arah Ka’bah.'
+                  : `Putar perangkat mendatar hingga jarum hijau mengarah lurus ke atas (arah hadap saat ini ${deviceHeading}°).`
+                : 'Letakkan ponsel mendatar lalu aktifkan kompas untuk memutar jarum otomatis mengikuti arah hadap Anda.'}
+            </p>
+
+            <div className="pt-1.5">
+              {!compassActive ? (
+                <button
+                  type="button"
+                  onClick={handleEnableCompass}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
+                >
+                  <Navigation className="h-3.5 w-3.5" />
+                  <span>Aktifkan Kompas Real-Time</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCompassActive(false);
+                    setDeviceHeading(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-stone-200/70 px-3.5 py-2 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
+                >
+                  <span>Matikan Kompas</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Dial Kompas Visual */}
+          <div className="relative flex h-36 w-36 items-center justify-center shrink-0">
+            {/* Garis patokan atas (arah hadap HP) */}
+            <div
+              className={`absolute -top-1.5 h-3 w-1 rounded-full transition-colors ${
+                isFacingQibla ? 'bg-emerald-500' : 'bg-stone-400'
+              }`}
+            />
+
+            {/* Piringan Kompas */}
+            <div
+              className={`relative h-32 w-32 rounded-full border-2 flex items-center justify-center transition-colors ${
+                isFacingQibla
+                  ? 'border-emerald-500 bg-emerald-50/60 shadow-[0_0_20px_rgba(16,185,129,0.2)]'
+                  : 'border-stone-200 bg-[#FAF8F5]'
+              }`}
+            >
+              {/* Label Mata Angin Statis Relatif Terhadap Piringan */}
+              <div
+                style={{
+                  transform: `rotate(${
+                    deviceHeading !== null ? -deviceHeading : 0
+                  }deg)`,
+                }}
+                className="absolute inset-1.5 transition-transform duration-150 ease-out"
+              >
+                <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-rose-600">
+                  U
+                </span>
+                <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-stone-400">
+                  S
+                </span>
+                <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-stone-400">
+                  T
+                </span>
+                <span className="absolute left-1 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-stone-400">
+                  B
+                </span>
+              </div>
+
+              {/* Jarum Penunjuk Kiblat */}
+              <div
+                style={{ transform: `rotate(${qiblaRelativeAngle}deg)` }}
+                className="relative h-24 w-24 flex items-center justify-center transition-transform duration-150 ease-out"
+              >
+                <div className="flex flex-col items-center">
+                  {/* Ikon Ka'bah kecil di ujung jarum */}
+                  <div
+                    className={`flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold shadow-xs ${
+                      isFacingQibla
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-[#2F5249] text-amber-200'
+                    }`}
+                    title="Arah Ka'bah"
+                  >
+                    🕋
+                  </div>
+                  <div
+                    className={`w-1 h-7 rounded-b-full ${
+                      isFacingQibla ? 'bg-emerald-500' : 'bg-[#3B665A]'
+                    }`}
+                  />
+                  <div className="w-1 h-6 rounded-b-full bg-stone-300" />
+                </div>
+              </div>
+
+              {/* Titik Poros Tengah */}
+              <div className="absolute h-3 w-3 rounded-full bg-white border-2 border-[#3B665A]" />
+            </div>
           </div>
         </div>
       </section>

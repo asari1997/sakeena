@@ -105,8 +105,8 @@ export default function DashboardLayout({
           />
         </header>
 
-        {/* Kanvas Utama: Padding bawah ekstra di mobile agar tidak tertutup BottomNav */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-24 md:py-8">
+        {/* Kanvas Utama: Gunakan pb-2 di mobile karena tiap halaman sudah punya pb-28 untuk BottomNav */}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-2 md:py-8">
           {children}
         </main>
       </div>

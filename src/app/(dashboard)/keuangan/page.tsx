@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
+import { supabase } from '@/lib/supabase/client';
 import { localDB, LocalCatalogItem } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
 import { getLocalDateString } from '@/lib/utils/localDate';
@@ -38,6 +39,30 @@ interface MemberProfile {
   familyId: string;
   fullName: string;
   role: string;
+}
+
+const DELETED_TX_STORAGE_PREFIX = 'sakeena_deleted_tx_ids_';
+
+function getDeletedTxIds(familyId: string): Set<string> {
+  if (typeof window === 'undefined' || !familyId) return new Set();
+  try {
+    const raw = localStorage.getItem(`${DELETED_TX_STORAGE_PREFIX}${familyId}`);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addDeletedTxId(familyId: string, id: string) {
+  if (typeof window === 'undefined' || !familyId) return;
+  const set = getDeletedTxIds(familyId);
+  set.add(id);
+  // Simpan maksimal 300 ID terakhir agar localStorage tetap ringan
+  const trimmed = Array.from(set).slice(-300);
+  localStorage.setItem(
+    `${DELETED_TX_STORAGE_PREFIX}${familyId}`,
+    JSON.stringify(trimmed)
+  );
 }
 
 function getMonthPrefix(monthOffset: number): {
@@ -152,16 +177,19 @@ export default function KeuanganPage() {
 
   const familyId = profile?.familyId || '';
 
-  // Query Reaktif Transaksi Bulan Terpilih
+  // Query Reaktif Transaksi Bulan Terpilih (mengabaikan ID yang sudah dihapus)
   const monthlyTransactions = useLiveQuery(
     async () => {
       if (!familyId) return [];
+      const deletedSet = getDeletedTxIds(familyId);
       const rows = await localDB.transactions
         .where('family_id')
         .equals(familyId)
         .filter(
           (tx) =>
-            !tx.deleted_at && tx.transaction_date.startsWith(monthPrefix)
+            !tx.deleted_at &&
+            !deletedSet.has(tx.id) &&
+            tx.transaction_date.startsWith(monthPrefix)
         )
         .toArray();
       return rows.sort((a, b) => {
@@ -302,12 +330,34 @@ export default function KeuanganPage() {
 
   const handleSoftDelete = async (id: string) => {
     if (!profile) return;
+    const nowIso = new Date().toISOString();
+
+    // 1. Catat ke tombstone lokal agar tidak pernah muncul kembali saat sync pull
+    addDeletedTxId(profile.familyId, id);
+
+    // 2. Tandai soft-delete di IndexedDB lokal agar UI langsung responsif
     await localDB.transactions.update(id, {
-      deleted_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      deleted_at: nowIso,
+      updated_at: nowIso,
       sync_status: 'pending',
     });
+
     showToast('Catatan transaksi dihapus');
+
+    // 3. Sinkronkan langsung penghapusan ke Supabase sebelum memicu syncAll
+    try {
+      const { error } = await supabase
+        .from('transactions')
+        .update({ deleted_at: nowIso, updated_at: nowIso })
+        .eq('id', id);
+
+      if (!error) {
+        await localDB.transactions.update(id, { sync_status: 'synced' });
+      }
+    } catch {
+      // Tetap aman saat offline; akan terkirim saat online kembali
+    }
+
     syncEngine.syncAll(profile.familyId);
   };
 

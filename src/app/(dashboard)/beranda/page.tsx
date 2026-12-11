@@ -22,6 +22,8 @@ import {
 } from '@/config/budgetPockets';
 import {
   BookHeart,
+  BookMarked,
+  BookOpen,
   BarChart3,
   Settings,
   Sun,
@@ -47,6 +49,12 @@ import {
   Target,
   Droplets,
   ChevronRight,
+  LayoutGrid,
+  Gamepad2,
+  Headphones,
+  Pin,
+  Sparkles,
+  type LucideIcon,
 } from 'lucide-react';
 
 interface MemberProfile {
@@ -80,16 +88,30 @@ interface ExtendedWeatherDetail {
   tomorrow: TomorrowForecast | null;
 }
 
-const COMPLEMENTARY_SHORTCUTS = [
+interface ShortcutDefinition {
+  id: string;
+  label: string;
+  shortMobile: string;
+  desc: string;
+  href: string;
+  icon: LucideIcon;
+  bg: string;
+  comingSoon?: boolean;
+  adaptiveBook?: boolean;
+}
+
+const ALL_SHORTCUTS: ShortcutDefinition[] = [
   {
+    id: 'sholat',
     label: 'Sholat',
     shortMobile: 'Sholat',
-    desc: 'Adzan & pengingat',
+    desc: 'Adzan & arah kiblat',
     href: '/sholat',
     icon: Clock,
     bg: 'bg-[#3B665A]',
   },
   {
+    id: 'zikir',
     label: 'Zikir Pagi Petang',
     shortMobile: 'Zikir',
     desc: 'Bacaan & tasbih',
@@ -98,14 +120,35 @@ const COMPLEMENTARY_SHORTCUTS = [
     bg: 'bg-[#4E7A6D]',
   },
   {
+    id: 'ngaji',
+    label: 'Ruang Ngaji',
+    shortMobile: 'Ngaji',
+    desc: 'Iqra 1–6 & Juz Amma',
+    href: '/ngaji',
+    icon: BookMarked,
+    bg: 'bg-[#2F574D]',
+  },
+  {
+    id: 'buku',
+    label: 'Audio Storybook',
+    shortMobile: 'Buku',
+    desc: 'Cerita & dongeng tidur',
+    href: '/buku',
+    icon: BookOpen,
+    bg: 'bg-[#4D7482]',
+    adaptiveBook: true,
+  },
+  {
+    id: 'obrolan',
     label: 'Obrolan Keluarga',
     shortMobile: 'Obrolan',
-    desc: 'Diskusi bersama',
+    desc: 'Diskusi terenkripsi',
     href: '/obrolan',
     icon: MessageCircleHeart,
     bg: 'bg-[#5A7D8A]',
   },
   {
+    id: 'impian',
     label: 'Target & Impian',
     shortMobile: 'Impian',
     desc: 'Progres harapan',
@@ -114,14 +157,7 @@ const COMPLEMENTARY_SHORTCUTS = [
     bg: 'bg-[#B08358]',
   },
   {
-    label: 'Jurnal',
-    shortMobile: 'Jurnal',
-    desc: 'Catatan & momen',
-    href: '/jurnal',
-    icon: BookHeart,
-    bg: 'bg-[#5B8275]',
-  },
-  {
+    id: 'berdua',
     label: 'Berdua',
     shortMobile: 'Berdua',
     desc: 'Ruang pasangan',
@@ -130,6 +166,16 @@ const COMPLEMENTARY_SHORTCUTS = [
     bg: 'bg-[#B57B82]',
   },
   {
+    id: 'jurnal',
+    label: 'Jurnal Keluarga',
+    shortMobile: 'Jurnal',
+    desc: 'Catatan & momen',
+    href: '/jurnal',
+    icon: BookHeart,
+    bg: 'bg-[#5B8275]',
+  },
+  {
+    id: 'laporan',
     label: 'Laporan',
     shortMobile: 'Laporan',
     desc: 'Grafik pos dana',
@@ -138,14 +184,37 @@ const COMPLEMENTARY_SHORTCUTS = [
     bg: 'bg-[#7A9478]',
   },
   {
+    id: 'pengaturan',
     label: 'Pengaturan',
     shortMobile: 'Pengaturan',
-    desc: 'Ruang & pos',
+    desc: 'Profil & preferensi',
     href: '/pengaturan',
     icon: Settings,
     bg: 'bg-[#647D82]',
   },
+  {
+    id: 'game',
+    label: 'Game',
+    shortMobile: 'Game',
+    desc: 'Permainan interaktif',
+    href: '/game',
+    icon: Gamepad2,
+    bg: 'bg-[#8F6F9E]',
+  },
 ];
+
+// Default 7 shortcut tersemat di Beranda (slot ke-8 otomatis tombol "Lainnya")
+const DEFAULT_PINNED_SHORTCUT_IDS = [
+  'sholat',
+  'zikir',
+  'ngaji',
+  'buku',
+  'obrolan',
+  'impian',
+  'berdua',
+];
+
+const MAX_HOME_SHORTCUTS = 7;
 
 function getIndonesianTimezoneAbbr(date: Date): string {
   const offsetMinutes = -date.getTimezoneOffset();
@@ -156,10 +225,11 @@ function getIndonesianTimezoneAbbr(date: Date): string {
 }
 
 /**
- * Komponen Jam Digital Modern terisolasi agar update tiap detik
- * tidak memicu re-render pada daftar belanja maupun agenda.
+ * Komponen Jam Digital Real-Time:
+ * - Di Mobile: kompak di pojok kanan atas
+ * - Di Tablet/Desktop: tampil penuh & seimbang di atas kartu prakiraan cuaca
  */
-function LiveDigitalClock() {
+function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop' }) {
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
@@ -172,7 +242,13 @@ function LiveDigitalClock() {
 
   if (!now) {
     return (
-      <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 px-3.5 py-2 text-right shrink-0">
+      <div
+        className={`rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 px-3.5 py-2 shrink-0 ${
+          variant === 'desktop'
+            ? 'w-full flex items-center justify-between'
+            : 'text-right'
+        }`}
+      >
         <div className="text-lg sm:text-xl font-semibold tracking-tight text-white/70 tabular-nums">
           --:--
         </div>
@@ -187,6 +263,47 @@ function LiveDigitalClock() {
   const isEvenSecond = now.getSeconds() % 2 === 0;
   const tzLabel = getIndonesianTimezoneAbbr(now);
 
+  if (variant === 'desktop') {
+    return (
+      <Link
+        href="/sholat"
+        title="Ketuk untuk membuka Jadwal Sholat & Arah Kiblat"
+        className="group flex items-center justify-between gap-3 rounded-2xl bg-white/14 hover:bg-white/20 backdrop-blur-md border border-white/15 px-4 py-2.5 transition-colors"
+      >
+        <div className="flex items-center gap-2 text-xs text-white/85">
+          <Clock className="h-4 w-4 text-emerald-200 shrink-0" />
+          <span className="font-medium">Waktu Lokal</span>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-baseline gap-0.5 tabular-nums leading-none">
+            <span className="text-xl font-semibold tracking-tight text-white">
+              {hours}
+            </span>
+            <span
+              className={`text-lg font-semibold text-emerald-200 transition-opacity duration-300 ${
+                isEvenSecond ? 'opacity-100' : 'opacity-35'
+              }`}
+            >
+              :
+            </span>
+            <span className="text-xl font-semibold tracking-tight text-white">
+              {minutes}
+            </span>
+            <span className="ml-1 text-xs font-medium text-white/75">
+              {seconds}
+            </span>
+          </div>
+
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-100 tracking-wider uppercase">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
+            {tzLabel}
+          </span>
+        </div>
+      </Link>
+    );
+  }
+
   return (
     <Link
       href="/sholat"
@@ -194,17 +311,17 @@ function LiveDigitalClock() {
       className="group inline-flex flex-col items-end rounded-2xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/15 px-3.5 py-2 transition-colors shrink-0"
     >
       <div className="flex items-baseline gap-0.5 tabular-nums leading-none">
-        <span className="text-lg sm:text-2xl font-semibold tracking-tight text-white">
+        <span className="text-lg font-semibold tracking-tight text-white">
           {hours}
         </span>
         <span
-          className={`text-base sm:text-xl font-semibold text-emerald-200 transition-opacity duration-300 ${
+          className={`text-base font-semibold text-emerald-200 transition-opacity duration-300 ${
             isEvenSecond ? 'opacity-100' : 'opacity-35'
           }`}
         >
           :
         </span>
-        <span className="text-lg sm:text-2xl font-semibold tracking-tight text-white">
+        <span className="text-lg font-semibold tracking-tight text-white">
           {minutes}
         </span>
         <span className="ml-1 text-[11px] font-medium text-white/75">
@@ -251,6 +368,12 @@ function describeWeatherCode(code: number): string {
 export default function BerandaPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Kustomisasi Shortcut Beranda (maksimal 7 item + 1 tombol Lainnya)
+  const [pinnedShortcutIds, setPinnedShortcutIds] = useState<string[]>(
+    DEFAULT_PINNED_SHORTCUT_IDS
+  );
+  const [showAllShortcutsModal, setShowAllShortcutsModal] = useState(false);
 
   // Lokasi & Cuaca Real-Time (GPS + Open-Meteo)
   const { weather, loading: weatherLoading, refreshWeather } = useAutoWeather();
@@ -302,9 +425,84 @@ export default function BerandaPage() {
       0
     );
     setTotalMonthlyLimit(totalLimit);
+
+    // Muat preferensi shortcut tersemat milik anggota keluarga
+    const savedShortcuts = localStorage.getItem(
+      `sakeena_home_shortcuts_${parsed.memberId}`
+    );
+    if (savedShortcuts) {
+      try {
+        const parsedIds: string[] = JSON.parse(savedShortcuts);
+        const validIds = parsedIds
+          .filter((id) => ALL_SHORTCUTS.some((s) => s.id === id))
+          .slice(0, MAX_HOME_SHORTCUTS);
+        if (validIds.length > 0) {
+          setPinnedShortcutIds(validIds);
+        }
+      } catch {
+        // Gunakan default jika JSON rusak
+      }
+    }
   }, []);
 
-  // Ambil detail prakiraan per jam & besok dari Open-Meteo berdasarkan koordinat cache atau Sleman default
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2400);
+  };
+
+  // Sesuaikan label & ikon modul Buku berdasarkan peran (Anak vs Dewasa)
+  const resolvedShortcuts = useMemo(() => {
+    const isKid = profile?.role === 'kid';
+    return ALL_SHORTCUTS.map((item) => {
+      if (!item.adaptiveBook) return item;
+      return {
+        ...item,
+        label: isKid ? 'Storybook' : 'Audio Storybook',
+        shortMobile: isKid ? 'Cerita' : 'Buku',
+        desc: isKid ? 'Cerita & dongeng' : 'Cerita & dongeng tidur',
+        icon: isKid ? Headphones : BookOpen,
+      };
+    });
+  }, [profile?.role]);
+
+  const homeShortcuts = useMemo(() => {
+    return pinnedShortcutIds
+      .map((id) => resolvedShortcuts.find((s) => s.id === id))
+      .filter((s): s is ShortcutDefinition => Boolean(s))
+      .slice(0, MAX_HOME_SHORTCUTS);
+  }, [pinnedShortcutIds, resolvedShortcuts]);
+
+  const handleTogglePinShortcut = (shortcutId: string) => {
+    if (!profile) return;
+    const exists = pinnedShortcutIds.includes(shortcutId);
+    let nextIds: string[];
+
+    if (exists) {
+      if (pinnedShortcutIds.length <= 1) {
+        showToast('Minimal 1 pintasan harus tampil di beranda');
+        return;
+      }
+      nextIds = pinnedShortcutIds.filter((id) => id !== shortcutId);
+      showToast('Pintasan dilepas dari beranda');
+    } else {
+      if (pinnedShortcutIds.length >= MAX_HOME_SHORTCUTS) {
+        showToast(
+          `Maksimal ${MAX_HOME_SHORTCUTS} pintasan di beranda. Lepas salah satu dulu.`
+        );
+        return;
+      }
+      nextIds = [...pinnedShortcutIds, shortcutId];
+      showToast('Pintasan ditambahkan ke beranda');
+    }
+
+    setPinnedShortcutIds(nextIds);
+    localStorage.setItem(
+      `sakeena_home_shortcuts_${profile.memberId}`,
+      JSON.stringify(nextIds)
+    );
+  };
+
+  // Ambil detail prakiraan per jam & besok dari Open-Meteo
   const loadExtendedWeather = async () => {
     if (loadingExtendedWeather) return;
     setLoadingExtendedWeather(true);
@@ -350,7 +548,6 @@ export default function BerandaPage() {
         });
       }
 
-      // Data besok (index ke-1 pada daily dan index 24..47 pada hourly)
       const tomorrowDateStr: string | undefined = data?.daily?.time?.[1];
       let tomorrowData: TomorrowForecast | null = null;
 
@@ -490,11 +687,6 @@ export default function BerandaPage() {
       .slice(0, 5);
   }, [quickItem, catalogProducts]);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2300);
-  };
-
   const handleSelectSuggestion = (item: LocalCatalogItem) => {
     setQuickItem(item.name);
     const validPocket = activePockets.some((p) => p.key === item.category)
@@ -587,17 +779,17 @@ export default function BerandaPage() {
         </div>
       )}
 
-      {/* 1. HERO CARD HIJAU SAGE KALEM (RESPONSIF MOBILE & DESKTOP) */}
+      {/* 1. HERO CARD HIJAU SAGE KALEM */}
       <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#73998D] text-white p-5 sm:p-7 lg:p-8 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.25)]">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          {/* Sisi Kiri Hero: Sapaan, Tanggal, Lokasi Rata Kiri, Jam Digital & Aksi Cepat Desktop */}
-          <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-stretch md:justify-between gap-5 lg:gap-7">
+          {/* Kolom Kiri Hero */}
+          <div className="flex-1 min-w-0 flex flex-col justify-between space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1 text-left">
                 <p className="text-xs font-normal text-white/80 tracking-wide">
                   {formattedToday}
                 </p>
-                <h1 className="mt-1 text-xl sm:text-2xl font-medium text-white leading-snug">
+                <h1 className="mt-1 text-xl sm:text-2xl lg:text-[26px] font-medium text-white leading-snug">
                   {getGreeting()}, {profile.fullName}
                 </h1>
                 <p className="mt-0.5 text-xs sm:text-sm font-normal text-white/85 truncate">
@@ -605,7 +797,7 @@ export default function BerandaPage() {
                 </p>
 
                 {/* Baris Lokasi Rata Kiri */}
-                <div className="mt-1.5 flex items-center justify-start">
+                <div className="mt-2 flex items-center justify-start">
                   <button
                     type="button"
                     onClick={() => {
@@ -629,11 +821,13 @@ export default function BerandaPage() {
                 </div>
               </div>
 
-              {/* Jam Digital Real-Time Modern */}
-              <LiveDigitalClock />
+              {/* Jam Digital Khusus Mobile (< md) */}
+              <div className="md:hidden">
+                <LiveDigitalClock variant="mobile" />
+              </div>
             </div>
 
-            {/* Bar Tombol Cepat Khusus Desktop */}
+            {/* Bar Tombol Cepat Khusus Tablet & Desktop */}
             <div className="hidden md:flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
@@ -662,56 +856,88 @@ export default function BerandaPage() {
             </div>
           </div>
 
-          {/* Sisi Kanan Hero: Strip Prakiraan Cuaca 4 Waktu + Trigger Per Jam / Besok */}
-          <div className="lg:w-[360px] xl:w-[400px] shrink-0 rounded-2xl bg-white/12 backdrop-blur-md border border-white/15 px-4 py-3.5 space-y-2.5">
-            <div className="grid grid-cols-4 gap-2 text-center text-white/90">
-              {weather.slots.map((slot) => (
-                <div
-                  key={slot.label}
-                  className="flex flex-col items-center justify-center gap-1.5 py-0.5"
-                >
-                  <span className="text-[11px] font-normal text-white/80">
-                    {slot.label}
-                  </span>
-                  {renderWeatherIcon(slot.code)}
-                  <span className="text-sm font-medium text-white">
-                    {slot.temp}°
-                  </span>
-                </div>
-              ))}
+          {/* Kolom Kanan Hero: Jam Digital + Prakiraan Cuaca Terintegrasi */}
+          <div className="md:w-[320px] lg:w-[375px] xl:w-[400px] shrink-0 flex flex-col justify-between gap-2.5">
+            <div className="hidden md:block">
+              <LiveDigitalClock variant="desktop" />
             </div>
 
-            <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
-              <button
-                type="button"
-                onClick={() => handleOpenWeatherDetail('hourly')}
-                className="inline-flex items-center gap-1 text-white/85 hover:text-white font-medium cursor-pointer"
-              >
-                <span>Detail per jam</span>
-                <ChevronRight className="h-3 w-3" />
-              </button>
+            {/* Strip Prakiraan Cuaca 4 Waktu */}
+            <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/15 px-4 py-3 space-y-2">
+              <div className="grid grid-cols-4 gap-2 text-center text-white/90">
+                {weather.slots.map((slot) => (
+                  <div
+                    key={slot.label}
+                    className="flex flex-col items-center justify-center gap-1 py-0.5"
+                  >
+                    <span className="text-[11px] font-normal text-white/80">
+                      {slot.label}
+                    </span>
+                    {renderWeatherIcon(slot.code)}
+                    <span className="text-sm font-medium text-white">
+                      {slot.temp}°
+                    </span>
+                  </div>
+                ))}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleOpenWeatherDetail('tomorrow')}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-white font-medium transition-colors cursor-pointer"
-              >
-                <span>Prakiraan Besok</span>
-              </button>
+              <div className="pt-2 border-t border-white/15 flex items-center justify-between gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => handleOpenWeatherDetail('hourly')}
+                  className="inline-flex items-center gap-1 text-white/85 hover:text-white font-medium cursor-pointer"
+                >
+                  <span>Detail per jam</span>
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleOpenWeatherDetail('tomorrow')}
+                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-white font-medium transition-colors cursor-pointer"
+                >
+                  <span>Prakiraan Besok</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. PINTASAN PELENGKAP (8 ITEM: GRID 4x2 DI MOBILE & 4x2 DI DESKTOP) */}
+      {/* 2. PINTASAN PELENGKAP KUSTOM (7 TERSEMAT + 1 TOMBOL "LAINNYA" = GRID 4x2) */}
       <section aria-label="Pintasan Fitur">
         {/* Tampilan Mobile: Grid 4x2 Ikonik */}
         <div className="grid grid-cols-4 gap-x-3 gap-y-4 px-1 md:hidden">
-          {COMPLEMENTARY_SHORTCUTS.map((item) => {
+          {homeShortcuts.map((item) => {
             const Icon = item.icon;
+            if (item.comingSoon) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    showToast(`${item.label} sedang disiapkan untuk rilis berikutnya`)
+                  }
+                  className="group flex flex-col items-center gap-1.5 text-center cursor-pointer"
+                >
+                  <div
+                    className={`relative flex h-13 w-13 items-center justify-center rounded-[18px] ${item.bg} text-white shadow-2xs transition-transform duration-200 group-active:scale-95`}
+                  >
+                    <Icon className="h-5 w-5" strokeWidth={1.75} />
+                    <span className="absolute -top-1 -right-1 rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.2 text-[8px] font-bold border border-amber-300">
+                      Soon
+                    </span>
+                  </div>
+                  <span className="text-xs font-medium text-stone-700 leading-tight">
+                    {item.shortMobile}
+                  </span>
+                </button>
+              );
+            }
+
             return (
               <Link
-                key={item.href}
+                key={item.id}
                 href={item.href}
                 className="group flex flex-col items-center gap-1.5 text-center"
               >
@@ -726,15 +952,61 @@ export default function BerandaPage() {
               </Link>
             );
           })}
+
+          {/* Slot ke-8: Tombol "Lainnya" */}
+          <button
+            type="button"
+            onClick={() => setShowAllShortcutsModal(true)}
+            className="group flex flex-col items-center gap-1.5 text-center cursor-pointer"
+          >
+            <div className="flex h-13 w-13 items-center justify-center rounded-[18px] bg-[#ECE9E1] border border-stone-300/70 text-[#2F5249] shadow-2xs transition-transform duration-200 group-active:scale-95">
+              <LayoutGrid className="h-5 w-5" strokeWidth={1.8} />
+            </div>
+            <span className="text-xs font-medium text-stone-700 leading-tight">
+              Lainnya
+            </span>
+          </button>
         </div>
 
-        {/* Tampilan Desktop: Grid 4x2 Kartu Horizontal Rapi */}
+        {/* Tampilan Tablet & Desktop: Grid 4x2 Kartu Horizontal Rapi */}
         <div className="hidden md:grid md:grid-cols-4 gap-3.5">
-          {COMPLEMENTARY_SHORTCUTS.map((item) => {
+          {homeShortcuts.map((item) => {
             const Icon = item.icon;
+            if (item.comingSoon) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    showToast(`${item.label} sedang disiapkan untuk rilis berikutnya`)
+                  }
+                  className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/75 hover:border-[#6B9080] text-left transition-all cursor-pointer"
+                >
+                  <div
+                    className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.bg} text-white shrink-0`}
+                  >
+                    <Icon className="h-5 w-5" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-medium text-stone-800 truncate">
+                        {item.label}
+                      </p>
+                      <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-[9px] font-semibold text-amber-800 shrink-0">
+                        Segera
+                      </span>
+                    </div>
+                    <p className="text-xs font-normal text-stone-500 truncate">
+                      {item.desc}
+                    </p>
+                  </div>
+                </button>
+              );
+            }
+
             return (
               <Link
-                key={item.href}
+                key={item.id}
                 href={item.href}
                 className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/75 hover:border-[#6B9080] transition-all"
               >
@@ -754,6 +1026,25 @@ export default function BerandaPage() {
               </Link>
             );
           })}
+
+          {/* Slot ke-8 Desktop: Kartu "Lainnya" */}
+          <button
+            type="button"
+            onClick={() => setShowAllShortcutsModal(true)}
+            className="group flex items-center gap-3.5 rounded-2xl bg-[#F6F4EE] hover:bg-white p-3.5 border border-dashed border-stone-300 hover:border-[#3B665A] text-left transition-all cursor-pointer"
+          >
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white border border-stone-200/80 text-[#2F5249] shrink-0 transition-transform duration-200 group-hover:scale-105">
+              <LayoutGrid className="h-5 w-5" strokeWidth={1.8} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-stone-800 truncate">
+                Lainnya ({resolvedShortcuts.length})
+              </p>
+              <p className="text-xs font-normal text-stone-500 truncate">
+                Semua fitur
+              </p>
+            </div>
+          </button>
         </div>
       </section>
 
@@ -1108,6 +1399,133 @@ export default function BerandaPage() {
           <Plus className="h-6 w-6" strokeWidth={2} />
         </button>
       </div>
+
+      {/* MODAL SEMUA PINTASAN & KUSTOMISASI SLOT BERANDA ("LAINNYA") */}
+      {showAllShortcutsModal && (
+        <div
+          onClick={() => setShowAllShortcutsModal(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[85dvh] overflow-y-auto space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
+              <div>
+                <h3 className="text-base font-semibold text-stone-800">
+                  Semua Fitur & Pintasan Beranda
+                </h3>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Pilih hingga {MAX_HOME_SHORTCUTS} pintasan untuk disematkan
+                  di Beranda ({pinnedShortcutIds.length}/{MAX_HOME_SHORTCUTS}{' '}
+                  terpasang)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAllShortcutsModal(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {resolvedShortcuts.map((item) => {
+                const Icon = item.icon;
+                const isPinned = pinnedShortcutIds.includes(item.id);
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 border transition-colors ${
+                      isPinned
+                        ? 'bg-[#F3F8F5] border-[#B6D0C6]'
+                        : 'bg-[#F8F7F4] border-stone-200/70'
+                    }`}
+                  >
+                    {item.comingSoon ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          showToast(
+                            `${item.label} sedang dalam tahap pengembangan`
+                          )
+                        }
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div
+                          className={`flex h-10 w-10 items-center justify-center rounded-xl ${item.bg} text-white shrink-0`}
+                        >
+                          <Icon className="h-4.5 w-4.5" strokeWidth={1.8} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-semibold text-stone-800 truncate">
+                              {item.label}
+                            </p>
+                            <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.2 text-[9px] font-semibold shrink-0">
+                              Segera
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-stone-500 truncate">
+                            {item.desc}
+                          </p>
+                        </div>
+                      </button>
+                    ) : (
+                      <Link
+                        href={item.href}
+                        onClick={() => setShowAllShortcutsModal(false)}
+                        className="flex items-center gap-3 min-w-0 flex-1"
+                      >
+                        <div
+                          className={`flex h-10 w-10 items-center justify-center rounded-xl ${item.bg} text-white shrink-0`}
+                        >
+                          <Icon className="h-4.5 w-4.5" strokeWidth={1.8} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-stone-800 truncate">
+                            {item.label}
+                          </p>
+                          <p className="text-[11px] text-stone-500 truncate">
+                            {item.desc}
+                          </p>
+                        </div>
+                      </Link>
+                    )}
+
+                    {/* Tombol Pin / Unpin dari Beranda */}
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePinShortcut(item.id)}
+                      title={
+                        isPinned
+                          ? 'Lepas dari Beranda'
+                          : 'Sematkan ke Beranda'
+                      }
+                      className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${
+                        isPinned
+                          ? 'bg-[#3B665A] text-white border-[#3B665A]'
+                          : 'bg-white text-stone-400 border-stone-200 hover:text-[#3B665A]'
+                      }`}
+                    >
+                      <Pin className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="rounded-2xl bg-[#FAF8F5] border border-stone-200/75 p-3 flex items-center gap-2.5 text-[11px] text-stone-600">
+              <Sparkles className="h-4 w-4 text-[#3B665A] shrink-0" />
+              <span>
+                Pilih maksimal 7 item untuk ditampilkan di Beranda.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DETAIL PRAKIRAAN CUACA PER JAM & BESOK */}
       {showWeatherModal && (

@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { localDB, LocalFamilyActivity } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
 import { supabase } from '@/lib/supabase/client';
+import { getLocalDateString } from '@/lib/utils/localDate';
 import {
   FAMILY_EVENT_PRESETS,
   KID_AGE_GROUP_LABELS,
@@ -48,6 +49,10 @@ interface FamilyMemberItem {
   role: string;
 }
 
+const COUPLE_SYNC_MARKER = '[SAKEENA_COUPLE_SPACE]';
+const REWARD_GOAL_MARKER = '[SAKEENA_REWARD_GOAL]';
+const DELETED_ACT_STORAGE_PREFIX = 'sakeena_deleted_act_ids_';
+
 const ROLE_LABELS: Record<string, string> = {
   parent: 'Orang Tua',
   admin: 'Pengelola',
@@ -59,6 +64,36 @@ const ROLE_LABELS: Record<string, string> = {
 function formatRoleLabel(role: string): string {
   if (!role) return 'Anggota';
   return ROLE_LABELS[role.toLowerCase()] || role;
+}
+
+function getDeletedActivityIds(familyId: string): Set<string> {
+  if (typeof window === 'undefined' || !familyId) return new Set();
+  try {
+    const raw = localStorage.getItem(
+      `${DELETED_ACT_STORAGE_PREFIX}${familyId}`
+    );
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addDeletedActivityId(familyId: string, id: string) {
+  if (typeof window === 'undefined' || !familyId) return;
+  const set = getDeletedActivityIds(familyId);
+  set.add(id);
+  const trimmed = Array.from(set).slice(-300);
+  localStorage.setItem(
+    `${DELETED_ACT_STORAGE_PREFIX}${familyId}`,
+    JSON.stringify(trimmed)
+  );
+}
+
+function getRewardGoalRecordId(familyId: string): string {
+  if (familyId.length >= 36) {
+    return `11111111-1111-4111-8111-${familyId.slice(-12)}`;
+  }
+  return `reward-goal-${familyId}`;
 }
 
 function getCurrentWeekDates() {
@@ -87,12 +122,15 @@ export default function KeluargaPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
 
-  // Filter & Tanggal
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Filter & Tanggal (menggunakan tanggal lokal WIB, bukan UTC)
+  const todayStr = getLocalDateString();
   const tomorrowStr = useMemo(() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
   }, []);
 
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
@@ -128,6 +166,11 @@ export default function KeluargaPage() {
     'help-dining-table',
   ]);
 
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2400);
+  }, []);
+
   useEffect(() => {
     const raw = localStorage.getItem('sakeena_member_profile');
     if (!raw) return;
@@ -162,6 +205,7 @@ export default function KeluargaPage() {
     }
 
     if (navigator.onLine) {
+      // 1. Sinkronkan daftar anggota keluarga
       supabase
         .from('family_members')
         .select('id, full_name, role')
@@ -177,6 +221,25 @@ export default function KeluargaPage() {
             if (firstKid) setTargetKidId(firstKid.id);
           }
         });
+
+      // 2. Sinkronkan Target Hadiah Bintang dari Supabase
+      const goalId = getRewardGoalRecordId(parsed.familyId);
+      supabase
+        .from('family_activities')
+        .select('description, reward_points')
+        .eq('id', goalId)
+        .maybeSingle()
+        .then(({ data }) => {
+          if (data?.description) {
+            setRewardGoalTitle(data.description);
+            const pts = Number(data.reward_points || 100);
+            setRewardGoalPoints(pts);
+            localStorage.setItem(
+              `sakeena_reward_goal_${parsed.familyId}`,
+              JSON.stringify({ points: pts, title: data.description })
+            );
+          }
+        });
     }
   }, []);
 
@@ -185,10 +248,18 @@ export default function KeluargaPage() {
   const allActivities = useLiveQuery(
     async () => {
       if (!familyId) return [];
+      const deletedSet = getDeletedActivityIds(familyId);
       const rows = await localDB.family_activities
         .where('family_id')
         .equals(familyId)
-        .filter((act) => !act.deleted_at && act.activity_type !== 'meal_plan')
+        .filter(
+          (act) =>
+            !act.deleted_at &&
+            !deletedSet.has(act.id) &&
+            act.activity_type !== 'meal_plan' &&
+            act.title !== COUPLE_SYNC_MARKER &&
+            act.title !== REWARD_GOAL_MARKER
+        )
         .toArray();
       return rows.sort((a, b) =>
         a.scheduled_date.localeCompare(b.scheduled_date)
@@ -249,20 +320,38 @@ export default function KeluargaPage() {
     });
   }, [allActivities, viewFilter, todayStr, selectedDate]);
 
-  const showToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2400);
-  };
-
-  const handleSaveRewardGoal = (e: React.FormEvent) => {
+  const handleSaveRewardGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    const cleanTitle = rewardGoalTitle.trim() || 'Hadiah Keluarga';
+    const cleanPoints = Math.max(10, Number(rewardGoalPoints) || 100);
+
     localStorage.setItem(
       `sakeena_reward_goal_${profile.familyId}`,
-      JSON.stringify({ points: rewardGoalPoints, title: rewardGoalTitle })
+      JSON.stringify({ points: cleanPoints, title: cleanTitle })
     );
     setEditingRewardGoal(false);
     showToast('Target hadiah bintang diperbarui');
+
+    // Sinkronkan target hadiah ke Supabase agar terlihat oleh semua anggota
+    try {
+      const goalId = getRewardGoalRecordId(profile.familyId);
+      await supabase.from('family_activities').upsert({
+        id: goalId,
+        family_id: profile.familyId,
+        assigned_to: profile.memberId,
+        title: REWARD_GOAL_MARKER,
+        description: cleanTitle,
+        activity_type: 'reward_goal',
+        scheduled_date: '2099-12-31',
+        is_completed: true,
+        reward_points: cleanPoints,
+        updated_at: new Date().toISOString(),
+        deleted_at: null,
+      });
+    } catch {
+      // Offline fallback
+    }
   };
 
   const handleAddActivity = async (e: React.FormEvent) => {
@@ -396,11 +485,34 @@ export default function KeluargaPage() {
 
   const handleSoftDelete = async (id: string) => {
     if (!profile) return;
+    const nowIso = new Date().toISOString();
+
+    // 1. Catat tombstone lokal agar tidak pernah muncul kembali saat sync pull
+    addDeletedActivityId(profile.familyId, id);
+
+    // 2. Tandai soft-delete di IndexedDB lokal
     await localDB.family_activities.update(id, {
-      deleted_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      deleted_at: nowIso,
+      updated_at: nowIso,
       sync_status: 'pending',
     });
+
+    showToast('Jadwal dihapus');
+
+    // 3. Sinkronkan langsung ke Supabase sebelum memicu syncAll
+    try {
+      const { error } = await supabase
+        .from('family_activities')
+        .update({ deleted_at: nowIso, updated_at: nowIso })
+        .eq('id', id);
+
+      if (!error) {
+        await localDB.family_activities.update(id, { sync_status: 'synced' });
+      }
+    } catch {
+      // Tetap aman saat offline
+    }
+
     syncEngine.syncAll(profile.familyId);
   };
 

@@ -790,7 +790,7 @@ export default function BelanjaPage() {
                     }`}
                   >
                     <ListChecks className="h-3 w-3" />
-                    <span>Toko Fisik</span>
+                    <span>Daftar</span>
                   </button>
                 </div>
 
