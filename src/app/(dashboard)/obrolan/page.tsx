@@ -1066,12 +1066,18 @@ export default function ObrolanKeluargaPage() {
       ? pinnedMessages[pinnedMessages.length - 1]
       : null;
 
+  const hasActiveModal = Boolean(
+    selectedMessage || pendingPhotoDataUrl || lightboxPhoto
+  );
+
   return (
     <div
       className={`fixed top-0 left-0 right-0 flex flex-col bg-[#EFEAE2] overflow-hidden antialiased transition-[bottom] duration-150 ${
         isInputFocused
           ? 'bottom-0 z-[900]'
-          : 'bottom-[calc(86px+env(safe-area-inset-bottom))] z-30'
+          : `bottom-[calc(86px+env(safe-area-inset-bottom))] ${
+              hasActiveModal ? 'z-[950]' : 'z-30'
+            }`
       } md:static md:z-auto md:max-w-4xl md:mx-auto md:h-[calc(100dvh-4.5rem)] md:rounded-[26px] md:border md:border-stone-200/80 md:shadow-sm`}
     >
       {/* Toast Feedback */}
@@ -1690,7 +1696,7 @@ export default function ObrolanKeluargaPage() {
       {pendingPhotoDataUrl && (
         <div
           onClick={() => setPendingPhotoDataUrl(null)}
-          className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center bg-stone-950/65 backdrop-blur-xs p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-stone-950/65 backdrop-blur-xs p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-4"
         >
           <form
             onSubmit={handleConfirmSendPhoto}
@@ -1715,11 +1721,11 @@ export default function ObrolanKeluargaPage() {
               </button>
             </div>
 
-            <div className="overflow-hidden rounded-2xl bg-stone-100 border border-stone-200/80 max-h-64 flex items-center justify-center">
+            <div className="overflow-hidden rounded-2xl bg-stone-100 border border-stone-200/80 max-h-52 sm:max-h-64 flex items-center justify-center">
               <img
                 src={pendingPhotoDataUrl}
                 alt="Pratinjau foto"
-                className="w-full max-h-64 object-contain"
+                className="w-full max-h-52 sm:max-h-64 object-contain"
               />
             </div>
 
@@ -1792,7 +1798,7 @@ export default function ObrolanKeluargaPage() {
       {selectedMessage && (
         <div
           onClick={() => setSelectedMessage(null)}
-          className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}

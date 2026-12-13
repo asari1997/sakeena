@@ -1,3 +1,5 @@
+// src/components/buku/storybookData.ts
+
 export type StoryCategory = 'teladan' | 'fabel' | 'sains' | 'adab';
 
 export interface StoryPage {
@@ -6,8 +8,12 @@ export interface StoryPage {
   secondaryEmojis: string[];
   bgGradient: string;
   title?: string;
-  narrationText: string;
-  audioUrl?: string; // Opsional: letakkan di public/audio/stories/{storyId}-p{page}.mp3
+  sceneBadge?: string;        // Efek suara/suasana ala komik (misal: "Byuur... Wush!")
+  narrationText: string;      // Naskah utama yang dibacakan narator
+  interactivePrompt?: string; // Ajakan interaktif untuk anak di tiap halaman
+  imageUrl?: string;          // Path gambar profesional: /images/stories/{id}-p{page}.webp
+  imagePromptHint?: string;   // Panduan prompt jika ingin men-generate gambar AI
+  audioUrl?: string;          // Path audio ElevenLabs: /audio/storybook/{id}-p{page}.mp3
 }
 
 export interface StorybookItem {
@@ -28,67 +34,244 @@ export const STORY_CATEGORY_LABELS: Record<
   { label: string }
 > = {
   all: { label: 'Semua Cerita' },
-  teladan: { label: 'Kisah Teladan' },
+  teladan: { label: 'Kisah Nabi & Teladan' },
   fabel: { label: 'Fabel Nusantara' },
   sains: { label: 'Alam & Sains' },
   adab: { label: 'Adab & Doa' },
 };
 
 export const STORYBOOK_LIBRARY: StorybookItem[] = [
+  // ===========================================================================
+  // CERITA 1: KISAH NABI ADAM & HAWA (6 HALAMAN KOMPREHENSIF & INTERAKTIF)
+  // ===========================================================================
   {
-    id: 'nabi-nuh',
-    title: 'Bahtera Besar Nabi Nuh',
-    subtitle: 'Kesabaran & Ketaatan kepada Allah',
+    id: 'nabi-adam',
+    title: 'Nabi Adam, Hawa & Taman Surga',
+    subtitle: 'Kisah Manusia Pertama & Keindahan Meminta Maaf',
     category: 'teladan',
-    ageRange: 'Usia 3–8 Tahun',
-    durationLabel: '4 Menit',
-    coverEmoji: '🚢',
-    coverGradient: 'from-[#2F574D] via-[#3F6E62] to-[#5B8A7E]',
+    ageRange: 'Usia 3–9 Tahun',
+    durationLabel: '5 Menit',
+    coverEmoji: '🌿',
+    coverGradient: 'from-[#234E42] via-[#346B5C] to-[#568F7E]',
     moralLesson:
-      'Kesabaran dalam berbuat kebaikan dan ketaatan kepada perintah Allah akan selalu mendatangkan pertolongan dan keselamatan.',
+      'Setiap manusia bisa berbuat salah. Yang paling disayang Allah adalah hamba yang segera mengakui kesalahan, meminta maaf dengan tulus, dan tidak menyalahkan orang lain.',
     pages: [
       {
         pageNumber: 1,
-        illustrationEmoji: '🪵',
-        secondaryEmojis: ['🔨', '🌲', '☀️'],
-        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/60',
-        title: 'Perintah Membuat Kapal Besar',
+        illustrationEmoji: '🌍',
+        secondaryEmojis: ['✨', '🌤️', '🌊'],
+        bgGradient: 'from-sky-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Bumi Indah yang Belum Berpenghuni',
+        sceneBadge: 'MasyaAllah... Indahnya!',
         narrationText:
-          'Dahulu kala, Nabi Nuh alaihissalam mendapat perintah dari Allah untuk membuat sebuah kapal kayu yang sangat besar di atas bukit yang jauh dari laut.',
-        audioUrl: '/audio/stories/nabi-nuh-p1.mp3',
+          'Sebelum ada manusia di bumi, Allah menciptakan langit yang luas, matahari yang hangat, gunung-gunung tinggi, dan lautan biru yang tenang. Lalu, Allah menciptakan manusia pertama dari tanah yang subur, bernama Nabi Adam alaihissalam.',
+        interactivePrompt:
+          'Coba lihat ke luar jendela atau sebutkan: ciptaan Allah apa saja yang ada di langit?',
+        imageUrl: '/images/stories/nabi-adam-p1.webp',
+        imagePromptHint:
+          'Breathtaking untouched primordial earth landscape at golden sunrise, lush green valleys, crystal rivers, soft rays of light through clouds, serene watercolor storybook illustration',
+        audioUrl: '/audio/storybook/nabi-adam-p1.mp3',
       },
       {
         pageNumber: 2,
+        illustrationEmoji: '📚',
+        secondaryEmojis: ['🦋', '🕊️', '🌳'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/60',
+        title: 'Nabi Adam Belajar Nama Semua Benda',
+        sceneBadge: 'Pohon, Sungai, Burung!',
+        narrationText:
+          'Allah mengajari Nabi Adam nama-nama seluruh benda di alam semesta. Ketika para malaikat bertanya, Nabi Adam dapat menyebutkan nama pohon, batu, sungai, hingga burung-burung yang terbang di angkasa dengan sangat cerdas!',
+        interactivePrompt:
+          'Yuk tunjuk 3 benda di dekatmu sekarang dan sebutkan namanya dengan lantang!',
+        imageUrl: '/images/stories/nabi-adam-p2.webp',
+        imagePromptHint:
+          'Peaceful garden meadow with diverse birds, butterflies, streams, and ancient trees under warm morning light, gentle silhouette of a figure admiring nature from afar, storybook gouache art',
+        audioUrl: '/audio/storybook/nabi-adam-p2.mp3',
+      },
+      {
+        pageNumber: 3,
+        illustrationEmoji: '🌺',
+        secondaryEmojis: ['⛲', '🍎', '✨'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-teal-50/70',
+        title: 'Tinggal di Surga Bersama Hawa',
+        sceneBadge: 'Alhamdulillah, Tenangnya...',
+        narrationText:
+          'Di dalam surga yang penuh taman bunga dan sungai mengalir, Nabi Adam merasa sendiri. Maka Allah menciptakan Hawa sebagai teman hidup yang penuh kasih sayang. Allah berpesan: "Nikmatilah semua buah di surga ini, tetapi jangan dekati satu pohon itu."',
+        interactivePrompt:
+          'Kalau kamu punya teman bermain di taman yang indah, rasa syukur apa yang kita ucapkan?',
+        imageUrl: '/images/stories/nabi-adam-p3.webp',
+        imagePromptHint:
+          'Lush paradise garden with glowing fountains, blooming flowers, fruit trees, and golden pathways, dreamy soft watercolor children book art',
+        audioUrl: '/audio/storybook/nabi-adam-p3.mp3',
+      },
+      {
+        pageNumber: 4,
+        illustrationEmoji: '🌳',
+        secondaryEmojis: ['🍃', '🌫️', '⚠️'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-rose-50/60',
+        title: 'Bisikan Rayuan Iblis',
+        sceneBadge: 'Ssttt... Jangan Terkecoh!',
+        narrationText:
+          'Namun Iblis yang iri tidak suka melihat Adam dan Hawa bahagia. Iblis membisikkan rayuan palsu agar mereka memakan buah dari pohon terlarang itu. Karena lupa akan pesan Allah, Nabi Adam dan Hawa pun memetik dan mencicipinya.',
+        interactivePrompt:
+          'Jika ada yang mengajak melanggar aturan Allah atau orang tua, kita harus berani bilang apa?',
+        imageUrl: '/images/stories/nabi-adam-p4.webp',
+        imagePromptHint:
+          'Mysterious glowing forbidden tree at dusk in a lush garden, swirling mist and falling golden leaves, dramatic yet gentle storybook illustration',
+        audioUrl: '/audio/storybook/nabi-adam-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '🤲',
+        secondaryEmojis: ['💧', '🤍', '🌧️'],
+        bgGradient: 'from-indigo-50 via-[#FAF8F4] to-sky-50/70',
+        title: 'Menyesal & Berdoa Memohon Ampun',
+        sceneBadge: 'Rabbanaa Zhalamnaa Anfusanaa...',
+        narrationText:
+          'Seketika itu juga, Nabi Adam dan Hawa sadar telah berbuat salah. Mereka tidak mencari-cari alasan, melainkan menangis penuh penyesalan dan berdoa: "Ya Tuhan kami, kami telah menzalimi diri kami sendiri. Jika Engkau tidak mengampuni kami, niscaya kami termasuk orang yang merugi."',
+        interactivePrompt:
+          'Yuk tirukan kalimat memohon ampun kepada Allah: "Astaghfirullahal azhiim."',
+        imageUrl: '/audio/stories/nabi-adam-p5.webp',
+        imagePromptHint:
+          'Soft twilight sky with gentle rain and a beam of warm hopeful light breaking through clouds over quiet hills, emotional watercolor storybook illustration',
+        audioUrl: '/audio/storybook/nabi-adam-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🌱',
+        secondaryEmojis: ['☀️', '🏡', '💚'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/70',
+        title: 'Allah Maha Pengampun & Awal Kehidupan Bumi',
+        sceneBadge: 'Alhamdulillah, Allah Memaafkan!',
+        narrationText:
+          'Allah Yang Maha Pengampun menerima taubat Nabi Adam dan Hawa dengan penuh kasih sayang. Mereka pun diturunkan ke bumi untuk merawat alam, bercocok tanam, dan memulai keluarga besar umat manusia yang taat kepada Allah.',
+        interactivePrompt:
+          'Apa pelajaran terbaik yang kamu dapat dari kisah Nabi Adam dan Hawa hari ini?',
+        imageUrl: '/images/stories/nabi-adam-p6.webp',
+        imagePromptHint:
+          'Bright sunny morning on earth with green rolling hills, newly sprouted plants, clear stream, and rainbow on the horizon, uplifting children book illustration',
+        audioUrl: '/audio/storybook/nabi-adam-p6.mp3',
+      },
+    ],
+  },
+
+  // ===========================================================================
+  // CERITA 2: BAHTERA BESAR NABI NUH (6 HALAMAN KOMPREHENSIF & INTERAKTIF)
+  // ===========================================================================
+  {
+    id: 'nabi-nuh',
+    title: 'Bahtera Besar Nabi Nuh',
+    subtitle: 'Kesabaran Dakwah & Pertolongan Allah',
+    category: 'teladan',
+    ageRange: 'Usia 3–9 Tahun',
+    durationLabel: '5 Menit',
+    coverEmoji: '🚢',
+    coverGradient: 'from-[#2F574D] via-[#3F6E62] to-[#5B8A7E]',
+    moralLesson:
+      'Kesabaran dalam berbuat kebaikan dan ketaatan kepada perintah Allah akan selalu mendatangkan pertolongan dan keselamatan, meskipun orang lain menertawakan kita.',
+    pages: [
+      {
+        pageNumber: 1,
+        illustrationEmoji: '🗣️',
+        secondaryEmojis: ['☀️', '🏘️', '💛'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-orange-50/60',
+        title: 'Kesabaran Nabi Nuh Mengajak Kebaikan',
+        sceneBadge: 'Sabar & Pantang Menyerah!',
+        narrationText:
+          'Ratusan tahun lamanya, Nabi Nuh alaihissalam mengajak kaumnya dengan penuh kelembutan agar hanya menyembah Allah dan meninggalkan patung-patung batu. Meski banyak yang menutup telinga dan mengejeknya, Nabi Nuh tetap bersabar dan terus berdoa.',
+        interactivePrompt:
+          'Kalau ada teman yang belum mau diajak berbuat baik, kita harus tetap bersikap bagaimana?',
+        imageUrl: '/images/stories/nabi-nuh-p1.webp',
+        imagePromptHint:
+          'Ancient desert hillside village at warm sunset, olive trees, peaceful atmosphere, warm storybook watercolor illustration without showing faces',
+        audioUrl: '/audio/storybook/nabi-nuh-p1.mp3',
+      },
+      {
+        pageNumber: 2,
+        illustrationEmoji: '🪵',
+        secondaryEmojis: ['🔨', '🌲', '💪'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/60',
+        title: 'Membangun Bahtera Raksasa di Atas Bukit',
+        sceneBadge: 'Tok! Tok! Tok! Suara Palu Kayu',
+        narrationText:
+          'Allah lalu memerintahkan Nabi Nuh membuat kapal kayu raksasa di atas bukit yang jauh dari laut. Nabi Nuh dan pengikutnya memotong kayu, memaku papan, dan menambalnya dengan tekun. Orang-orang yang lewat tertawa heran, "Mana mungkin ada kapal di atas bukit?"',
+        interactivePrompt:
+          'Yuk tirukan gerakan dan suara palu saat membangun kapal: "Tok! Tok! Tok!"',
+        imageUrl: '/images/stories/nabi-nuh-p2.webp',
+        imagePromptHint:
+          'Giant wooden ark under construction on a green hilltop far from the sea, stacks of timber, warm afternoon sunlight, detailed children storybook gouache art',
+        audioUrl: '/audio/storybook/nabi-nuh-p2.mp3',
+      },
+      {
+        pageNumber: 3,
         illustrationEmoji: '🐘',
         secondaryEmojis: ['🦒', '🐇', '🕊️'],
         bgGradient: 'from-emerald-50 via-[#FAF8F4] to-teal-50/60',
         title: 'Hewan-Hewan Datang Berpasangan',
+        sceneBadge: 'Tap! Tap! Berbaris Rapi',
         narrationText:
-          'Setelah bahtera selesai dibuat, Allah memerintahkan Nabi Nuh mengajak orang-orang beriman serta membawa setiap jenis hewan secara berpasangan ke dalam kapal.',
-        audioUrl: '/audio/stories/nabi-nuh-p2.mp3',
-      },
-      {
-        pageNumber: 3,
-        illustrationEmoji: '🌧️',
-        secondaryEmojis: ['🌊', '🚢', '⛈️'],
-        bgGradient: 'from-sky-50 via-[#FAF8F4] to-indigo-50/60',
-        title: 'Hujan Lebat & Gelombang Tinggi',
-        narrationText:
-          'Langit pun menurunkan hujan sangat deras dan air memancar dari bumi. Bahtera Nabi Nuh berlayar dengan tenang di atas ombak besar karena penjagaan Allah.',
-        audioUrl: '/audio/stories/nabi-nuh-p3.mp3',
+          'Ketika kapal bertingkat tiga itu selesai, datanglah tanda dari Allah. Semua jenis hewan berjalan berpasangan menuju jembatan kapal! Ada gajah, jerapah, kelinci, singa, hingga burung-burung yang terbang tertib masuk ke dalam bahtera.',
+        interactivePrompt:
+          'Coba sebutkan 3 hewan yang kamu bayangkan ikut naik ke dalam kapal Nabi Nuh!',
+        imageUrl: '/images/stories/nabi-nuh-p3.webp',
+        imagePromptHint:
+          'Pairs of gentle animals including elephants, giraffes, deer, and white doves walking peacefully up a wooden ramp into a huge wooden ark, golden hour storybook art',
+        audioUrl: '/audio/storybook/nabi-nuh-p3.mp3',
       },
       {
         pageNumber: 4,
-        illustrationEmoji: '🌈',
-        secondaryEmojis: ['⛰️', '🌿', '🕊️'],
-        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/70',
-        title: 'Pelangi & Rasa Syukur',
+        illustrationEmoji: '🌧️',
+        secondaryEmojis: ['🌊', '🚢', '⛈️'],
+        bgGradient: 'from-sky-50 via-[#FAF8F4] to-indigo-50/60',
+        title: 'Hujan Lebat & Gelombang Setinggi Gunung',
+        sceneBadge: 'Byuur! Wushhh!',
         narrationText:
-          'Ketika hujan reda dan air surut, bahtera berlabuh dengan selamat di Bukit Judi. Nabi Nuh dan seluruh penumpangnya bersyukur kepada Allah atas keselamatan mereka.',
-        audioUrl: '/audio/stories/nabi-nuh-p4.mp3',
+          'Setelah pintu kapal ditutup atas perintah Allah, langit mencurahkan hujan sangat lebat dan mata air memancar deras dari bumi. Air bah menggenangi daratan. Namun di dalam bahtera, Nabi Nuh dan seluruh penumpangnya tetap hangat, aman, dan terus berdzikir kepada Allah.',
+        interactivePrompt:
+          'Yuk ucapkan kalimat perlindungan saat hujan lebat: "Bismillaahi majreehaa wa mursaahaa."',
+        imageUrl: '/images/stories/nabi-nuh-p4.webp',
+        imagePromptHint:
+          'A sturdy giant wooden ark sailing safely across dramatic ocean waves under heavy rain clouds with a warm golden glow from its cabin windows, storybook art',
+        audioUrl: '/audio/storybook/nabi-nuh-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '🕊️',
+        secondaryEmojis: ['🌿', '🌤️', '🌊'],
+        bgGradient: 'from-cyan-50 via-[#FAF8F4] to-emerald-50/60',
+        title: 'Burung Merpati & Ranting Zaitun',
+        sceneBadge: 'Kecipak... Air Mulai Surut!',
+        narrationText:
+          'Beberapa waktu kemudian, Allah memerintahkan langit berhenti hujan dan bumi menyerap kembali airnya. Nabi Nuh melepaskan seekor burung merpati dari jendela kapal. Tak lama kemudian, merpati itu kembali membawa sehelai daun zaitun hijau di paruhnya!',
+        interactivePrompt:
+          'Menurutmu, mengapa Nabi Nuh gembira saat melihat daun hijau yang dibawa merpati?',
+        imageUrl: '/images/stories/nabi-nuh-p5.webp',
+        imagePromptHint:
+          'A white dove flying back toward a wooden ark window carrying a fresh green olive branch in its beak over calming blue waters, soft sunlight, watercolor storybook style',
+        audioUrl: '/audio/storybook/nabi-nuh-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🌈',
+        secondaryEmojis: ['⛰️', '🌿', '🤲'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Berlabuh di Bukit Judi & Bersyukur',
+        sceneBadge: 'Alhamdulillaahi Rabbil Aalamiin!',
+        narrationText:
+          'Bahtera pun berlabuh dengan selamat di puncak Bukit Judi, dihiasi pelangi warna-warni di langit biru. Nabi Nuh dan seluruh penumpang turun ke bumi yang bersih sambil sujud bersyukur kepada Allah Yang Maha Penyelamat.',
+        interactivePrompt:
+          'Yuk bersama-sama ucapkan syukur: "Alhamdulillaahi Rabbil Aalamiin!"',
+        imageUrl: '/images/stories/nabi-nuh-p6.webp',
+        imagePromptHint:
+          'The wooden ark resting peacefully on Mount Judi surrounded by lush green meadows, animals stepping onto fresh grass under a vibrant rainbow, joyful watercolor illustration',
+        audioUrl: '/audio/storybook/nabi-nuh-p6.mp3',
       },
     ],
   },
+
+  // ===========================================================================
+  // CERITA 3 & 4 (SIAP DIMATANGKAN DI TAHAP BERIKUTNYA)
+  // ===========================================================================
   {
     id: 'kancil-timun',
     title: 'Kancil & Kebun Timun Pak Tani',
@@ -107,9 +290,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['🌱', '☀️', '🏡'],
         bgGradient: 'from-lime-50 via-[#FAF8F4] to-amber-50/60',
         title: 'Kebun Timun yang Segar',
+        sceneBadge: 'Segar & Hijau!',
         narrationText:
           'Di pinggir hutan yang rimbun, Pak Tani merawat kebun timun dengan penuh kasih sayang. Buah timunnya tumbuh hijau, segar, dan renyah.',
-        audioUrl: '/audio/stories/kancil-timun-p1.mp3',
+        imageUrl: '/images/stories/kancil-timun-p1.webp',
+        audioUrl: '/audio/storybook/kancil-timun-p1.mp3',
       },
       {
         pageNumber: 2,
@@ -117,9 +302,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['👀', '🥒', '🌿'],
         bgGradient: 'from-amber-50 via-[#FAF8F4] to-orange-50/60',
         title: 'Kancil yang Tergoda',
+        sceneBadge: 'Kriuk... Kriuk...',
         narrationText:
           'Suatu siang yang terik, Kancil berjalan melewati pagar kebun. Ia tergoda melihat timun-timun segar dan memakannya tanpa meminta izin kepada Pak Tani.',
-        audioUrl: '/audio/stories/kancil-timun-p2.mp3',
+        imageUrl: '/images/stories/kancil-timun-p2.webp',
+        audioUrl: '/audio/storybook/kancil-timun-p2.mp3',
       },
       {
         pageNumber: 3,
@@ -127,9 +314,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['🧑‍🌾', '🦌', '💧'],
         bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/60',
         title: 'Berani Mengaku & Meminta Maaf',
+        sceneBadge: 'Maafkan Kancil, Pak Tani...',
         narrationText:
           'Kancil menyadari kesalahannya. Ia menemui Pak Tani, meminta maaf dengan jujur, lalu menawarkan diri membantu menyiram tanaman di kebun setiap pagi.',
-        audioUrl: '/audio/stories/kancil-timun-p3.mp3',
+        imageUrl: '/images/stories/kancil-timun-p3.webp',
+        audioUrl: '/audio/storybook/kancil-timun-p3.mp3',
       },
       {
         pageNumber: 4,
@@ -137,63 +326,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['🥒', '😊', '🌳'],
         bgGradient: 'from-teal-50 via-[#FAF8F4] to-emerald-50/60',
         title: 'Hadiah Panen untuk Kancil',
+        sceneBadge: 'Sahabat Baik!',
         narrationText:
           'Pak Tani memaafkan Kancil karena kejujurannya. Sejak hari itu mereka bersahabat baik, dan Pak Tani selalu berbagi hasil panen timun dengan Kancil.',
-        audioUrl: '/audio/stories/kancil-timun-p4.mp3',
-      },
-    ],
-  },
-  {
-    id: 'kebun-kecil',
-    title: 'Rahasia Kebun di Belakang Rumah',
-    subtitle: 'Belajar Ekosistem Ikan, Tanaman & Lebah',
-    category: 'sains',
-    ageRange: 'Usia 4–9 Tahun',
-    durationLabel: '4 Menit',
-    coverEmoji: '🌻',
-    coverGradient: 'from-teal-700 via-emerald-700 to-[#23423A]',
-    moralLesson:
-      'Semua makhluk ciptaan Allah saling membantu—air kolam menyuburkan tanaman, dan bunga memberi madu bagi lebah.',
-    pages: [
-      {
-        pageNumber: 1,
-        illustrationEmoji: '🐟',
-        secondaryEmojis: ['💧', '🌿', '🪨'],
-        bgGradient: 'from-cyan-50 via-[#FAF8F4] to-emerald-50/60',
-        title: 'Air Kolam yang Menyuburkan',
-        narrationText:
-          'Di kebun kecil belakang rumah, ikan-ikan berenang lincah di dalam kolam. Air kolam yang kaya nutrisi mengalir naik menyiram sayuran hijau di atasnya.',
-        audioUrl: '/audio/stories/kebun-kecil-p1.mp3',
-      },
-      {
-        pageNumber: 2,
-        illustrationEmoji: '🍓',
-        secondaryEmojis: ['🍇', '☀️', '🍃'],
-        bgGradient: 'from-rose-50 via-[#FAF8F4] to-amber-50/60',
-        title: 'Cahaya Matahari & Buah Manis',
-        narrationText:
-          'Daun-daun stroberi dan anggur menangkap hangatnya sinar matahari pagi untuk memasak makanan, sehingga buahnya tumbuh manis dan segar.',
-        audioUrl: '/audio/stories/kebun-kecil-p2.mp3',
-      },
-      {
-        pageNumber: 3,
-        illustrationEmoji: '🐝',
-        secondaryEmojis: ['🌻', '🌼', '✨'],
-        bgGradient: 'from-amber-50 via-[#FAF8F4] to-yellow-50/70',
-        title: 'Sahabat Kecil Penyerbuk Bunga',
-        narrationText:
-          'Lebah-lebah kecil hinggap dari satu bunga ke bunga lainnya. Sambil mencari nektar, lebah membantu serbuk sari bertemu agar bunga berubah menjadi buah.',
-        audioUrl: '/audio/stories/kebun-kecil-p3.mp3',
-      },
-      {
-        pageNumber: 4,
-        illustrationEmoji: '🧺',
-        secondaryEmojis: ['👨‍👩‍👧‍👦', '🥗', '💚'],
-        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-teal-50/70',
-        title: 'Panen Bersama Keluarga',
-        narrationText:
-          'Merawat kebun setiap hari mengajarkan kita menyayangi alam. Saat panen tiba, sayur dan buah segar pun dinikmati bersama seluruh keluarga.',
-        audioUrl: '/audio/stories/kebun-kecil-p4.mp3',
+        imageUrl: '/images/stories/kancil-timun-p4.webp',
+        audioUrl: '/audio/storybook/kancil-timun-p4.mp3',
       },
     ],
   },
@@ -215,9 +352,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['💧', '🧼', '✨'],
         bgGradient: 'from-sky-50 via-[#FAF8F4] to-indigo-50/60',
         title: 'Menggosok Gigi & Berwudhu',
+        sceneBadge: 'Segar & Bersih!',
         narrationText:
           'Malam telah tiba, bintang mulai berkelip di langit. Sebelum naik ke tempat tidur, kita menggosok gigi, mencuci kaki, dan berwudhu agar tubuh bersih dan segar.',
-        audioUrl: '/audio/stories/adab-tidur-p1.mp3',
+        imageUrl: '/images/stories/adab-tidur-p1.webp',
+        audioUrl: '/audio/storybook/adab-tidur-p1.mp3',
       },
       {
         pageNumber: 2,
@@ -225,9 +364,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['🧸', '🌙', '⭐'],
         bgGradient: 'from-indigo-50 via-[#FAF8F4] to-purple-50/60',
         title: 'Mengibaskan Seprei & Berbaring Kanan',
+        sceneBadge: 'Bismillah...',
         narrationText:
           'Kita kibaskan seprei dan bantal perlahan sambil membaca Bismillah, lalu berbaring miring ke sebelah kanan seperti teladan Rasulullah shallallahu alaihi wasallam.',
-        audioUrl: '/audio/stories/adab-tidur-p2.mp3',
+        imageUrl: '/images/stories/adab-tidur-p2.webp',
+        audioUrl: '/audio/storybook/adab-tidur-p2.mp3',
       },
       {
         pageNumber: 3,
@@ -235,9 +376,11 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         secondaryEmojis: ['💫', '🤍', '🌌'],
         bgGradient: 'from-amber-50 via-[#FAF8F4] to-indigo-50/60',
         title: 'Membaca Surat Pendek & Doa Tidur',
+        sceneBadge: 'Bismikallaahumma Ahyaa...',
         narrationText:
           'Kita baca Ayat Kursi, Surat Al-Ikhlas, Al-Falaq, dan An-Nas, lalu berdoa: Bismikallaahumma ahyaa wa bismika amuut. Selamat beristirahat dengan tenang.',
-        audioUrl: '/audio/stories/adab-tidur-p3.mp3',
+        imageUrl: '/images/stories/adab-tidur-p3.webp',
+        audioUrl: '/audio/storybook/adab-tidur-p3.mp3',
       },
     ],
   },

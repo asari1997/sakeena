@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
+  BookMarked,
   BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
   Clock,
   Headphones,
+  Library,
   Moon,
   Pause,
   Play,
@@ -44,8 +46,11 @@ interface ReadingLogItem {
   favoriteNote: string;
 }
 
+type ShelfSection = 'storybook' | 'adult_library';
+
 export default function RuangBukuPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [shelfSection, setShelfSection] = useState<ShelfSection>('storybook');
   const [selectedCategory, setSelectedCategory] = useState<
     StoryCategory | 'all'
   >('all');
@@ -63,11 +68,20 @@ export default function RuangBukuPage() {
   const [childName, setChildName] = useState<string>('');
   const [favoriteNote, setFavoriteNote] = useState<string>('');
 
-  // Ref persisten untuk mencegah audio berulang/kepotong saat ganti halaman
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const autoAdvanceRef = useRef<boolean>(true);
   const sessionTokenRef = useRef<number>(0);
+
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(0.75);
+  const playbackSpeedRef = useRef<number>(0.75);
+
+  useEffect(() => {
+    playbackSpeedRef.current = playbackSpeed;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackSpeed;
+    }
+  }, [playbackSpeed]);
 
   useEffect(() => {
     autoAdvanceRef.current = autoAdvance;
@@ -75,7 +89,7 @@ export default function RuangBukuPage() {
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
   useEffect(() => {
@@ -96,7 +110,6 @@ export default function RuangBukuPage() {
     }
   }, []);
 
-  // Hentikan semua sumber suara secara bersih & naikkan token sesi agar callback lama diabaikan
   const haltAllAudio = useCallback(() => {
     sessionTokenRef.current += 1;
 
@@ -115,7 +128,6 @@ export default function RuangBukuPage() {
     utteranceRef.current = null;
   }, []);
 
-  // Jalankan pemutaran setiap kali (activeBook, pageIndex, isPlaying) berubah
   useEffect(() => {
     if (!activeBook || !isPlaying) {
       haltAllAudio();
@@ -128,17 +140,13 @@ export default function RuangBukuPage() {
       return;
     }
 
-    // Hentikan audio halaman sebelumnya sebelum memulai halaman baru
     haltAllAudio();
     const currentToken = sessionTokenRef.current;
 
     const handleFinishCurrentPage = () => {
-      // Abaikan jika sesi sudah dibatalkan atau berpindah manual
       if (sessionTokenRef.current !== currentToken) return;
-
       const hasNextPage = pageIndex + 1 < activeBook.pages.length;
       if (autoAdvanceRef.current && hasNextPage) {
-        // Cukup naikkan pageIndex; useEffect ini otomatis memutar halaman berikutnya
         setPageIndex((prev) => prev + 1);
       } else {
         setIsPlaying(false);
@@ -153,7 +161,6 @@ export default function RuangBukuPage() {
       }
 
       window.speechSynthesis.cancel();
-
       const textToRead = page.title
         ? `${page.title}. ${page.narrationText}`
         : page.narrationText;
@@ -161,7 +168,7 @@ export default function RuangBukuPage() {
       const utterance = new SpeechSynthesisUtterance(textToRead);
       utteranceRef.current = utterance;
       utterance.lang = 'id-ID';
-      utterance.rate = 0.92;
+      utterance.rate = playbackSpeedRef.current;
       utterance.pitch = 1.04;
 
       utterance.onend = () => {
@@ -171,7 +178,6 @@ export default function RuangBukuPage() {
       };
 
       utterance.onerror = (ev) => {
-        // Abaikan error 'interrupted' / 'canceled' akibat perpindahan halaman normal
         if (
           sessionTokenRef.current !== currentToken ||
           ev.error === 'interrupted' ||
@@ -183,7 +189,6 @@ export default function RuangBukuPage() {
         setIsPlaying(false);
       };
 
-      // Jeda singkat agar engine TTS browser siap setelah cancel()
       const timer = setTimeout(() => {
         if (sessionTokenRef.current === currentToken) {
           window.speechSynthesis.speak(utterance);
@@ -193,37 +198,38 @@ export default function RuangBukuPage() {
       return () => clearTimeout(timer);
     };
 
-    if (page.audioUrl) {
-      if (!audioRef.current) {
-        audioRef.current = new Audio();
-      }
-      const audio = audioRef.current;
-      audio.loop = false;
-      audio.preload = 'auto';
-      audio.src = page.audioUrl;
+    // Prioritaskan audioUrl eksplisit, atau konvensi otomatis /audio/storybook/{book.id}-p{pageNumber}.mp3
+    const resolvedAudioUrl =
+      page.audioUrl ||
+      `/audio/storybook/${activeBook.id}-p${page.pageNumber}.mp3`;
 
-      let finishedOnce = false;
-      audio.onended = () => {
-        if (finishedOnce || sessionTokenRef.current !== currentToken) return;
-        finishedOnce = true;
-        handleFinishCurrentPage();
-      };
+    if (!audioRef.current) {
+      audioRef.current = new Audio();
+    }
+    const audio = audioRef.current;
+    audio.loop = false;
+    audio.preload = 'auto';
+    audio.src = resolvedAudioUrl;
 
-      audio.onerror = () => {
-        if (sessionTokenRef.current !== currentToken) return;
-        startSpeechFallback();
-      };
+    let finishedOnce = false;
+    audio.onended = () => {
+      if (finishedOnce || sessionTokenRef.current !== currentToken) return;
+      finishedOnce = true;
+      handleFinishCurrentPage();
+    };
 
-      const playPromise = audio.play();
-      if (playPromise !== undefined) {
-        playPromise.catch(() => {
-          if (sessionTokenRef.current === currentToken) {
-            startSpeechFallback();
-          }
-        });
-      }
-    } else {
+    audio.onerror = () => {
+      if (sessionTokenRef.current !== currentToken) return;
       startSpeechFallback();
+    };
+
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      playPromise.catch(() => {
+        if (sessionTokenRef.current === currentToken) {
+          startSpeechFallback();
+        }
+      });
     }
 
     return () => {
@@ -231,7 +237,6 @@ export default function RuangBukuPage() {
     };
   }, [activeBook, pageIndex, isPlaying, haltAllAudio]);
 
-  // Membuka kunci izin audio browser pada saat interaksi klik pengguna
   const unlockBrowserAudio = () => {
     if (typeof window === 'undefined') return;
     if (!audioRef.current) {
@@ -320,220 +325,290 @@ export default function RuangBukuPage() {
 
   if (!profile) return null;
 
+  const isKidRole = ['kid', 'anak'].includes(profile.role.toLowerCase());
+
   const filteredBooks =
     selectedCategory === 'all'
       ? STORYBOOK_LIBRARY
       : STORYBOOK_LIBRARY.filter((b) => b.category === selectedCategory);
 
-  const formattedFamilyHeading = /^keluarga\s+/i.test(profile.familyName.trim())
-    ? profile.familyName.trim()
-    : `Keluarga ${profile.familyName.trim()}`;
-
   return (
-    <div className="max-w-5xl mx-auto space-y-5 sm:space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-5xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-lg">
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#233E37] text-white px-4 py-2 text-xs font-medium shadow-md">
           <Check className="h-3.5 w-3.5 text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* HEADER RUANG BUKU & AUDIO STORYBOOK */}
-      <header className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3F6B5F] to-[#5C867A] text-white p-5 sm:p-7 shadow-[0_14px_34px_-12px_rgba(35,62,55,0.28)]">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            {activeBook ? (
-              <button
-                type="button"
-                onClick={handleCloseBook}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 px-3 py-2 text-xs font-medium text-white transition-colors shrink-0 cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Rak Buku</span>
-              </button>
-            ) : (
-              <Link
-                href="/beranda"
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 px-3 py-2 text-xs font-medium text-white transition-colors shrink-0"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Beranda</span>
-              </Link>
-            )}
-
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-medium text-emerald-100">
-                <Headphones className="h-3.5 w-3.5 text-amber-200" />
-                <span>Audio Storybook & Dongeng Sebelum Tidur</span>
-              </span>
-              <h1 className="mt-1.5 text-xl sm:text-2xl font-bold tracking-tight">
-                {activeBook
-                  ? activeBook.title
-                  : `Pustaka Cerita ${formattedFamilyHeading}`}
-              </h1>
-              <p className="mt-0.5 text-xs text-white/85">
-                {activeBook
-                  ? `${activeBook.subtitle} • ${activeBook.ageRange}`
-                  : 'Kisah teladan, fabel Nusantara, sains kebun, dan adab harian'}
-              </p>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-black/15 border border-white/15 px-4 py-2.5 text-right shrink-0">
-            <p className="text-[11px] text-emerald-100/80">Jurnal Baca</p>
-            <p className="text-base sm:text-lg font-bold tabular-nums">
-              {readingLogs.length} Cerita Selesai
-            </p>
-          </div>
-        </div>
-      </header>
-
-      {/* TAMPILAN 1: RAK BUKU & JURNAL BACA */}
+      {/* ================================================================= */}
+      {/* TAMPILAN 1: RAK PUSTAKA (CLEAN & ROLE-AWARE)                     */}
+      {/* ================================================================= */}
       {!activeBook && (
         <>
-          {/* Filter Kategori Cerita */}
-          <div className="flex flex-wrap gap-2 bg-white p-2 rounded-[24px] border border-stone-200/80 shadow-xs">
-            {(
-              Object.keys(STORY_CATEGORY_LABELS) as (StoryCategory | 'all')[]
-            ).map((cat) => {
-              const active = selectedCategory === cat;
-              return (
+          {/* Top Bar Ringkas */}
+          <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/beranda"
+                aria-label="Kembali ke Beranda"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-stone-200/80 hover:bg-stone-100 text-stone-700 transition-colors shrink-0"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+              <div>
+                <h1 className="text-lg sm:text-xl font-bold text-stone-800 tracking-tight">
+                  {isKidRole ? 'Cerita & Dongeng Anak' : 'Ruang Buku Keluarga'}
+                </h1>
+                <p className="text-xs text-stone-500">
+                  {isKidRole
+                    ? 'Pilih buku bergambar untuk dibaca atau didengarkan'
+                    : 'Audio Storybook untuk anak & bacaan pilihan orang tua'}
+                </p>
+              </div>
+            </div>
+
+            {/* Switcher Rak Khusus Dewasa (Anak otomatis terkunci ke Storybook) */}
+            {!isKidRole && (
+              <div className="inline-flex rounded-2xl bg-white border border-stone-200/80 p-1">
                 <button
-                  key={cat}
                   type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-2xl px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
-                    active
-                      ? 'bg-[#2F574D] text-white shadow-2xs'
-                      : 'text-stone-600 hover:bg-[#F8F7F4]'
+                  onClick={() => setShelfSection('storybook')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    shelfSection === 'storybook'
+                      ? 'bg-[#2F574D] text-white'
+                      : 'text-stone-600 hover:bg-stone-100'
                   }`}
                 >
-                  {STORY_CATEGORY_LABELS[cat].label}
+                  <Headphones className="h-3.5 w-3.5" />
+                  <span>Audio Storybook</span>
                 </button>
-              );
-            })}
-          </div>
 
-          {/* Grid Koleksi Audio Storybook */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {filteredBooks.map((book) => (
-              <article
-                key={book.id}
-                className="rounded-[30px] bg-white border border-stone-200/80 shadow-[0_12px_32px_-16px_rgba(40,50,45,0.12)] overflow-hidden flex flex-col justify-between transition-all hover:border-[#8AB0A2]"
-              >
-                <div>
-                  <div className="relative">
-                    <StoryIllustration storyId={book.id} pageNumber={1} />
-                    <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-full bg-[#23423A]/85 backdrop-blur-xs text-white px-2.5 py-0.5 text-[11px] font-semibold">
-                        {STORY_CATEGORY_LABELS[book.category].label}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-white/90 text-stone-800 px-2.5 py-0.5 text-[11px] font-semibold shadow-2xs">
-                        <Clock className="h-3 w-3 text-[#2F574D]" />
-                        <span>{book.durationLabel}</span>
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="px-5 pt-2 pb-4 space-y-2">
-                    <div>
-                      <h2 className="text-lg font-bold text-stone-800 tracking-tight">
-                        {book.title}
-                      </h2>
-                      <p className="text-xs font-medium text-[#2F574D]">
-                        {book.subtitle} • {book.ageRange}
-                      </p>
-                    </div>
-
-                    <p className="text-xs text-stone-600 leading-relaxed line-clamp-2">
-                      {book.pages[0]?.narrationText}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="px-5 pb-5 grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenBook(book, false)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#F3F1EC] hover:bg-stone-200/80 py-3 px-4 text-xs font-semibold text-stone-800 transition-colors cursor-pointer"
-                  >
-                    <BookOpen className="h-4 w-4 text-[#2F574D]" />
-                    <span>Baca Sendiri</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenBook(book, true)}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#2F574D] hover:bg-[#23423A] py-3 px-4 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Headphones className="h-4 w-4 text-emerald-200" />
-                    <span>Dengar Cerita</span>
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
-
-          {/* Riwayat Jurnal Baca Keluarga */}
-          <section className="rounded-[28px] bg-white border border-stone-200/80 p-5 sm:p-6 space-y-3">
-            <h3 className="text-sm font-bold text-stone-800">
-              Riwayat Cerita yang Sudah Dibaca ({readingLogs.length})
-            </h3>
-
-            {readingLogs.length === 0 ? (
-              <p className="text-xs text-stone-500">
-                Belum ada catatan cerita selesai. Buka salah satu buku di atas
-                untuk membaca atau mendengarkan bersama anak.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {readingLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="rounded-2xl bg-[#FAF8F6] border border-stone-200/70 p-3.5 flex items-start justify-between gap-3"
-                  >
-                    <div className="space-y-0.5">
-                      <p className="text-xs font-bold text-stone-800">
-                        {log.childName} •{' '}
-                        <span className="text-[#2F574D]">{log.bookTitle}</span>
-                      </p>
-                      {log.favoriteNote && (
-                        <p className="text-xs text-stone-600">
-                          &ldquo;{log.favoriteNote}&rdquo;
-                        </p>
-                      )}
-                      <p className="text-[11px] text-stone-400">
-                        {log.dateLabel}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteLog(log.id)}
-                      className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
-                      title="Hapus catatan"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setShelfSection('adult_library')}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    shelfSection === 'adult_library'
+                      ? 'bg-[#2F574D] text-white'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <Library className="h-3.5 w-3.5" />
+                  <span>Pustaka Umum</span>
+                </button>
               </div>
             )}
-          </section>
+          </header>
+
+          {/* RAK A: AUDIO STORYBOOK ANAK */}
+          {(isKidRole || shelfSection === 'storybook') && (
+            <div className="space-y-5">
+              {/* Filter Genre Cerita */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {(
+                  Object.keys(STORY_CATEGORY_LABELS) as (StoryCategory | 'all')[]
+                ).map((cat) => {
+                  const active = selectedCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#2F574D] text-white'
+                          : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50'
+                      }`}
+                    >
+                      {STORY_CATEGORY_LABELS[cat].label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Grid Koleksi Buku */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+                {filteredBooks.map((book) => (
+                  <article
+                    key={book.id}
+                    className="rounded-[28px] bg-white border border-stone-200/80 hover:border-[#8AB0A2] overflow-hidden flex flex-col justify-between transition-all"
+                  >
+                    <div>
+                      <div className="relative">
+                        <StoryIllustration storyId={book.id} pageNumber={1} />
+                        <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-[#23423A]/85 backdrop-blur-xs text-white px-2.5 py-0.5 text-[10px] font-semibold">
+                            {STORY_CATEGORY_LABELS[book.category].label}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/95 text-stone-700 px-2.5 py-0.5 text-[10px] font-semibold">
+                            <Clock className="h-3 w-3 text-[#2F574D]" />
+                            <span>{book.durationLabel}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="px-5 pt-3 pb-4 space-y-1.5">
+                        <h2 className="text-base sm:text-lg font-bold text-stone-800 tracking-tight">
+                          {book.title}
+                        </h2>
+                        <p className="text-[11px] font-medium text-[#2F574D]">
+                          {book.subtitle} • {book.ageRange}
+                        </p>
+                        <p className="text-xs text-stone-500 leading-relaxed line-clamp-2 pt-0.5">
+                          {book.pages[0]?.narrationText}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="px-5 pb-5 grid grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBook(book, false)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#F4F3EF] hover:bg-stone-200/75 py-2.5 px-3 text-xs font-semibold text-stone-800 transition-colors cursor-pointer"
+                      >
+                        <BookOpen className="h-3.5 w-3.5 text-[#2F574D]" />
+                        <span>Baca Sendiri</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenBook(book, true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#2F574D] hover:bg-[#23423A] py-2.5 px-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        <Headphones className="h-3.5 w-3.5 text-emerald-200" />
+                        <span>Dengar Cerita</span>
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              {/* Jurnal Baca Keluarga (Khusus Orang Tua / Pendamping) */}
+              {!isKidRole && (
+                <section className="rounded-[26px] bg-white border border-stone-200/80 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-stone-800">
+                      Jurnal Baca Anak ({readingLogs.length})
+                    </h3>
+                    <span className="text-[11px] text-stone-400">
+                      Tersimpan di perangkat keluarga
+                    </span>
+                  </div>
+
+                  {readingLogs.length === 0 ? (
+                    <p className="text-xs text-stone-500">
+                      Belum ada riwayat cerita selesai. Catat setiap buku yang
+                      tuntas dibaca bersama anak di halaman terakhir cerita.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {readingLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className="rounded-2xl bg-[#FAF8F6] border border-stone-200/70 p-3 flex items-start justify-between gap-2.5"
+                        >
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="text-xs font-bold text-stone-800 truncate">
+                              {log.childName} •{' '}
+                              <span className="text-[#2F574D]">
+                                {log.bookTitle}
+                              </span>
+                            </p>
+                            {log.favoriteNote && (
+                              <p className="text-xs text-stone-600 line-clamp-2">
+                                &ldquo;{log.favoriteNote}&rdquo;
+                              </p>
+                            )}
+                            <p className="text-[10px] text-stone-400">
+                              {log.dateLabel}
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLog(log.id)}
+                            className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer shrink-0"
+                            title="Hapus catatan"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* RAK B: PUSTAKA DEWASA (TERBUKA UNTUK ORANG TUA) */}
+          {!isKidRole && shelfSection === 'adult_library' && (
+            <div className="rounded-[28px] bg-white border border-stone-200/80 p-6 sm:p-8 text-center space-y-3">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF5F1] text-[#2F574D]">
+                <BookMarked className="h-6 w-6" />
+              </div>
+              <h2 className="text-base font-bold text-stone-800">
+                Pustaka Bacaan Orang Tua
+              </h2>
+              <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
+                Ruang khusus untuk catatan parenting Islami, ringkasan buku
+                keluarga, dan artikel ketahanan rumah tangga. Koleksi ini
+                tersembunyi otomatis saat akun anak yang aktif.
+              </p>
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShelfSection('storybook')}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[#2F574D] px-4 py-2.5 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <Headphones className="h-3.5 w-3.5" />
+                  <span>Kembali ke Audio Storybook</span>
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
-      {/* TAMPILAN 2: PEMBACA AUDIO STORYBOOK INTERAKTIF */}
+      {/* ================================================================= */}
+      {/* TAMPILAN 2: DISTRACTION-FREE READER (FOKUS MEMBACA & MENYIMAK)    */}
+      {/* ================================================================= */}
       {activeBook && (
-        <section className="space-y-4">
-          {/* Bilah Kontrol Audio & Mode Pengantar Tidur */}
-          <div className="rounded-[24px] bg-white border border-stone-200/80 p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+        <section className="max-w-3xl mx-auto space-y-3.5">
+          {/* Top Bar Minimalis */}
+          <div
+            className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-colors ${
+              bedtimeMode
+                ? 'bg-[#171C2C] border-indigo-900/80 text-stone-100'
+                : 'bg-white border-stone-200/80 text-stone-800'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={handleCloseBook}
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                  bedtimeMode
+                    ? 'bg-indigo-950 text-indigo-200 hover:bg-indigo-900'
+                    : 'bg-[#F4F3EF] text-stone-700 hover:bg-stone-200/75'
+                }`}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Rak Buku</span>
+              </button>
+
+              <p className="text-xs sm:text-sm font-bold truncate">
+                {activeBook.title}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {/* Putar / Jeda */}
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold text-white transition-colors cursor-pointer ${
                   isPlaying
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : 'bg-[#2F574D] hover:bg-[#23423A]'
@@ -541,94 +616,119 @@ export default function RuangBukuPage() {
               >
                 {isPlaying ? (
                   <>
-                    <Pause className="h-4 w-4" />
-                    <span>Jeda Narasi</span>
+                    <Pause className="h-3.5 w-3.5" />
+                    <span>Jeda</span>
                   </>
                 ) : (
                   <>
-                    <Play className="h-4 w-4" />
-                    <span>Putar Cerita</span>
+                    <Play className="h-3.5 w-3.5" />
+                    <span>Dengar</span>
                   </>
                 )}
               </button>
 
+              {/* Ulang Halaman 1 */}
               <button
                 type="button"
                 onClick={() => handleGoPage(0)}
                 title="Ulang dari halaman 1"
-                className="p-2.5 rounded-2xl bg-[#F8F7F4] border border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer"
+                className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                  bedtimeMode
+                    ? 'bg-indigo-950 border-indigo-800 text-indigo-200'
+                    : 'bg-[#F8F7F4] border-stone-200 text-stone-600 hover:bg-stone-100'
+                }`}
               >
-                <RotateCcw className="h-4 w-4" />
+                <RotateCcw className="h-3.5 w-3.5" />
               </button>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+              {/* Auto-Advance */}
               <button
                 type="button"
                 onClick={() => setAutoAdvance((a) => !a)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold border cursor-pointer ${
+                title="Lanjut halaman otomatis setelah narasi selesai"
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold border cursor-pointer ${
                   autoAdvance
-                    ? 'bg-[#EBF3EF] border-[#3B665A] text-[#23423A]'
-                    : 'bg-[#F8F7F4] border-stone-200 text-stone-600'
+                    ? bedtimeMode
+                      ? 'bg-indigo-900/80 border-indigo-700 text-amber-200'
+                      : 'bg-[#EBF3EF] border-[#3B665A] text-[#23423A]'
+                    : bedtimeMode
+                    ? 'bg-indigo-950 border-indigo-900 text-indigo-400'
+                    : 'bg-[#F8F7F4] border-stone-200 text-stone-500'
                 }`}
               >
                 <Volume2 className="h-3.5 w-3.5" />
-                <span>Lanjut Otomatis: {autoAdvance ? 'Aktif' : 'Mati'}</span>
+                <span className="hidden sm:inline">Auto</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setBedtimeMode((m) => !m)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold border cursor-pointer ${
+                onClick={() =>
+                  setPlaybackSpeed((prev) =>
+                    prev === 1.0 ? 0.75 : prev === 0.75 ? 0.85 : 1.0
+                  )
+                }
+                title="Ubah kecepatan suara narator"
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold border cursor-pointer ${
                   bedtimeMode
-                    ? 'bg-indigo-950 border-indigo-800 text-amber-200'
-                    : 'bg-[#F8F7F4] border-stone-200 text-stone-600'
+                    ? 'bg-indigo-950 border-indigo-800 text-indigo-200'
+                    : 'bg-[#F8F7F4] border-stone-200 text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                <span>{playbackSpeed === 1 ? '1.0x' : `${playbackSpeed}x`}</span>
+              </button>
+
+              {/* Mode Tidur */}
+              <button
+                type="button"
+                onClick={() => setBedtimeMode((m) => !m)}
+                title={bedtimeMode ? 'Mode Siang' : 'Mode Pengantar Tidur'}
+                className={`p-2 rounded-xl border cursor-pointer ${
+                  bedtimeMode
+                    ? 'bg-indigo-950 border-indigo-800 text-amber-300'
+                    : 'bg-[#F8F7F4] border-stone-200 text-stone-600 hover:bg-stone-100'
                 }`}
               >
                 {bedtimeMode ? (
-                  <>
-                    <Sun className="h-3.5 w-3.5" />
-                    <span>Mode Siang</span>
-                  </>
+                  <Sun className="h-3.5 w-3.5" />
                 ) : (
-                  <>
-                    <Moon className="h-3.5 w-3.5" />
-                    <span>Mode Tidur</span>
-                  </>
+                  <Moon className="h-3.5 w-3.5" />
                 )}
               </button>
             </div>
           </div>
 
-          {/* Halaman Buku Bergambar */}
+          {/* Kartu Halaman Cerita */}
           {(() => {
             const currentPage = activeBook.pages[pageIndex];
             const isLastPage = pageIndex === activeBook.pages.length - 1;
 
             return (
               <div
-                className={`rounded-[32px] border overflow-hidden transition-colors duration-300 ${
+                className={`rounded-[30px] border overflow-hidden transition-colors duration-300 ${
                   bedtimeMode
                     ? 'bg-[#171C2C] border-indigo-900/80 text-stone-100'
-                    : 'bg-white border-stone-200/80 text-stone-800 shadow-sm'
+                    : 'bg-white border-stone-200/80 text-stone-800'
                 }`}
               >
-                {/* Kanvas Ilustrasi Vektor Penuh */}
+                {/* Ilustrasi */}
                 <div className="relative">
                   <StoryIllustration
                     storyId={activeBook.id}
                     pageNumber={currentPage.pageNumber}
+                    imageUrl={currentPage.imageUrl}
+                    sceneBadge={currentPage.sceneBadge}
+                    isPlaying={isPlaying}
                     bedtimeMode={bedtimeMode}
                   />
 
-                  {/* Indikator Halaman di Atas Kanvas */}
                   <div className="absolute bottom-3 inset-x-0 flex justify-center items-center gap-1.5 z-10">
                     {activeBook.pages.map((p, idx) => (
                       <button
                         key={p.pageNumber}
                         type="button"
+                        aria-label={`Halaman ${p.pageNumber}`}
                         onClick={() => handleGoPage(idx)}
-                        className={`h-2 rounded-full transition-all cursor-pointer shadow-2xs ${
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
                           idx === pageIndex
                             ? bedtimeMode
                               ? 'w-7 bg-amber-300'
@@ -642,15 +742,14 @@ export default function RuangBukuPage() {
                   </div>
                 </div>
 
-                {/* Teks Narasi Cerita */}
-                <div className="px-6 pt-4 pb-8 sm:px-10 sm:pb-10 max-w-2xl mx-auto text-center space-y-3.5">
+                {/* Teks Narasi Fokus Baca */}
+                <div className="px-6 pt-5 pb-8 sm:px-12 sm:pb-10 max-w-2xl mx-auto text-center space-y-3">
                   <span
-                    className={`inline-block text-[11px] font-bold uppercase tracking-wider ${
+                    className={`inline-block text-[11px] font-semibold tracking-wider uppercase ${
                       bedtimeMode ? 'text-amber-300/80' : 'text-[#2F574D]'
                     }`}
                   >
-                    Halaman {currentPage.pageNumber} dari{' '}
-                    {activeBook.pages.length}
+                    Halaman {currentPage.pageNumber} / {activeBook.pages.length}
                   </span>
 
                   {currentPage.title && (
@@ -660,14 +759,26 @@ export default function RuangBukuPage() {
                   )}
 
                   <p
-                    className={`text-base sm:text-lg leading-[1.9] font-medium ${
+                    className={`text-base sm:text-lg leading-[1.9] font-normal ${
                       bedtimeMode ? 'text-stone-200' : 'text-stone-700'
                     }`}
                   >
                     {currentPage.narrationText}
                   </p>
 
-                  {/* Pesan Hikmah di Halaman Terakhir */}
+                  {currentPage.interactivePrompt && (
+                      <div
+                        className={`mt-4 rounded-2xl px-4 py-3 text-left text-xs sm:text-sm border ${
+                          bedtimeMode
+                            ? 'bg-indigo-950/60 border-indigo-800/80 text-amber-200'
+                            : 'bg-amber-50/90 border-amber-200/80 text-amber-950'
+                        }`}
+                      >
+                        <span className="font-bold">💬 Ajak Anak Berinteraksi: </span>
+                        <span>{currentPage.interactivePrompt}</span>
+                      </div>
+                    )}
+
                   {isLastPage && (
                     <div
                       className={`mt-6 rounded-2xl p-4 sm:p-5 text-left space-y-1.5 border ${
@@ -687,9 +798,9 @@ export default function RuangBukuPage() {
                   )}
                 </div>
 
-                {/* Navigasi Halaman Sebelumnya / Berikutnya */}
+                {/* Navigasi Halaman */}
                 <div
-                  className={`px-6 py-4 border-t flex items-center justify-between gap-3 ${
+                  className={`px-5 py-3.5 border-t flex items-center justify-between gap-3 ${
                     bedtimeMode
                       ? 'border-indigo-900/70 bg-indigo-950/40'
                       : 'border-stone-100 bg-[#FAF8F6]'
@@ -699,7 +810,7 @@ export default function RuangBukuPage() {
                     type="button"
                     disabled={pageIndex === 0}
                     onClick={() => handleGoPage(pageIndex - 1)}
-                    className="inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-xs font-semibold border border-stone-200/80 bg-white text-stone-700 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-semibold border border-stone-200/80 bg-white text-stone-700 disabled:opacity-40 cursor-pointer"
                   >
                     <ChevronLeft className="h-4 w-4" />
                     <span>Sebelumnya</span>
@@ -709,19 +820,19 @@ export default function RuangBukuPage() {
                     <button
                       type="button"
                       onClick={() => handleGoPage(pageIndex + 1)}
-                      className="inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs font-semibold bg-[#2F574D] hover:bg-[#23423A] text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-2xl px-5 py-2 text-xs font-semibold bg-[#2F574D] hover:bg-[#23423A] text-white cursor-pointer"
                     >
-                      <span>Halaman Berikutnya</span>
+                      <span>Berikutnya</span>
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleCloseBook}
-                      className="inline-flex items-center gap-1.5 rounded-2xl px-5 py-2.5 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-2xl px-5 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
                     >
                       <BookOpen className="h-4 w-4" />
-                      <span>Selesai Membaca</span>
+                      <span>Selesai</span>
                     </button>
                   )}
                 </div>
@@ -729,33 +840,33 @@ export default function RuangBukuPage() {
             );
           })()}
 
-          {/* Form Catat Cerita ke Jurnal Baca saat di Halaman Terakhir */}
-          {pageIndex === activeBook.pages.length - 1 && (
+          {/* Form Jurnal Baca saat Halaman Terakhir (Khusus Orang Tua) */}
+          {!isKidRole && pageIndex === activeBook.pages.length - 1 && (
             <form
               onSubmit={handleSaveFinishedBook}
-              className="rounded-[26px] bg-white border border-stone-200/80 p-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+              className="rounded-2xl bg-white border border-stone-200/80 p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
             >
               <input
                 type="text"
                 required
                 value={childName}
                 onChange={(e) => setChildName(e.target.value)}
-                placeholder="Nama anak (misal: Kakak)..."
-                className="sm:w-44 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
+                placeholder="Nama anak..."
+                className="sm:w-40 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
               />
               <input
                 type="text"
                 value={favoriteNote}
                 onChange={(e) => setFavoriteNote(e.target.value)}
-                placeholder="Bagian yang paling disukai anak (opsional)..."
-                className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
+                placeholder="Catatan atau bagian favorit anak (opsional)..."
+                className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2F574D] hover:bg-[#23423A] px-4 py-2.5 text-xs font-semibold text-white cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2F574D] hover:bg-[#23423A] px-4 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
               >
-                <Plus className="h-4 w-4" />
-                <span>Catat Selesai</span>
+                <Plus className="h-3.5 w-3.5" />
+                <span>Simpan Jurnal</span>
               </button>
             </form>
           )}
