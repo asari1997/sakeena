@@ -2,6 +2,16 @@ import { RealtimeChannel } from '@supabase/supabase-js';
 import { localDB } from './dexie';
 import { supabase } from '../supabase/client';
 
+function getDeletedTxIds(familyId: string): Set<string> {
+  if (typeof window === 'undefined' || !familyId) return new Set();
+  try {
+    const raw = localStorage.getItem(`sakeena_deleted_tx_ids_${familyId}`);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 class SakeenaSyncEngine {
   private isSyncing = false;
   private realtimeChannel: RealtimeChannel | null = null;
@@ -22,7 +32,7 @@ class SakeenaSyncEngine {
       // 2. PULL: Tarik pembaruan terbaru dari Supabase ke IndexedDB lokal
       await this.pullFromCloud(familyId);
 
-      // 3. CATALOG SYNC: Tarik katalog master Shopee ke cache lokal
+      // 3. CATALOG SYNC: Tarik katalog master ke cache lokal
       await this.syncCatalogItems();
 
       return { success: true };
@@ -42,7 +52,6 @@ class SakeenaSyncEngine {
   subscribeRealtime(familyId: string) {
     if (typeof window === 'undefined' || !familyId) return;
 
-    // Hindari duplikasi channel untuk keluarga yang sama
     if (this.realtimeChannel && this.activeFamilyId === familyId) {
       return;
     }
@@ -61,6 +70,10 @@ class SakeenaSyncEngine {
           filter: `family_id=eq.${familyId}`,
         },
         async (payload) => {
+          if (payload.eventType === 'DELETE' && payload.old && 'id' in payload.old) {
+            await localDB.shopping_items.delete(String(payload.old.id));
+            return;
+          }
           if (payload.new && 'id' in payload.new) {
             await localDB.shopping_items.put({
               ...(payload.new as any),
@@ -78,9 +91,18 @@ class SakeenaSyncEngine {
           filter: `family_id=eq.${familyId}`,
         },
         async (payload) => {
+          if (payload.eventType === 'DELETE' && payload.old && 'id' in payload.old) {
+            await localDB.transactions.delete(String(payload.old.id));
+            return;
+          }
           if (payload.new && 'id' in payload.new) {
+            const row = payload.new as any;
+            const deletedSet = getDeletedTxIds(familyId);
+            if (deletedSet.has(row.id)) return;
+
             await localDB.transactions.put({
-              ...(payload.new as any),
+              ...row,
+              category: row.budget_pocket || 'dapur',
               sync_status: 'synced',
             });
           }
@@ -95,6 +117,10 @@ class SakeenaSyncEngine {
           filter: `family_id=eq.${familyId}`,
         },
         async (payload) => {
+          if (payload.eventType === 'DELETE' && payload.old && 'id' in payload.old) {
+            await localDB.family_activities.delete(String(payload.old.id));
+            return;
+          }
           if (payload.new && 'id' in payload.new) {
             await localDB.family_activities.put({
               ...(payload.new as any),
@@ -133,6 +159,8 @@ class SakeenaSyncEngine {
           changes: { sync_status: 'synced' },
         }))
       );
+    } else {
+      console.error('[SakeenaSyncEngine] pushShoppingItems error:', error.message);
     }
   }
 
@@ -143,10 +171,35 @@ class SakeenaSyncEngine {
       .toArray();
     if (pending.length === 0) return;
 
-    const payload = pending.map(({ sync_status, ...rest }) => rest);
-    const { error } = await supabase
+    // Whitelist kolom sesuai skema asli tabel `transactions` di Supabase (tanpa category & created_at)
+    const payload = pending.map((item: any) => ({
+      id: item.id,
+      family_id: item.family_id,
+      recorded_by: item.recorded_by ?? null,
+      title: item.title,
+      amount: Number(item.amount || 0),
+      type: item.type,
+      budget_pocket: item.budget_pocket || item.category || 'dapur',
+      transaction_date: item.transaction_date,
+      updated_at: item.updated_at || new Date().toISOString(),
+      deleted_at: item.deleted_at ?? null,
+    }));
+
+    let { error } = await supabase
       .from('transactions')
       .upsert(payload, { onConflict: 'id' });
+
+    // Fallback jika recorded_by terkena foreign key constraint
+    if (error && error.message.toLowerCase().includes('foreign key')) {
+      const retryPayload = payload.map((item) => ({
+        ...item,
+        recorded_by: null,
+      }));
+      const retry = await supabase
+        .from('transactions')
+        .upsert(retryPayload, { onConflict: 'id' });
+      error = retry.error;
+    }
 
     if (!error) {
       await localDB.transactions.bulkUpdate(
@@ -155,6 +208,8 @@ class SakeenaSyncEngine {
           changes: { sync_status: 'synced' },
         }))
       );
+    } else {
+      console.error('[SakeenaSyncEngine] pushTransactions error:', error.message);
     }
   }
 
@@ -177,6 +232,8 @@ class SakeenaSyncEngine {
           changes: { sync_status: 'synced' },
         }))
       );
+    } else {
+      console.error('[SakeenaSyncEngine] pushFamilyActivities error:', error.message);
     }
   }
 
@@ -193,8 +250,15 @@ class SakeenaSyncEngine {
       );
     }
     if (txRes.data) {
+      const deletedSet = getDeletedTxIds(familyId);
       await localDB.transactions.bulkPut(
-        txRes.data.map((row) => ({ ...row, sync_status: 'synced' }))
+        txRes.data
+          .filter((row) => !deletedSet.has(row.id))
+          .map((row) => ({
+            ...row,
+            category: row.budget_pocket || 'dapur',
+            sync_status: 'synced',
+          }))
       );
     }
     if (actRes.data) {

@@ -2,11 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '@/lib/supabase/client';
 import { localDB } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
+import {
+  decryptCouplePayload,
+  encryptCouplePayload,
+} from '@/lib/crypto/coupleCrypto';
 import {
   ArrowLeft,
   Camera,
@@ -26,12 +29,14 @@ import {
   CloudRain,
   Award,
   ZoomIn,
+  ShieldCheck,
 } from 'lucide-react';
 
 interface MemberProfile {
   memberId: string;
   familyId: string;
   familyName: string;
+  inviteCode?: string;
   fullName: string;
   role: string;
 }
@@ -52,6 +57,12 @@ interface CoupleSpacePayload {
   caption: string;
   milestones: CoupleMilestone[];
   updatedAt: string;
+}
+
+interface DateNightItem {
+  id: string;
+  title: string;
+  scheduled_date: string;
 }
 
 const COUPLE_SYNC_MARKER = '[SAKEENA_COUPLE_SPACE]';
@@ -125,11 +136,10 @@ const DEFAULT_MILESTONES: CoupleMilestone[] = [
   },
 ];
 
-// Kompresi gambar di sisi klien agar ringan disinkronkan lintas perangkat
 function compressImageFile(
   file: File,
-  maxSize = 480,
-  quality = 0.68
+  maxSize = 440,
+  quality = 0.65
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -162,9 +172,7 @@ function compressImageFile(
   });
 }
 
-// ID deterministik berbasis familyId agar kedua pasangan menulis ke baris yang sama
 function getCoupleRecordId(familyId: string): string {
-  // Ubah prefix UUID menjadi deterministic ID yang valid
   if (familyId.length >= 36) {
     return `00000000-0000-4000-8000-${familyId.slice(-12)}`;
   }
@@ -178,20 +186,18 @@ export default function BerduaPage() {
   const [polaroidCaption, setPolaroidCaption] = useState<string>('Kita, hari ini');
   const [editingCaption, setEditingCaption] = useState(false);
 
-  // Love Timeline Milestones & Filter Fase
   const [milestones, setMilestones] = useState<CoupleMilestone[]>(DEFAULT_MILESTONES);
+  const [upcomingDateNights, setUpcomingDateNights] = useState<DateNightItem[]>([]);
   const [moodFilter, setMoodFilter] = useState<'all' | MilestoneMood>('all');
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
+  const [cloudErrorDetail, setCloudErrorDetail] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
 
-  // Modal Tambah / Edit Momen Timeline
   const [editingMilestone, setEditingMilestone] = useState<CoupleMilestone | null>(null);
   const [isNewMilestone, setIsNewMilestone] = useState(false);
-
-  // Modal Pratinjau Detail Momen (Lightbox)
   const [previewMilestone, setPreviewMilestone] = useState<CoupleMilestone | null>(null);
 
-  // Modal Jadwalkan Date Night
   const [showDateNightModal, setShowDateNightModal] = useState(false);
   const [dateNightTitle, setDateNightTitle] = useState('Makan Malam Berdua / Ngopi Sore');
   const [dateNightDate, setDateNightDate] = useState('');
@@ -199,13 +205,88 @@ export default function BerduaPage() {
 
   const polaroidInputRef = useRef<HTMLInputElement | null>(null);
   const milestonePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const didInitRef = useRef(false);
+
+  const latestStateRef = useRef<{
+    profile: MemberProfile | null;
+    photo: string | null;
+    caption: string;
+    milestones: CoupleMilestone[];
+  }>({
+    profile: null,
+    photo: null,
+    caption: 'Kita, hari ini',
+    milestones: DEFAULT_MILESTONES,
+  });
+
+  latestStateRef.current = {
+    profile,
+    photo: polaroidPhoto,
+    caption: polaroidCaption,
+    milestones,
+  };
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2400);
+    setTimeout(() => setToastMsg(null), 3200);
   }, []);
 
-  // Terapkan payload dari server/lokal ke state & localStorage
+  // Kunci derivasi konsisten berbasis familyId agar Incognito, Browser Utama, & HP Pasangan selalu cocok
+  const getFamilySecret = useCallback((target: MemberProfile) => {
+    return target.familyId;
+  }, []);
+
+  const refreshDateNights = useCallback(async (fId: string) => {
+    if (!fId) return;
+    const today = new Date().toISOString().split('T')[0];
+    try {
+      const localItems = await localDB.family_activities
+        .where('family_id')
+        .equals(fId)
+        .filter(
+          (act) =>
+            !act.deleted_at &&
+            act.title !== COUPLE_SYNC_MARKER &&
+            act.scheduled_date >= today &&
+            (act.title.toLowerCase().includes('berdua') ||
+              act.title.toLowerCase().includes('date') ||
+              act.title.toLowerCase().includes('pasangan'))
+        )
+        .toArray();
+
+      setUpcomingDateNights(
+        localItems.map((item) => ({
+          id: item.id,
+          title: item.title,
+          scheduled_date: item.scheduled_date,
+        }))
+      );
+
+      // Tarik juga jadwal berdua dari Supabase agar sinkron lintas sesi/browser
+      const { data: remoteDates } = await supabase
+        .from('family_activities')
+        .select('id, title, scheduled_date')
+        .eq('family_id', fId)
+        .neq('title', COUPLE_SYNC_MARKER)
+        .is('deleted_at', null)
+        .gte('scheduled_date', today);
+
+      if (remoteDates && remoteDates.length > 0) {
+        const filtered = remoteDates.filter(
+          (act) =>
+            act.title.toLowerCase().includes('berdua') ||
+            act.title.toLowerCase().includes('date') ||
+            act.title.toLowerCase().includes('pasangan')
+        );
+        if (filtered.length > 0) {
+          setUpcomingDateNights(filtered);
+        }
+      }
+    } catch {
+      // Abaikan saat offline
+    }
+  }, []);
+
   const applyPayloadToState = useCallback(
     (familyId: string, payload: CoupleSpacePayload) => {
       setPolaroidPhoto(payload.photo ?? null);
@@ -222,13 +303,61 @@ export default function BerduaPage() {
           JSON.stringify(payload)
         );
       } catch {
-        // Abaikan jika kuota localStorage penuh
+        // Abaikan jika kuota penuh
       }
     },
     []
   );
 
-  // Tarik data Berdua terbaru dari Supabase agar sinkron dengan akun pasangan
+  const upsertEncryptedRow = useCallback(
+    async (
+      targetProfile: MemberProfile,
+      encryptedPayload: string,
+      updatedAtIso: string
+    ): Promise<{ ok: boolean; errorMsg?: string }> => {
+      const recordId = getCoupleRecordId(targetProfile.familyId);
+      const todayIso = new Date().toISOString().split('T')[0];
+
+      const baseRow = {
+        id: recordId,
+        family_id: targetProfile.familyId,
+        title: COUPLE_SYNC_MARKER,
+        description: encryptedPayload,
+        activity_type: 'schedule',
+        scheduled_date: todayIso,
+        is_completed: true,
+        reward_points: 0,
+        updated_at: updatedAtIso,
+        deleted_at: null,
+      };
+
+      let { error } = await supabase.from('family_activities').upsert({
+        ...baseRow,
+        assigned_to: targetProfile.memberId || null,
+      });
+
+      if (error && error.message.toLowerCase().includes('foreign key')) {
+        const retry = await supabase.from('family_activities').upsert({
+          ...baseRow,
+          assigned_to: null,
+        });
+        error = retry.error;
+      }
+
+      if (error) {
+        console.error('[Berdua Supabase Upsert Error]:', error);
+        setCloudErrorDetail(error.message);
+        setCloudSynced(false);
+        return { ok: false, errorMsg: error.message };
+      }
+
+      setCloudErrorDetail(null);
+      setCloudSynced(true);
+      return { ok: true };
+    },
+    []
+  );
+
   const pullCoupleFromCloud = useCallback(
     async (targetProfile: MemberProfile, silent = true) => {
       if (!silent) setIsSyncingCloud(true);
@@ -243,141 +372,215 @@ export default function BerduaPage() {
           .limit(1)
           .maybeSingle();
 
-        if (!error && data?.description) {
-          const remotePayload = JSON.parse(
-            data.description
-          ) as CoupleSpacePayload;
+        if (error) {
+          console.error('[Berdua Pull Error]:', error);
+          setCloudErrorDetail(error.message);
+          if (!silent) showToast(`Gagal tarik data: ${error.message}`);
+          return;
+        }
 
+        const legacySecrets = [
+          targetProfile.inviteCode || '',
+          targetProfile.familyName || '',
+        ];
+
+        if (data?.description) {
+          try {
+            const decryptedJson = await decryptCouplePayload(
+              data.description,
+              targetProfile.familyId,
+              legacySecrets
+            );
+            const remotePayload = JSON.parse(
+              decryptedJson
+            ) as CoupleSpacePayload;
+
+            const localRaw = localStorage.getItem(
+              `sakeena_berdua_${targetProfile.familyId}`
+            );
+            const localPayload: CoupleSpacePayload | null = localRaw
+              ? JSON.parse(localRaw)
+              : null;
+
+            const remoteTime = new Date(
+              remotePayload.updatedAt || data.updated_at || 0
+            ).getTime();
+            const localTime = new Date(localPayload?.updatedAt || 0).getTime();
+
+            if (remoteTime >= localTime) {
+              applyPayloadToState(targetProfile.familyId, remotePayload);
+              setCloudSynced(true);
+              setCloudErrorDetail(null);
+            } else if (localPayload) {
+              const encryptedLocal = await encryptCouplePayload(
+                JSON.stringify(localPayload),
+                targetProfile.familyId
+              );
+              await upsertEncryptedRow(
+                targetProfile,
+                encryptedLocal,
+                localPayload.updatedAt
+              );
+            }
+            if (!silent) showToast('Ruang berdua terenkripsi & tersinkronisasi');
+          } catch {
+            // Data lama memakai kunci versi sebelumnya: timpa otomatis dengan data lokal terenkripsi kunci baru
+            const localRaw = localStorage.getItem(
+              `sakeena_berdua_${targetProfile.familyId}`
+            );
+            const current = latestStateRef.current;
+            const fallbackPayload: CoupleSpacePayload = localRaw
+              ? JSON.parse(localRaw)
+              : {
+                  photo: current.photo,
+                  caption: current.caption,
+                  milestones: current.milestones,
+                  updatedAt: new Date().toISOString(),
+                };
+            const reEncrypted = await encryptCouplePayload(
+              JSON.stringify(fallbackPayload),
+              targetProfile.familyId
+            );
+            await upsertEncryptedRow(
+              targetProfile,
+              reEncrypted,
+              new Date().toISOString()
+            );
+            if (!silent) showToast('Kunci enkripsi diperbarui & disinkronkan');
+          }
+        } else {
           const localRaw = localStorage.getItem(
             `sakeena_berdua_${targetProfile.familyId}`
           );
-          const localPayload: CoupleSpacePayload | null = localRaw
+          const current = latestStateRef.current;
+          const initialPayload: CoupleSpacePayload = localRaw
             ? JSON.parse(localRaw)
-            : null;
+            : {
+                photo: current.photo,
+                caption: current.caption,
+                milestones: current.milestones,
+                updatedAt: new Date().toISOString(),
+              };
 
-          const remoteTime = new Date(
-            remotePayload.updatedAt || data.updated_at || 0
-          ).getTime();
-          const localTime = new Date(localPayload?.updatedAt || 0).getTime();
+          const encryptedLocal = await encryptCouplePayload(
+            JSON.stringify(initialPayload),
+            targetProfile.familyId
+          );
 
-          if (remoteTime >= localTime) {
-            applyPayloadToState(targetProfile.familyId, remotePayload);
-          } else if (localPayload) {
-            // Data lokal lebih baru (misal baru diedit saat offline), dorong ke server
-            await supabase.from('family_activities').upsert({
-              id: recordId,
-              family_id: targetProfile.familyId,
-              assigned_to: targetProfile.memberId,
-              title: COUPLE_SYNC_MARKER,
-              description: JSON.stringify(localPayload),
-              activity_type: 'couple_space',
-              scheduled_date: '2099-12-31',
-              is_completed: true,
-              reward_points: 0,
-              updated_at: localPayload.updatedAt,
-              deleted_at: null,
-            });
+          const res = await upsertEncryptedRow(
+            targetProfile,
+            encryptedLocal,
+            initialPayload.updatedAt || new Date().toISOString()
+          );
+
+          if (!res.ok) {
+            if (!silent) showToast(`Gagal simpan cloud: ${res.errorMsg}`);
+            return;
           }
-          if (!silent) showToast('Ruang berdua tersinkronisasi dengan pasangan');
-        } else if (!silent) {
-          showToast('Data ruang berdua sudah yang terbaru');
+          if (!silent) showToast('Data berdua berhasil diunggah & dienkripsi');
         }
-      } catch {
-        if (!silent) showToast('Mode offline: menampilkan data tersimpan');
+      } catch (err) {
+        console.error('[Berdua Exception]:', err);
+        if (!silent) showToast('Gagal terhubung ke server Supabase');
       } finally {
         if (!silent) setIsSyncingCloud(false);
       }
     },
-    [applyPayloadToState, showToast]
+    [applyPayloadToState, showToast, upsertEncryptedRow]
   );
 
-  // Simpan perubahan ke localStorage, Dexie, dan langsung upsert ke Supabase
   const persistCoupleState = useCallback(
     async (next: {
       photo?: string | null;
       caption?: string;
       milestones?: CoupleMilestone[];
-    }) => {
-      if (!profile) return;
+    }): Promise<{ ok: boolean; errorMsg?: string }> => {
+      const current = latestStateRef.current;
+      const targetProfile = current.profile;
+      if (!targetProfile) {
+        return { ok: false, errorMsg: 'Profil belum dimuat' };
+      }
+
       const nowIso = new Date().toISOString();
       const payload: CoupleSpacePayload = {
-        photo: next.photo !== undefined ? next.photo : polaroidPhoto,
-        caption: next.caption !== undefined ? next.caption : polaroidCaption,
+        photo: next.photo !== undefined ? next.photo : current.photo,
+        caption: next.caption !== undefined ? next.caption : current.caption,
         milestones:
-          next.milestones !== undefined ? next.milestones : milestones,
+          next.milestones !== undefined ? next.milestones : current.milestones,
         updatedAt: nowIso,
       };
 
       setLastUpdatedAt(nowIso);
+      const plainJson = JSON.stringify(payload);
 
       try {
         localStorage.setItem(
-          `sakeena_berdua_${profile.familyId}`,
-          JSON.stringify(payload)
+          `sakeena_berdua_${targetProfile.familyId}`,
+          plainJson
         );
       } catch {
         showToast('Kapasitas lokal penuh, coba kurangi ukuran/jumlah foto');
       }
 
-      const recordId = getCoupleRecordId(profile.familyId);
-      const serialized = JSON.stringify(payload);
-
-      try {
-        await localDB.family_activities.put({
-          id: recordId,
-          family_id: profile.familyId,
-          assigned_to: profile.memberId,
-          title: COUPLE_SYNC_MARKER,
-          description: serialized,
-          activity_type: 'couple_space',
-          scheduled_date: '2099-12-31',
-          is_completed: true,
-          reward_points: 0,
-          updated_at: nowIso,
-          deleted_at: null,
-          sync_status: 'pending',
-        } as never);
-      } catch {
-        // Abaikan jika IndexedDB terkunci
-      }
+      const recordId = getCoupleRecordId(targetProfile.familyId);
+      const secret = getFamilySecret(targetProfile);
+      const encryptedPayload = await encryptCouplePayload(
+        plainJson,
+        targetProfile.familyId,
+        secret
+      );
 
       setIsSyncingCloud(true);
       try {
-        const { error } = await supabase.from('family_activities').upsert({
-          id: recordId,
-          family_id: profile.familyId,
-          assigned_to: profile.memberId,
-          title: COUPLE_SYNC_MARKER,
-          description: serialized,
-          activity_type: 'couple_space',
-          scheduled_date: '2099-12-31',
-          is_completed: true,
-          reward_points: 0,
-          updated_at: nowIso,
-          deleted_at: null,
-        });
+        const res = await upsertEncryptedRow(
+          targetProfile,
+          encryptedPayload,
+          nowIso
+        );
 
-        if (!error) {
-          await localDB.family_activities.update(recordId, {
+        if (res.ok) {
+          await localDB.family_activities.put({
+            id: recordId,
+            family_id: targetProfile.familyId,
+            assigned_to: targetProfile.memberId,
+            title: COUPLE_SYNC_MARKER,
+            description: encryptedPayload,
+            activity_type: 'schedule',
+            scheduled_date: new Date().toISOString().split('T')[0],
+            is_completed: true,
+            reward_points: 0,
+            updated_at: nowIso,
+            deleted_at: null,
             sync_status: 'synced',
           });
         }
-      } catch {
-        // Akan tersinkron otomatis saat kembali online
+
+        return res;
+      } catch (err) {
+        console.error('[Berdua Persist Exception]:', err);
+        setCloudSynced(false);
+        return {
+          ok: false,
+          errorMsg: err instanceof Error ? err.message : 'Koneksi terputus',
+        };
       } finally {
         setIsSyncingCloud(false);
       }
     },
-    [profile, polaroidPhoto, polaroidCaption, milestones, showToast]
+    [getFamilySecret, showToast, upsertEncryptedRow]
   );
 
+  // Inisialisasi halaman 1x saat mount (kompatibel dengan React Strict Mode)
   useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+
     const raw = localStorage.getItem('sakeena_member_profile');
     if (!raw) return;
     const parsed: MemberProfile = JSON.parse(raw);
     setProfile(parsed);
+    latestStateRef.current.profile = parsed;
 
-    // Ambil nama pasangan dari cache atau Supabase
     const loadCoupleNames = async () => {
       const cachedMembers = localStorage.getItem(
         `sakeena_members_${parsed.familyId}`
@@ -421,8 +624,8 @@ export default function BerduaPage() {
     };
 
     loadCoupleNames();
+    refreshDateNights(parsed.familyId);
 
-    // Muat data lokal Berdua lebih dulu agar instan
     const savedCouple = localStorage.getItem(
       `sakeena_berdua_${parsed.familyId}`
     );
@@ -440,10 +643,8 @@ export default function BerduaPage() {
       }
     }
 
-    // Tarik pembaruan terbaru dari Supabase (jika pasangan baru mengunggah foto)
     pullCoupleFromCloud(parsed, true);
 
-    // Dengarkan perubahan real-time dari akun pasangan
     const channel = supabase
       .channel(`couple-space-${parsed.familyId}`)
       .on(
@@ -454,68 +655,58 @@ export default function BerduaPage() {
           table: 'family_activities',
           filter: `family_id=eq.${parsed.familyId}`,
         },
-        (payload) => {
+        async (payload) => {
           const row = payload.new as {
             title?: string;
             description?: string;
           } | null;
           if (row?.title === COUPLE_SYNC_MARKER && row.description) {
             try {
-              const incoming = JSON.parse(
-                row.description
-              ) as CoupleSpacePayload;
+              const secret = getFamilySecret(parsed);
+              const plain = await decryptCouplePayload(
+                row.description,
+                parsed.familyId,
+                secret
+              );
+              const incoming = JSON.parse(plain) as CoupleSpacePayload;
               applyPayloadToState(parsed.familyId, incoming);
+              setCloudSynced(true);
             } catch {
               // Abaikan
             }
+          } else {
+            refreshDateNights(parsed.familyId);
           }
         }
       )
       .subscribe();
 
-    // Default tanggal akhir pekan terdekat untuk saran date night
     const d = new Date();
     const daysToSaturday = (6 - d.getDay() + 7) % 7 || 7;
     d.setDate(d.getDate() + daysToSaturday);
     setDateNightDate(d.toISOString().split('T')[0]);
 
     return () => {
+      didInitRef.current = false;
       supabase.removeChannel(channel);
     };
-  }, [applyPayloadToState, pullCoupleFromCloud]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const familyId = profile?.familyId || '';
   const todayStr = new Date().toISOString().split('T')[0];
-
-  const upcomingDateNights = useLiveQuery(
-    async () => {
-      if (!familyId) return [];
-      return await localDB.family_activities
-        .where('family_id')
-        .equals(familyId)
-        .filter(
-          (act) =>
-            !act.deleted_at &&
-            act.title !== COUPLE_SYNC_MARKER &&
-            act.scheduled_date >= todayStr &&
-            (act.title.toLowerCase().includes('berdua') ||
-              act.title.toLowerCase().includes('date') ||
-              act.title.toLowerCase().includes('pasangan'))
-        )
-        .toArray();
-    },
-    [familyId, todayStr],
-    []
-  );
 
   const handlePolaroidUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressImageFile(file, 520, 0.72);
+      const compressed = await compressImageFile(file, 460, 0.68);
       setPolaroidPhoto(compressed);
-      await persistCoupleState({ photo: compressed });
-      showToast('Foto utama berdua tersinkronisasi');
+      const res = await persistCoupleState({ photo: compressed });
+      showToast(
+        res.ok
+          ? 'Foto utama terenkripsi & tersinkronisasi'
+          : `Tersimpan lokal saja (${res.errorMsg})`
+      );
     } catch {
       showToast('Gagal memproses gambar');
     }
@@ -524,13 +715,16 @@ export default function BerduaPage() {
   const handleSaveCaption = async (e: React.FormEvent) => {
     e.preventDefault();
     setEditingCaption(false);
-    await persistCoupleState({
+    const res = await persistCoupleState({
       caption: polaroidCaption.trim() || 'Kita, hari ini',
     });
-    showToast('Keterangan foto tersimpan');
+    showToast(
+      res.ok
+        ? 'Keterangan foto tersimpan & sinkron'
+        : `Tersimpan lokal saja (${res.errorMsg})`
+    );
   };
 
-  // Buka modal tambah momen baru
   const openNewMilestoneModal = () => {
     setIsNewMilestone(true);
     setEditingMilestone({
@@ -543,7 +737,6 @@ export default function BerduaPage() {
     });
   };
 
-  // Buka modal edit momen yang sudah ada
   const openEditMilestoneModal = (item: CoupleMilestone) => {
     setIsNewMilestone(false);
     setEditingMilestone({ mood: 'joy', ...item });
@@ -555,7 +748,7 @@ export default function BerduaPage() {
     const file = e.target.files?.[0];
     if (!file || !editingMilestone) return;
     try {
-      const compressed = await compressImageFile(file, 420, 0.66);
+      const compressed = await compressImageFile(file, 400, 0.62);
       setEditingMilestone({ ...editingMilestone, photo: compressed });
     } catch {
       showToast('Gagal memuat foto momen');
@@ -579,11 +772,13 @@ export default function BerduaPage() {
 
     setMilestones(updated);
     setEditingMilestone(null);
-    await persistCoupleState({ milestones: updated });
+    const res = await persistCoupleState({ milestones: updated });
     showToast(
-      isNewMilestone
-        ? 'Momen baru tersinkronisasi'
-        : 'Perubahan momen tersimpan'
+      res.ok
+        ? isNewMilestone
+          ? 'Momen baru terenkripsi & tersinkronisasi'
+          : 'Perubahan momen tersimpan & sinkron'
+        : `Tersimpan lokal saja (${res.errorMsg})`
     );
   };
 
@@ -591,31 +786,52 @@ export default function BerduaPage() {
     const updated = milestones.filter((m) => m.id !== id);
     setMilestones(updated);
     setEditingMilestone(null);
-    await persistCoupleState({ milestones: updated });
-    showToast('Momen dihapus dari jejak perjalanan');
+    const res = await persistCoupleState({ milestones: updated });
+    showToast(
+      res.ok
+        ? 'Momen dihapus & disinkronkan'
+        : `Terhapus lokal saja (${res.errorMsg})`
+    );
   };
 
   const handleScheduleDateNight = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !dateNightTitle.trim()) return;
 
-    await localDB.family_activities.add({
+    const newActivity = {
       id: uuidv4(),
       family_id: profile.familyId,
       assigned_to: profile.memberId,
       title: `Waktu Berdua: ${dateNightTitle.trim()}`,
-      activity_type: 'schedule',
+      activity_type: 'schedule' as const,
       scheduled_date: dateNightDate || todayStr,
       is_completed: false,
       reward_points: 0,
       updated_at: new Date().toISOString(),
       deleted_at: null,
+    };
+
+    await localDB.family_activities.add({
+      ...newActivity,
       sync_status: 'pending',
     });
 
-    syncEngine.syncAll(profile.familyId);
+    const { error } = await supabase
+      .from('family_activities')
+      .upsert(newActivity);
+
+    if (!error) {
+      await localDB.family_activities.update(newActivity.id, {
+        sync_status: 'synced',
+      });
+      showToast('Waktu berdua tersimpan & sinkron ke cloud');
+    } else {
+      syncEngine.syncAll(profile.familyId);
+      showToast(`Jadwal tersimpan lokal (Cloud: ${error.message})`);
+    }
+
+    await refreshDateNights(profile.familyId);
     setShowDateNightModal(false);
-    showToast('Waktu berdua masuk ke jadwal keluarga');
   };
 
   const formatShortDate = (dateStr: string) => {
@@ -635,7 +851,6 @@ export default function BerduaPage() {
     )[0];
   }, [upcomingDateNights]);
 
-  // Urutkan kronologis dari awal pertemuan hingga momen terbaru
   const sortedMilestones = useMemo(() => {
     const filtered =
       moodFilter === 'all'
@@ -650,29 +865,50 @@ export default function BerduaPage() {
     });
   }, [milestones, moodFilter]);
 
-  // Hitung lama kebersamaan dari tanggal paling awal di lini masa
+  // Hitung lama usia pernikahan (jika tanggal Akad/Nikah sudah diisi), atau lama perjalanan bersama
   const journeyDurationLabel = useMemo(() => {
+    const formatSpan = (startMs: number, suffix: string) => {
+      const diffDays = Math.max(
+        1,
+        Math.floor((Date.now() - startMs) / (1000 * 60 * 60 * 24))
+      );
+      const years = Math.floor(diffDays / 365);
+      const months = Math.floor((diffDays % 365) / 30);
+
+      if (years > 0) {
+        return `${years} tahun${months > 0 ? ` ${months} bulan` : ''} ${suffix}`;
+      }
+      if (months > 0) {
+        return `${months} bulan ${suffix}`;
+      }
+      return `${diffDays} hari ${suffix}`;
+    };
+
+    // 1. Cek momen pernikahan (id m-2 atau judul mengandung nikah/akad)
+    const weddingMilestone = milestones.find(
+      (m) =>
+        Boolean(m.dateStr) &&
+        (m.id === 'm-2' ||
+          /nikah|akad|wedding/i.test(m.title))
+    );
+
+    if (weddingMilestone?.dateStr) {
+      const weddingTime = new Date(
+        weddingMilestone.dateStr + 'T00:00:00'
+      ).getTime();
+      if (!Number.isNaN(weddingTime) && weddingTime <= Date.now()) {
+        return formatSpan(weddingTime, 'usia pernikahan');
+      }
+    }
+
+    // 2. Fallback: momen paling awal di linimasa
     const dated = milestones
       .filter((m) => Boolean(m.dateStr))
       .map((m) => new Date(m.dateStr + 'T00:00:00').getTime())
       .filter((t) => !Number.isNaN(t));
 
     if (dated.length === 0) return null;
-    const earliest = Math.min(...dated);
-    const diffDays = Math.max(
-      1,
-      Math.floor((Date.now() - earliest) / (1000 * 60 * 60 * 24))
-    );
-    const years = Math.floor(diffDays / 365);
-    const months = Math.floor((diffDays % 365) / 30);
-
-    if (years > 0) {
-      return `${years} tahun${months > 0 ? ` ${months} bulan` : ''} perjalanan bersama`;
-    }
-    if (months > 0) {
-      return `${months} bulan perjalanan bersama`;
-    }
-    return `${diffDays} hari perjalanan bersama`;
+    return formatSpan(Math.min(...dated), 'perjalanan bersama');
   }, [milestones]);
 
   if (!profile) return null;
@@ -695,15 +931,28 @@ export default function BerduaPage() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
-      {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md max-w-sm">
+          <Check className="h-3.5 w-3.5 text-emerald-200 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Header Navigasi & Status Sinkronisasi Pasangan */}
+      {cloudErrorDetail && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3">
+          <span>
+            <strong>Sinkronisasi Cloud tertunda:</strong> {cloudErrorDetail}
+          </span>
+          <button
+            type="button"
+            onClick={() => pullCoupleFromCloud(profile, false)}
+            className="shrink-0 rounded-lg bg-amber-800 px-3 py-1.5 text-white font-medium cursor-pointer"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-center justify-between gap-2">
           <Link
@@ -718,16 +967,22 @@ export default function BerduaPage() {
             type="button"
             onClick={() => pullCoupleFromCloud(profile, false)}
             disabled={isSyncingCloud}
-            title="Sinkronkan foto & cerita dengan perangkat pasangan"
+            title="Sinkronkan foto & cerita terenkripsi dengan perangkat pasangan"
             className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 hover:border-[#8AB0A2] px-3 py-2 text-xs font-medium text-[#3B665A] transition-colors cursor-pointer disabled:opacity-60"
           >
             {isSyncingCloud ? (
               <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+            ) : cloudSynced ? (
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
             ) : (
               <Cloud className="h-3.5 w-3.5" />
             )}
             <span>
-              {isSyncingCloud ? 'Menyinkronkan...' : 'Sinkron Pasangan'}
+              {isSyncingCloud
+                ? 'Menyinkronkan...'
+                : cloudSynced
+                ? 'Terenkripsi & Sinkron'
+                : 'Sinkron Pasangan'}
             </span>
           </button>
         </div>
@@ -745,19 +1000,16 @@ export default function BerduaPage() {
           </div>
           <p className="text-xs sm:text-sm font-normal text-stone-500">
             {journeyDurationLabel
-              ? `${journeyDurationLabel} • Tersinkronisasi berdua`
+              ? `${journeyDurationLabel} • Enkripsi end-to-end`
               : 'Hubungan yang hangat dibangun dari perhatian-perhatian kecil.'}
           </p>
         </div>
       </div>
 
-      {/* Grid Utama: Polaroid Kiri (5 Kolom) + Date Night & Timeline Interaktif Kanan (7 Kolom) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start pt-1">
-        {/* KOLOM KIRI: Bingkai Foto Polaroid Utama */}
         <div className="lg:col-span-5 lg:sticky lg:top-8 flex justify-center">
           <div className="w-full max-w-[320px] lg:max-w-none rounded-[28px] lg:bg-white/70 lg:border lg:border-stone-200/70 lg:p-6 flex flex-col items-center">
             <div className="relative w-full max-w-[300px] rounded-2xl bg-white p-3.5 pb-5 shadow-[0_14px_34px_-12px_rgba(60,50,50,0.14)] border border-stone-200/70 transition-transform duration-300 lg:-rotate-1 lg:hover:rotate-0">
-              {/* Washi Tape Atas */}
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-20 bg-[#E6DEC8]/85 backdrop-blur-xs rounded-xs shadow-2xs" />
 
               <input
@@ -794,7 +1046,6 @@ export default function BerduaPage() {
                 )}
               </button>
 
-              {/* Caption Polaroid */}
               <div className="mt-3.5 text-center">
                 {editingCaption ? (
                   <form
@@ -845,9 +1096,7 @@ export default function BerduaPage() {
           </div>
         </div>
 
-        {/* KOLOM KANAN: Pengingat Date Night & Lini Masa Perjalanan Interaktif */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Kartu Pengingat Date Night / Quality Time Berdua */}
           <div className="relative rounded-[24px] bg-[#F7ECEE] border border-[#EBD8DC] p-5 sm:p-6">
             <div className="absolute -top-2.5 right-6 h-5 w-14 bg-[#E6C7CD]/75 rounded-xs" />
 
@@ -878,7 +1127,6 @@ export default function BerduaPage() {
             </div>
           </div>
 
-          {/* LINI MASA PERJALANAN KEHIDUPAN BERDUA (INTERAKTIF) */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -901,7 +1149,6 @@ export default function BerduaPage() {
               </button>
             </div>
 
-            {/* Filter Fase Perjalanan */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
               <button
                 type="button"
@@ -944,7 +1191,6 @@ export default function BerduaPage() {
               })}
             </div>
 
-            {/* Garis Waktu Vertikal Interaktif */}
             {sortedMilestones.length === 0 ? (
               <div className="rounded-2xl bg-[#FAF8F6] border border-dashed border-stone-200 p-8 text-center space-y-2">
                 <p className="text-xs font-medium text-stone-600">
@@ -971,14 +1217,12 @@ export default function BerduaPage() {
 
                   return (
                     <div key={item.id} className="relative group">
-                      {/* Simpul Titik Timeline */}
                       <span
                         className={`absolute -left-6 sm:-left-8 top-4 flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full ${meta.dotBg} text-white ring-4 ring-white shadow-2xs transition-transform duration-200 group-hover:scale-110`}
                       >
                         <MoodIcon className="h-3.5 w-3.5" strokeWidth={2} />
                       </span>
 
-                      {/* Kartu Node Timeline */}
                       <div
                         className={`rounded-2xl bg-[#FAF8F6] hover:bg-white border ${meta.cardBorder} p-3.5 sm:p-4 transition-all duration-200 hover:shadow-sm`}
                       >
@@ -1011,7 +1255,6 @@ export default function BerduaPage() {
                         </div>
 
                         <div className="mt-2.5 flex flex-col sm:flex-row gap-3.5">
-                          {/* Thumbnail Foto Interaktif (Klik untuk Perbesar) */}
                           {item.photo ? (
                             <button
                               type="button"
@@ -1040,7 +1283,6 @@ export default function BerduaPage() {
                             </button>
                           )}
 
-                          {/* Judul & Narasi Cerita */}
                           <div
                             onClick={() => openEditMilestoneModal(item)}
                             className="flex-1 min-w-0 cursor-pointer space-y-1"
@@ -1069,7 +1311,6 @@ export default function BerduaPage() {
         </div>
       </div>
 
-      {/* LIGHTBOX PRATINJAU FOTO & CERITA MOMEN */}
       {previewMilestone && (
         <div
           onClick={() => setPreviewMilestone(null)}
@@ -1127,7 +1368,6 @@ export default function BerduaPage() {
         </div>
       )}
 
-      {/* MODAL TAMBAH / EDIT MOMEN & FOTO NOSTALGIA */}
       {editingMilestone && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[90vh] overflow-y-auto">
@@ -1145,7 +1385,6 @@ export default function BerduaPage() {
             </div>
 
             <form onSubmit={handleSaveMilestone} className="mt-4 space-y-3.5">
-              {/* Pilih Nuansa / Fase Pasang Surut */}
               <div>
                 <label className="block text-xs font-medium text-stone-600 mb-1.5">
                   Nuansa Fase Perjalanan
@@ -1183,10 +1422,9 @@ export default function BerduaPage() {
                 </div>
               </div>
 
-              {/* Unggah / Ganti Foto Momen */}
               <div>
                 <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Foto Kenangan (Otomatis Sinkron ke Pasangan)
+                  Foto Kenangan (Otomatis Terenkripsi & Sinkron ke Pasangan)
                 </label>
                 <input
                   ref={milestonePhotoInputRef}
@@ -1240,7 +1478,7 @@ export default function BerduaPage() {
                       Pilih foto dari galeri
                     </span>
                     <span className="text-[11px] font-normal text-stone-400">
-                      Otomatis dikompres & tampil di akun pasangan
+                      Otomatis dikompres & dienkripsi sebelum dikirim
                     </span>
                   </button>
                 )}
@@ -1335,7 +1573,6 @@ export default function BerduaPage() {
         </div>
       )}
 
-      {/* Modal Jadwalkan Date Night */}
       {showDateNightModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200">

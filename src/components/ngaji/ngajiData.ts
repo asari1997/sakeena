@@ -1,9 +1,34 @@
+export type MakhrajOrganZone =
+  | 'halq_pangkal'
+  | 'halq_tengah'
+  | 'halq_ujung'
+  | 'lisan_pangkal'
+  | 'lisan_tengah'
+  | 'lisan_sisi'
+  | 'lisan_ujung_gusi'
+  | 'lisan_ujung_gigi'
+  | 'lisan_desis'
+  | 'syafatain';
+
+export interface HijaiyahLetterItem {
+  id: string;
+  order: number;
+  letter: string;
+  name: string;
+  fathah: { arabic: string; latin: string };
+  kasrah: { arabic: string; latin: string };
+  dhammah: { arabic: string; latin: string };
+  makhrajSummary: string;
+  organZone: MakhrajOrganZone;
+  audioBaseUrl?: string; // Opsional: /audio/hijaiyah/01-alif.mp3
+}
+
 export interface IqraRowItem {
   id: string;
   arabicSegments: string[];
   latinGuide: string;
   tip: string;
-  audioFile?: string; // Opsional: letakkan di public/audio/iqra/...
+  audioFile?: string;
 }
 
 export interface IqraJilid {
@@ -16,12 +41,13 @@ export interface IqraJilid {
 
 export interface MakhrajItem {
   id: string;
+  organZone: MakhrajOrganZone;
   arabic: string;
   name: string;
   articulationPoint: string;
   pronunciationTip: string;
   examples: string[];
-  audioFile?: string; // Opsional: letakkan di public/audio/makhraj/...
+  audioFile?: string;
 }
 
 export interface SurahAyah {
@@ -29,7 +55,7 @@ export interface SurahAyah {
   arabic: string;
   transliteration: string;
   translation: string;
-  audioUrl?: string; // Mendukung file lokal (/audio/murotal/...) atau CDN EveryAyah
+  audioUrl?: string;
 }
 
 export interface JuzAmmaSurah {
@@ -41,6 +67,433 @@ export interface JuzAmmaSurah {
   ayahs: SurahAyah[];
 }
 
+export const HIJAIYAH_LETTERS: HijaiyahLetterItem[] = [
+  {
+    id: 'hj-01',
+    order: 1,
+    letter: 'ا',
+    name: 'Alif',
+    fathah: { arabic: 'اَ', latin: 'A' },
+    kasrah: { arabic: 'اِ', latin: 'I' },
+    dhammah: { arabic: 'اُ', latin: 'U' },
+    makhrajSummary: 'Rongga mulut & tenggorokan (Al-Jauf / Pangkal Tenggorokan)',
+    organZone: 'halq_pangkal',
+  },
+  {
+    id: 'hj-02',
+    order: 2,
+    letter: 'ب',
+    name: 'Ba',
+    fathah: { arabic: 'بَ', latin: 'Ba' },
+    kasrah: { arabic: 'بِ', latin: 'Bi' },
+    dhammah: { arabic: 'بُ', latin: 'Bu' },
+    makhrajSummary: 'Merapatkan kedua bibir bagian dalam (Asy-Syafatain)',
+    organZone: 'syafatain',
+  },
+  {
+    id: 'hj-03',
+    order: 3,
+    letter: 'ت',
+    name: 'Ta',
+    fathah: { arabic: 'تَ', latin: 'Ta' },
+    kasrah: { arabic: 'تِ', latin: 'Ti' },
+    dhammah: { arabic: 'تُ', latin: 'Tu' },
+    makhrajSummary: 'Ujung lidah menyentuh pangkal gigi seri atas',
+    organZone: 'lisan_ujung_gusi',
+  },
+  {
+    id: 'hj-04',
+    order: 4,
+    letter: 'ث',
+    name: 'Tsa',
+    fathah: { arabic: 'ثَ', latin: 'Tsa' },
+    kasrah: { arabic: 'ثِ', latin: 'Tsi' },
+    dhammah: { arabic: 'ثُ', latin: 'Tsu' },
+    makhrajSummary: 'Ujung lidah sedikit keluar menyentuh ujung gigi seri atas',
+    organZone: 'lisan_ujung_gigi',
+  },
+  {
+    id: 'hj-05',
+    order: 5,
+    letter: 'ج',
+    name: 'Jim',
+    fathah: { arabic: 'جَ', latin: 'Ja' },
+    kasrah: { arabic: 'جِ', latin: 'Ji' },
+    dhammah: { arabic: 'جُ', latin: 'Ju' },
+    makhrajSummary: 'Tengah lidah menempel ke langit-langit tengah (Wasathul Lisan)',
+    organZone: 'lisan_tengah',
+  },
+  {
+    id: 'hj-06',
+    order: 6,
+    letter: 'ح',
+    name: 'Ha',
+    fathah: { arabic: 'حَ', latin: 'Ha' },
+    kasrah: { arabic: 'حِ', latin: 'Hi' },
+    dhammah: { arabic: 'حُ', latin: 'Hu' },
+    makhrajSummary: 'Tengah tenggorokan, suara bersih tanpa serak (Wasathul Halqi)',
+    organZone: 'halq_tengah',
+  },
+  {
+    id: 'hj-07',
+    order: 7,
+    letter: 'خ',
+    name: 'Kho',
+    fathah: { arabic: 'خَ', latin: 'Kho' },
+    kasrah: { arabic: 'خِ', latin: 'Khi' },
+    dhammah: { arabic: 'خُ', latin: 'Khu' },
+    makhrajSummary: 'Ujung tenggorokan dekat pangkal lidah, berdesis lembut',
+    organZone: 'halq_ujung',
+  },
+  {
+    id: 'hj-08',
+    order: 8,
+    letter: 'د',
+    name: 'Dal',
+    fathah: { arabic: 'دَ', latin: 'Da' },
+    kasrah: { arabic: 'دِ', latin: 'Di' },
+    dhammah: { arabic: 'دُ', latin: 'Du' },
+    makhrajSummary: 'Ujung lidah menekan pangkal gigi seri atas',
+    organZone: 'lisan_ujung_gusi',
+  },
+  {
+    id: 'hj-09',
+    order: 9,
+    letter: 'ذ',
+    name: 'Dzal',
+    fathah: { arabic: 'ذَ', latin: 'Dza' },
+    kasrah: { arabic: 'ذِ', latin: 'Dzi' },
+    dhammah: { arabic: 'ذُ', latin: 'Dzu' },
+    makhrajSummary: 'Ujung lidah menyentuh ujung gigi seri atas dengan lembut',
+    organZone: 'lisan_ujung_gigi',
+  },
+  {
+    id: 'hj-10',
+    order: 10,
+    letter: 'ر',
+    name: 'Ro',
+    fathah: { arabic: 'رَ', latin: 'Ro' },
+    kasrah: { arabic: 'رِ', latin: 'Ri' },
+    dhammah: { arabic: 'رُ', latin: 'Ru' },
+    makhrajSummary: 'Ujung lidah menyentuh gusi atas dengan getaran ringan satu kali',
+    organZone: 'lisan_ujung_gusi',
+  },
+  {
+    id: 'hj-11',
+    order: 11,
+    letter: 'ز',
+    name: 'Zay',
+    fathah: { arabic: 'زَ', latin: 'Za' },
+    kasrah: { arabic: 'زِ', latin: 'Zi' },
+    dhammah: { arabic: 'زُ', latin: 'Zu' },
+    makhrajSummary: 'Ujung lidah di belakang gigi seri bawah, berdesis tajam',
+    organZone: 'lisan_desis',
+  },
+  {
+    id: 'hj-12',
+    order: 12,
+    letter: 'س',
+    name: 'Sin',
+    fathah: { arabic: 'سَ', latin: 'Sa' },
+    kasrah: { arabic: 'سِ', latin: 'Si' },
+    dhammah: { arabic: 'سُ', latin: 'Su' },
+    makhrajSummary: 'Ujung lidah dekat gigi seri bawah dengan desis tipis',
+    organZone: 'lisan_desis',
+  },
+  {
+    id: 'hj-13',
+    order: 13,
+    letter: 'ش',
+    name: 'Syin',
+    fathah: { arabic: 'شَ', latin: 'Sya' },
+    kasrah: { arabic: 'شِ', latin: 'Syi' },
+    dhammah: { arabic: 'شُ', latin: 'Syu' },
+    makhrajSummary: 'Tengah lidah diangkat mendekati langit-langit tengah (menyebar)',
+    organZone: 'lisan_tengah',
+  },
+  {
+    id: 'hj-14',
+    order: 14,
+    letter: 'ص',
+    name: 'Shod',
+    fathah: { arabic: 'صَ', latin: 'Sho' },
+    kasrah: { arabic: 'صِ', latin: 'Shi' },
+    dhammah: { arabic: 'صُ', latin: 'Shu' },
+    makhrajSummary: 'Ujung lidah dekat gigi seri bawah disertai pangkal lidah terangkat (tebal)',
+    organZone: 'lisan_desis',
+  },
+  {
+    id: 'hj-15',
+    order: 15,
+    letter: 'ض',
+    name: 'Dhod',
+    fathah: { arabic: 'ضَ', latin: 'Dho' },
+    kasrah: { arabic: 'ضِ', latin: 'Dhi' },
+    dhammah: { arabic: 'ضُ', latin: 'Dhu' },
+    makhrajSummary: 'Sisi lidah menekan gigi geraham atas bagian dalam',
+    organZone: 'lisan_sisi',
+  },
+  {
+    id: 'hj-16',
+    order: 16,
+    letter: 'ط',
+    name: 'Tho',
+    fathah: { arabic: 'طَ', latin: 'Tho' },
+    kasrah: { arabic: 'طِ', latin: 'Thi' },
+    dhammah: { arabic: 'طُ', latin: 'Thu' },
+    makhrajSummary: 'Ujung lidah menekan pangkal gigi seri atas dengan bunyi tebal',
+    organZone: 'lisan_ujung_gusi',
+  },
+  {
+    id: 'hj-17',
+    order: 17,
+    letter: 'ظ',
+    name: 'Zho',
+    fathah: { arabic: 'ظَ', latin: 'Zho' },
+    kasrah: { arabic: 'ظِ', latin: 'Zhi' },
+    dhammah: { arabic: 'ظُ', latin: 'Zhu' },
+    makhrajSummary: 'Ujung lidah menyentuh ujung gigi seri atas dengan pangkal lidah naik',
+    organZone: 'lisan_ujung_gigi',
+  },
+  {
+    id: 'hj-18',
+    order: 18,
+    letter: 'ع',
+    name: '‘Ain',
+    fathah: { arabic: 'عَ', latin: '‘A' },
+    kasrah: { arabic: 'عِ', latin: '‘I' },
+    dhammah: { arabic: 'عُ', latin: '‘U' },
+    makhrajSummary: 'Tengah tenggorokan ditekan lembut (Wasathul Halqi)',
+    organZone: 'halq_tengah',
+  },
+  {
+    id: 'hj-19',
+    order: 19,
+    letter: 'غ',
+    name: 'Ghoin',
+    fathah: { arabic: 'غَ', latin: 'Gho' },
+    kasrah: { arabic: 'غِ', latin: 'Ghi' },
+    dhammah: { arabic: 'غُ', latin: 'Ghu' },
+    makhrajSummary: 'Ujung tenggorokan bagian atas dengan getaran halus',
+    organZone: 'halq_ujung',
+  },
+  {
+    id: 'hj-20',
+    order: 20,
+    letter: 'ف',
+    name: 'Fa',
+    fathah: { arabic: 'فَ', latin: 'Fa' },
+    kasrah: { arabic: 'فِ', latin: 'Fi' },
+    dhammah: { arabic: 'فُ', latin: 'Fu' },
+    makhrajSummary: 'Ujung gigi seri atas menyentuh bibir bawah bagian dalam',
+    organZone: 'syafatain',
+  },
+  {
+    id: 'hj-21',
+    order: 21,
+    letter: 'ق',
+    name: 'Qof',
+    fathah: { arabic: 'قَ', latin: 'Qo' },
+    kasrah: { arabic: 'قِ', latin: 'Qi' },
+    dhammah: { arabic: 'قُ', latin: 'Qu' },
+    makhrajSummary: 'Pangkal lidah menempel ke langit-langit lunak bagian belakang',
+    organZone: 'lisan_pangkal',
+  },
+  {
+    id: 'hj-22',
+    order: 22,
+    letter: 'ك',
+    name: 'Kaf',
+    fathah: { arabic: 'كَ', latin: 'Ka' },
+    kasrah: { arabic: 'كِ', latin: 'Ki' },
+    dhammah: { arabic: 'كُ', latin: 'Ku' },
+    makhrajSummary: 'Pangkal lidah menempel ke langit-langit keras (sedikit di depan Qof)',
+    organZone: 'lisan_pangkal',
+  },
+  {
+    id: 'hj-23',
+    order: 23,
+    letter: 'ل',
+    name: 'Lam',
+    fathah: { arabic: 'لَ', latin: 'La' },
+    kasrah: { arabic: 'لِ', latin: 'Li' },
+    dhammah: { arabic: 'لُ', latin: 'Lu' },
+    makhrajSummary: 'Ujung tepi lidah menyentuh gusi gigi seri atas',
+    organZone: 'lisan_ujung_gusi',
+  },
+  {
+    id: 'hj-24',
+    order: 24,
+    letter: 'م',
+    name: 'Mim',
+    fathah: { arabic: 'مَ', latin: 'Ma' },
+    kasrah: { arabic: 'مِ', latin: 'Mi' },
+    dhammah: { arabic: 'مُ', latin: 'Mu' },
+    makhrajSummary: 'Merapatkan kedua bibir bagian luar disertai dengung ringan',
+    organZone: 'syafatain',
+  },
+  {
+    id: 'hj-25',
+    order: 25,
+    letter: 'ن',
+    name: 'Nun',
+    fathah: { arabic: 'نَ', latin: 'Na' },
+    kasrah: { arabic: 'نِ', latin: 'Ni' },
+    dhammah: { arabic: 'نُ', latin: 'Nu' },
+    makhrajSummary: 'Ujung lidah menyentuh gusi atas sedikit di bawah makhraj Lam',
+    organZone: 'lisan_ujung_gusi',
+  },
+  {
+    id: 'hj-26',
+    order: 26,
+    letter: 'و',
+    name: 'Waw',
+    fathah: { arabic: 'وَ', latin: 'Wa' },
+    kasrah: { arabic: 'وِ', latin: 'Wi' },
+    dhammah: { arabic: 'وُ', latin: 'Wu' },
+    makhrajSummary: 'Memonyongkan kedua bibir membentuk lingkaran tanpa menutup rapat',
+    organZone: 'syafatain',
+  },
+  {
+    id: 'hj-27',
+    order: 27,
+    letter: 'هـ',
+    name: 'Ha Besar',
+    fathah: { arabic: 'هَ', latin: 'Ha' },
+    kasrah: { arabic: 'هِ', latin: 'Hi' },
+    dhammah: { arabic: 'هُ', latin: 'Hu' },
+    makhrajSummary: 'Pangkal tenggorokan bagian terdalam (Aqshal Halqi)',
+    organZone: 'halq_pangkal',
+  },
+  {
+    id: 'hj-28',
+    order: 28,
+    letter: 'ء',
+    name: 'Hamzah',
+    fathah: { arabic: 'أَ', latin: 'A' },
+    kasrah: { arabic: 'إِ', latin: 'I' },
+    dhammah: { arabic: 'أُ', latin: 'U' },
+    makhrajSummary: 'Pangkal tenggorokan (pita suara menutup lalu terbuka tegas)',
+    organZone: 'halq_pangkal',
+  },
+  {
+    id: 'hj-29',
+    order: 29,
+    letter: 'ي',
+    name: 'Ya',
+    fathah: { arabic: 'يَ', latin: 'Ya' },
+    kasrah: { arabic: 'يِ', latin: 'Yi' },
+    dhammah: { arabic: 'يُ', latin: 'Yu' },
+    makhrajSummary: 'Tengah lidah diangkat ke arah langit-langit tengah',
+    organZone: 'lisan_tengah',
+  },
+];
+
+// ... IQRA_CURRICULUM tetap sama persis seperti file Anda ...
+
+export const MAKHRAJ_GUIDE: MakhrajItem[] = [
+  {
+    id: 'mk-alif-ha-hamzah',
+    organZone: 'halq_pangkal',
+    arabic: 'ء / هـ',
+    name: 'Hamzah & Ha Besar',
+    articulationPoint: 'Pangkal Tenggorokan (Aqshal Halqi)',
+    pronunciationTip: 'Keluar dari bagian terdalam tenggorokan, terasa getaran di pangkal leher.',
+    examples: ['اَ', 'اِ', 'اُ', 'هَ', 'هِ', 'هُ'],
+  },
+  {
+    id: 'mk-ain-ha',
+    organZone: 'halq_tengah',
+    arabic: 'ع / ح',
+    name: '‘Ain & Ha Kecil',
+    articulationPoint: 'Tengah Tenggorokan (Wasathul Halqi)',
+    pronunciationTip: 'Ha bersih seperti mengembuskan napas lega; ‘Ain ditekan lembut di tengah tenggorokan.',
+    examples: ['عَ', 'عِ', 'عُ', 'حَ', 'حِ', 'حُ'],
+  },
+  {
+    id: 'mk-ghoin-kho',
+    organZone: 'halq_ujung',
+    arabic: 'غ / خ',
+    name: 'Ghoin & Kho',
+    articulationPoint: 'Ujung Tenggorokan (Adnal Halqi)',
+    pronunciationTip: 'Keluar dari tenggorokan atas dekat pangkal lidah, bersuara tebal dan berdesis lembut.',
+    examples: ['غَ', 'غِ', 'غُ', 'خَ', 'خِ', 'خُ'],
+  },
+  {
+    id: 'mk-qof-kaf',
+    organZone: 'lisan_pangkal',
+    arabic: 'ق / ك',
+    name: 'Qof & Kaf',
+    articulationPoint: 'Pangkal Lidah & Langit-Langit',
+    pronunciationTip: 'Qof ditempelkan ke langit-langit lunak (tebal); Kaf sedikit lebih maju ke langit-langit keras.',
+    examples: ['قَ', 'قِ', 'قُ', 'كَ', 'كِ', 'كُ'],
+  },
+  {
+    id: 'mk-jim-syin-ya',
+    organZone: 'lisan_tengah',
+    arabic: 'ج / ش / ي',
+    name: 'Jim, Syin & Ya',
+    articulationPoint: 'Tengah Lidah (Wasathul Lisan)',
+    pronunciationTip: 'Tengah lidah diangkat menyentuh/mendekati langit-langit bagian tengah.',
+    examples: ['جَ', 'شَ', 'يَ'],
+  },
+  {
+    id: 'mk-dhod',
+    organZone: 'lisan_sisi',
+    arabic: 'ض',
+    name: 'Dhod',
+    articulationPoint: 'Sisi Lidah & Gigi Geraham Atas',
+    pronunciationTip: 'Sisi kiri atau kanan lidah menekan dinding dalam gigi geraham atas dengan tebal.',
+    examples: ['ضَ', 'ضِ', 'ضُ', 'اَضْ'],
+  },
+  {
+    id: 'mk-lam-nun-ro',
+    organZone: 'lisan_ujung_gusi',
+    arabic: 'ل / ن / ر',
+    name: 'Lam, Nun & Ro',
+    articulationPoint: 'Ujung Lidah & Gusi Atas',
+    pronunciationTip: 'Ujung lidah menyentuh gusi gigi seri atas; Ro disertai getaran ringan satu kali.',
+    examples: ['لَ', 'نَ', 'رَ'],
+  },
+  {
+    id: 'mk-tho-dal-ta',
+    organZone: 'lisan_ujung_gusi',
+    arabic: 'ط / د / ت',
+    name: 'Tho, Dal & Ta',
+    articulationPoint: 'Ujung Lidah & Pangkal Gigi Seri Atas',
+    pronunciationTip: 'Tho dibaca tebal dengan pangkal lidah terangkat; Ta disertai sedikit hembusan napas.',
+    examples: ['طَ', 'دَ', 'تَ'],
+  },
+  {
+    id: 'mk-zho-dzal-tsa',
+    organZone: 'lisan_ujung_gigi',
+    arabic: 'ظ / ذ / ث',
+    name: 'Zho, Dzal & Tsa',
+    articulationPoint: 'Ujung Lidah & Ujung Gigi Seri Atas',
+    pronunciationTip: 'Keluarkan sedikit ujung lidah agar menyentuh ujung gigi seri atas.',
+    examples: ['ظَ', 'ذَ', 'ثَ'],
+  },
+  {
+    id: 'mk-shod-zay-sin',
+    organZone: 'lisan_desis',
+    arabic: 'ص / ز / س',
+    name: 'Shod, Zay & Sin',
+    articulationPoint: 'Ujung Lidah & Gigi Seri Bawah (Shafir)',
+    pronunciationTip: 'Suara berdesis melewati celah gigi seri atas dan bawah; Shod dibaca tebal.',
+    examples: ['صَ', 'زَ', 'سَ'],
+  },
+  {
+    id: 'mk-fa-waw-ba-mim',
+    organZone: 'syafatain',
+    arabic: 'ف / و / ب / م',
+    name: 'Fa, Waw, Ba & Mim',
+    articulationPoint: 'Dua Bibir (Asy-Syafatain)',
+    pronunciationTip: 'Fa: gigi seri atas menyentuh bibir bawah bagian dalam. Ba & Mim: merapatkan dua bibir.',
+    examples: ['فَ', 'وَ', 'بَ', 'مَ'],
+  },
+];
+
+// ... JUZ_AMMA_SURAHS tetap sama persis seperti file Anda ...
 export const IQRA_CURRICULUM: IqraJilid[] = [
   {
     jilid: 1,
@@ -242,99 +695,6 @@ export const IQRA_CURRICULUM: IqraJilid[] = [
   },
 ];
 
-export const MAKHRAJ_GUIDE: MakhrajItem[] = [
-  {
-    id: 'mk-alif-ha-hamzah',
-    arabic: 'ء / هـ',
-    name: 'Hamzah & Ha Besar',
-    articulationPoint: 'Pangkal Tenggorokan (Aqshal Halqi)',
-    pronunciationTip: 'Keluar dari bagian terdalam tenggorokan, terasa getaran di pangkal leher.',
-    examples: ['اَ', 'اِ', 'اُ', 'هَ', 'هِ', 'هُ'],
-  },
-  {
-    id: 'mk-ain-ha',
-    arabic: 'ع / ح',
-    name: '‘Ain & Ha Kecil',
-    articulationPoint: 'Tengah Tenggorokan (Wasathul Halqi)',
-    pronunciationTip: 'Ha bersih seperti mengembuskan napas lega; ‘Ain ditekan lembut di tengah tenggorokan.',
-    examples: ['عَ', 'عِ', 'عُ', 'حَ', 'حِ', 'حُ'],
-  },
-  {
-    id: 'mk-ghoin-kho',
-    arabic: 'غ / خ',
-    name: 'Ghoin & Kho',
-    articulationPoint: 'Ujung Tenggorokan (Adnal Halqi)',
-    pronunciationTip: 'Keluar dari tenggorokan atas dekat pangkal lidah, bersuara tebal dan berdesis lembut.',
-    examples: ['غَ', 'غِ', 'غُ', 'خَ', 'خِ', 'خُ'],
-  },
-  {
-    id: 'mk-qof-kaf',
-    arabic: 'ق / ك',
-    name: 'Qof & Kaf',
-    articulationPoint: 'Pangkal Lidah & Langit-Langit',
-    pronunciationTip: 'Qof ditempelkan ke langit-langit lunak (tebal); Kaf sedikit lebih maju ke langit-langit keras.',
-    examples: ['قَ', 'قِ', 'قُ', 'كَ', 'كِ', 'كُ'],
-  },
-  {
-    id: 'mk-jim-syin-ya',
-    arabic: 'ج / ش / ي',
-    name: 'Jim, Syin & Ya',
-    articulationPoint: 'Tengah Lidah (Wasathul Lisan)',
-    pronunciationTip: 'Tengah lidah diangkat menyentuh/mendekati langit-langit bagian tengah.',
-    examples: ['جَ', 'شَ', 'يَ'],
-  },
-  {
-    id: 'mk-dhod',
-    arabic: 'ض',
-    name: 'Dhod',
-    articulationPoint: 'Sisi Lidah & Gigi Geraham Atas',
-    pronunciationTip: 'Sisi kiri atau kanan lidah menekan dinding dalam gigi geraham atas dengan tebal.',
-    examples: ['ضَ', 'ضِ', 'ضُ', 'اَضْ'],
-  },
-  {
-    id: 'mk-lam-nun-ro',
-    arabic: 'ل / ن / ر',
-    name: 'Lam, Nun & Ro',
-    articulationPoint: 'Ujung Lidah & Gusi Atas',
-    pronunciationTip: 'Ujung lidah menyentuh gusi gigi seri atas; Ro disertai getaran ringan satu kali.',
-    examples: ['لَ', 'نَ', 'رَ'],
-  },
-  {
-    id: 'mk-tho-dal-ta',
-    arabic: 'ط / د / ت',
-    name: 'Tho, Dal & Ta',
-    articulationPoint: 'Ujung Lidah & Pangkal Gigi Seri Atas',
-    pronunciationTip: 'Tho dibaca tebal dengan pangkal lidah terangkat; Ta disertai sedikit hembusan napas.',
-    examples: ['طَ', 'دَ', 'تَ'],
-  },
-  {
-    id: 'mk-zho-dzal-tsa',
-    arabic: 'ظ / ذ / ث',
-    name: 'Zho, Dzal & Tsa',
-    articulationPoint: 'Ujung Lidah & Ujung Gigi Seri Atas',
-    pronunciationTip: 'Keluarkan sedikit ujung lidah agar menyentuh ujung gigi seri atas.',
-    examples: ['ظَ', 'ذَ', 'ثَ'],
-  },
-  {
-    id: 'mk-shod-zay-sin',
-    arabic: 'ص / ز / س',
-    name: 'Shod, Zay & Sin',
-    articulationPoint: 'Ujung Lidah & Gigi Seri Bawah (Shafir)',
-    pronunciationTip: 'Suara berdesis melewati celah gigi seri atas dan bawah; Shod dibaca tebal.',
-    examples: ['صَ', 'زَ', 'سَ'],
-  },
-  {
-    id: 'mk-fa-waw-ba-mim',
-    arabic: 'ف / و / ب / م',
-    name: 'Fa, Waw, Ba & Mim',
-    articulationPoint: 'Dua Bibir (Asy-Syafatain)',
-    pronunciationTip: 'Fa: gigi seri atas menyentuh bibir bawah bagian dalam. Ba & Mim: merapatkan dua bibir.',
-    examples: ['فَ', 'وَ', 'بَ', 'مَ'],
-  },
-];
-
-// Format audioUrl default mengarah ke folder lokal /public/audio/murotal/{surah3digit}{ayah3digit}.mp3
-// Anda juga dapat mengganti base URL ke CDN EveryAyah (misal: https://everyayah.com/data/Mishary_Rashid_Alafasy_128kbps/001001.mp3)
 export const JUZ_AMMA_SURAHS: JuzAmmaSurah[] = [
   {
     number: 1,

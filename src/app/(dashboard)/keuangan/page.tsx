@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
@@ -21,7 +21,7 @@ import {
   TrendingDown,
   Plus,
   Trash2,
-  SlidersHorizontal,
+  Settings,
   ArrowUpRight,
   ArrowDownLeft,
   ChevronLeft,
@@ -31,6 +31,9 @@ import {
   Check,
   BarChart3,
   Search,
+  Pencil,
+  ShoppingBag,
+  AlertCircle,
 } from 'lucide-react';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
@@ -39,6 +42,15 @@ interface MemberProfile {
   familyId: string;
   fullName: string;
   role: string;
+}
+
+interface EditableTransaction {
+  id: string;
+  title: string;
+  amount: number;
+  type: 'expense' | 'income';
+  budget_pocket: string;
+  transaction_date: string;
 }
 
 const DELETED_TX_STORAGE_PREFIX = 'sakeena_deleted_tx_ids_';
@@ -57,7 +69,6 @@ function addDeletedTxId(familyId: string, id: string) {
   if (typeof window === 'undefined' || !familyId) return;
   const set = getDeletedTxIds(familyId);
   set.add(id);
-  // Simpan maksimal 300 ID terakhir agar localStorage tetap ringan
   const trimmed = Array.from(set).slice(-300);
   localStorage.setItem(
     `${DELETED_TX_STORAGE_PREFIX}${familyId}`,
@@ -85,32 +96,18 @@ export default function KeuanganPage() {
   const [monthOffset, setMonthOffset] = useState<number>(0);
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
   const [searchTxQuery, setSearchTxQuery] = useState<string>('');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'shopping' | 'manual'>('all');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // State Pos Anggaran Aktif & Pagu
+  // Konfigurasi Pos Anggaran & Pintasan Rutin (dikelola di /pengaturan)
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
     DEFAULT_BUDGET_POCKETS
   );
-  const [disabledPocketKeys, setDisabledPocketKeys] = useState<string[]>([]);
-  const [customPockets, setCustomPockets] = useState<BudgetPocketConfig[]>([]);
   const [pocketLimits, setPocketLimits] = useState<Record<string, number>>({});
-  const [isEditingPockets, setIsEditingPockets] = useState(false);
-
-  // Form tambah pos kustom di dalam modal
-  const [newPocketName, setNewPocketName] = useState('');
-  const [newPocketLimit, setNewPocketLimit] = useState<number>(500000);
-
-  // State Pintasan Pemasukan & Pengeluaran Rutin
   const [selectedRoutines, setSelectedRoutines] = useState<RoutinePresetItem[]>([]);
-  const [isEditingRoutines, setIsEditingRoutines] = useState(false);
-  const [customRoutineTitle, setCustomRoutineTitle] = useState('');
-  const [customRoutineType, setCustomRoutineType] = useState<'expense' | 'income'>('expense');
-  const [customRoutinePocket, setCustomRoutinePocket] = useState('dapur');
-  const [customRoutineAmount, setCustomRoutineAmount] = useState<number>(0);
-
   const [filterPocket, setFilterPocket] = useState<string>('all');
 
-  // Form transaksi baru (menggunakan tanggal lokal WIB)
+  // Form transaksi baru
   const todayStr = getLocalDateString();
   const [txType, setTxType] = useState<'expense' | 'income'>('expense');
   const [title, setTitle] = useState('');
@@ -118,6 +115,13 @@ export default function KeuanganPage() {
   const [budgetPocket, setBudgetPocket] = useState('dapur');
   const [txDate, setTxDate] = useState(todayStr);
   const [showSuggestions, setShowSuggestions] = useState(false);
+
+  // Modal Edit Transaksi
+  const [editingTx, setEditingTx] = useState<EditableTransaction | null>(null);
+
+  // Status Sinkronisasi Cloud
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const [isSyncingTx, setIsSyncingTx] = useState<boolean>(false);
 
   const { prefix: monthPrefix, label: monthLabel } = useMemo(
     () => getMonthPrefix(monthOffset),
@@ -129,30 +133,22 @@ export default function KeuanganPage() {
     setTimeout(() => setToastMsg(null), 2400);
   };
 
-  useEffect(() => {
-    const raw = localStorage.getItem('sakeena_member_profile');
-    if (!raw) return;
+  // Memuat konfigurasi yang diatur dari /pengaturan
+  const loadFamilyFinanceConfig = useCallback((famId: string) => {
+    if (!famId) return;
 
-    const parsed: MemberProfile = JSON.parse(raw);
-    setProfile(parsed);
-
-    // 1. Muat konfigurasi pos anggaran keluarga
-    const rawCustom = localStorage.getItem(`sakeena_custom_pockets_${parsed.familyId}`);
-    const rawDisabled = localStorage.getItem(`sakeena_disabled_pockets_${parsed.familyId}`);
+    const rawCustom = localStorage.getItem(`sakeena_custom_pockets_${famId}`);
     const parsedCustom: BudgetPocketConfig[] = rawCustom ? JSON.parse(rawCustom) : [];
-    const parsedDisabled: string[] = rawDisabled ? JSON.parse(rawDisabled) : [];
 
-    setCustomPockets(parsedCustom);
-    setDisabledPocketKeys(parsedDisabled);
-
-    const resolvedPockets = getFamilyActivePockets(parsed.familyId);
+    const resolvedPockets = getFamilyActivePockets(famId);
     setActivePockets(resolvedPockets);
-    if (resolvedPockets.length > 0) {
-      setBudgetPocket(resolvedPockets[0].key);
-    }
+    setBudgetPocket((prev) =>
+      resolvedPockets.some((p) => p.key === prev)
+        ? prev
+        : resolvedPockets[0]?.key || 'dapur'
+    );
 
-    // 2. Muat batas pagu
-    const savedLimits = localStorage.getItem(`sakeena_pocket_limits_${parsed.familyId}`);
+    const savedLimits = localStorage.getItem(`sakeena_pocket_limits_${famId}`);
     if (savedLimits) {
       setPocketLimits(JSON.parse(savedLimits));
     } else {
@@ -163,21 +159,35 @@ export default function KeuanganPage() {
       setPocketLimits(defaults);
     }
 
-    // 3. Muat pintasan rutin keluarga
-    const savedRoutines = localStorage.getItem(`sakeena_routines_${parsed.familyId}`);
+    const savedRoutines = localStorage.getItem(`sakeena_routines_${famId}`);
     if (savedRoutines) {
       setSelectedRoutines(JSON.parse(savedRoutines));
     } else {
-      const initialDefaults = SYSTEM_ROUTINE_PRESETS.filter((r) =>
-        ['inc-gaji', 'exp-pln', 'exp-pdam', 'exp-wifi', 'exp-darurat'].includes(r.id)
+      setSelectedRoutines(
+        SYSTEM_ROUTINE_PRESETS.filter((r) =>
+          ['inc-gaji', 'exp-pln', 'exp-pdam', 'exp-wifi', 'exp-darurat'].includes(r.id)
+        )
       );
-      setSelectedRoutines(initialDefaults);
     }
   }, []);
 
+  useEffect(() => {
+    const raw = localStorage.getItem('sakeena_member_profile');
+    if (!raw) return;
+
+    const parsed: MemberProfile = JSON.parse(raw);
+    setProfile(parsed);
+    loadFamilyFinanceConfig(parsed.familyId);
+
+    // Segarkan konfigurasi otomatis saat pengguna kembali dari tab/halaman /pengaturan
+    const handleFocus = () => loadFamilyFinanceConfig(parsed.familyId);
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [loadFamilyFinanceConfig]);
+
   const familyId = profile?.familyId || '';
 
-  // Query Reaktif Transaksi Bulan Terpilih (mengabaikan ID yang sudah dihapus)
+  // Query Reaktif Transaksi Bulan Terpilih
   const monthlyTransactions = useLiveQuery(
     async () => {
       if (!familyId) return [];
@@ -195,16 +205,124 @@ export default function KeuanganPage() {
       return rows.sort((a, b) => {
         const dateCmp = b.transaction_date.localeCompare(a.transaction_date);
         if (dateCmp !== 0) return dateCmp;
-        return (
-          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
-        );
+        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
       });
     },
     [familyId, monthPrefix],
     []
   );
 
-  // Query Reaktif Katalog Master dari Dexie.js
+  // Sinkronisasi Push & Pull dengan Supabase
+  const syncTransactionsWithCloud = useCallback(
+    async (targetFamilyId: string, showFeedback = false) => {
+      if (!targetFamilyId) return;
+      setIsSyncingTx(true);
+      try {
+        const pendingRows = await localDB.transactions
+          .where('family_id')
+          .equals(targetFamilyId)
+          .filter((tx) => tx.sync_status === 'pending')
+          .toArray();
+
+        for (const row of pendingRows) {
+          const dbPayload = {
+            id: row.id,
+            family_id: row.family_id,
+            recorded_by: row.recorded_by ?? null,
+            title: row.title,
+            amount: Number(row.amount || 0),
+            type: row.type,
+            budget_pocket: row.budget_pocket || row.category || 'dapur',
+            transaction_date: row.transaction_date,
+            updated_at: row.updated_at || new Date().toISOString(),
+            deleted_at: row.deleted_at ?? null,
+          };
+
+          let { error } = await supabase
+            .from('transactions')
+            .upsert(dbPayload, { onConflict: 'id' });
+
+          if (error && error.message.toLowerCase().includes('foreign key')) {
+            const retry = await supabase
+              .from('transactions')
+              .upsert({ ...dbPayload, recorded_by: null }, { onConflict: 'id' });
+            error = retry.error;
+          }
+
+          if (!error) {
+            await localDB.transactions.update(row.id, { sync_status: 'synced' });
+          } else {
+            console.error('[Keuangan Push Error]:', error.message, dbPayload);
+            if (showFeedback) {
+              showToast(`Gagal kirim ke cloud: ${error.message}`);
+            }
+          }
+        }
+
+        const { data: remoteRows, error: pullError } = await supabase
+          .from('transactions')
+          .select('*')
+          .eq('family_id', targetFamilyId)
+          .order('transaction_date', { ascending: false })
+          .limit(300);
+
+        if (!pullError && remoteRows) {
+          const deletedSet = getDeletedTxIds(targetFamilyId);
+          const mapped = remoteRows
+            .filter((r) => !deletedSet.has(r.id))
+            .map((r) => ({
+              ...r,
+              category: r.budget_pocket || 'dapur',
+              sync_status: 'synced' as const,
+            }));
+          await localDB.transactions.bulkPut(mapped);
+        }
+
+        const remainingPending = await localDB.transactions
+          .where('family_id')
+          .equals(targetFamilyId)
+          .filter((tx) => !tx.deleted_at && tx.sync_status === 'pending')
+          .count();
+        setPendingSyncCount(remainingPending);
+
+        if (showFeedback && remainingPending === 0) {
+          showToast('Seluruh data keuangan tersinkronisasi ke cloud');
+        }
+      } finally {
+        setIsSyncingTx(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!profile?.familyId) return;
+
+    syncTransactionsWithCloud(profile.familyId, false);
+    syncEngine.syncAll(profile.familyId);
+
+    const channel = supabase
+      .channel(`keuangan-tx-${profile.familyId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'transactions',
+          filter: `family_id=eq.${profile.familyId}`,
+        },
+        () => {
+          syncTransactionsWithCloud(profile.familyId, false);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [profile?.familyId, syncTransactionsWithCloud]);
+
+  // Query Katalog Master untuk Autocomplete
   const allCatalog = useLiveQuery(
     async () => await localDB.catalog_items.toArray(),
     [],
@@ -220,7 +338,15 @@ export default function KeuanganPage() {
       .slice(0, 6);
   }, [title, txType, allCatalog]);
 
-  const { totalIncome, totalExpense, netBalance, spentByPocket } = useMemo(() => {
+  // Kalkulasi Arus Kas & Realisasi Pagu
+  const {
+    totalIncome,
+    totalExpense,
+    netBalance,
+    spentByPocket,
+    totalAllocatedBudget,
+    budgetAbsorptionPct,
+  } = useMemo(() => {
     let income = 0;
     let expense = 0;
     const byPocket: Record<string, number> = {};
@@ -231,23 +357,34 @@ export default function KeuanganPage() {
         income += val;
       } else {
         expense += val;
-        const pocketKey = tx.category || tx.budget_pocket || 'dapur';
+        const pocketKey = tx.budget_pocket || tx.category || 'dapur';
         byPocket[pocketKey] = (byPocket[pocketKey] || 0) + val;
       }
     }
+
+    const totalLimit = activePockets.reduce(
+      (sum, p) => sum + Number(pocketLimits[p.key] ?? p.defaultLimit ?? 0),
+      0
+    );
+    const absorption =
+      totalLimit > 0 ? Math.round((expense / totalLimit) * 100) : 0;
 
     return {
       totalIncome: income,
       totalExpense: expense,
       netBalance: income - expense,
       spentByPocket: byPocket,
+      totalAllocatedBudget: totalLimit,
+      budgetAbsorptionPct: absorption,
     };
-  }, [monthlyTransactions]);
+  }, [monthlyTransactions, activePockets, pocketLimits]);
 
   const filteredTransactions = useMemo(() => {
     const q = searchTxQuery.trim().toLowerCase();
     return monthlyTransactions.filter((t) => {
-      const pocketKey = t.category || t.budget_pocket || 'dapur';
+      const pocketKey = t.budget_pocket || t.category || 'dapur';
+      const isFromShopping = t.title.toLowerCase().startsWith('belanja:');
+
       if (filterPocket === 'income' && t.type !== 'income') return false;
       if (
         filterPocket !== 'all' &&
@@ -256,12 +393,15 @@ export default function KeuanganPage() {
       ) {
         return false;
       }
+
+      if (sourceFilter === 'shopping' && !isFromShopping) return false;
+      if (sourceFilter === 'manual' && isFromShopping) return false;
+
       if (q && !t.title.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [monthlyTransactions, filterPocket, searchTxQuery]);
+  }, [monthlyTransactions, filterPocket, sourceFilter, searchTxQuery]);
 
-  // Pintasan rutin sesuai tab tipe transaksi aktif (Pemasukan vs Pengeluaran)
   const visibleRoutineChips = useMemo(
     () => selectedRoutines.filter((r) => r.type === txType),
     [selectedRoutines, txType]
@@ -299,7 +439,7 @@ export default function KeuanganPage() {
       return;
     }
 
-    const resolvedCategory = txType === 'income' ? 'pemasukan' : budgetPocket;
+    const resolvedPocket = txType === 'income' ? 'pemasukan' : budgetPocket;
 
     await localDB.transactions.add({
       id: uuidv4(),
@@ -308,8 +448,8 @@ export default function KeuanganPage() {
       title: title.trim(),
       amount,
       type: txType,
-      category: resolvedCategory,
-      budget_pocket: resolvedCategory,
+      category: resolvedPocket,
+      budget_pocket: resolvedPocket,
       transaction_date: txDate || todayStr,
       updated_at: new Date().toISOString(),
       deleted_at: null,
@@ -325,6 +465,37 @@ export default function KeuanganPage() {
         ? 'Pemasukan tercatat ke kas keluarga'
         : 'Pengeluaran tercatat ke pos anggaran'
     );
+
+    await syncTransactionsWithCloud(profile.familyId, false);
+    syncEngine.syncAll(profile.familyId);
+  };
+
+  const handleSaveEditTransaction = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTx || !profile || !editingTx.title.trim()) return;
+    if (editingTx.amount <= 0) {
+      showToast('Nominal transaksi harus lebih dari 0');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const resolvedPocket =
+      editingTx.type === 'income' ? 'pemasukan' : editingTx.budget_pocket;
+
+    await localDB.transactions.update(editingTx.id, {
+      title: editingTx.title.trim(),
+      amount: Number(editingTx.amount),
+      type: editingTx.type,
+      category: resolvedPocket,
+      budget_pocket: resolvedPocket,
+      transaction_date: editingTx.transaction_date,
+      updated_at: nowIso,
+      sync_status: 'pending',
+    });
+
+    setEditingTx(null);
+    showToast('Perubahan transaksi disimpan');
+    await syncTransactionsWithCloud(profile.familyId, false);
     syncEngine.syncAll(profile.familyId);
   };
 
@@ -332,10 +503,8 @@ export default function KeuanganPage() {
     if (!profile) return;
     const nowIso = new Date().toISOString();
 
-    // 1. Catat ke tombstone lokal agar tidak pernah muncul kembali saat sync pull
     addDeletedTxId(profile.familyId, id);
 
-    // 2. Tandai soft-delete di IndexedDB lokal agar UI langsung responsif
     await localDB.transactions.update(id, {
       deleted_at: nowIso,
       updated_at: nowIso,
@@ -344,7 +513,6 @@ export default function KeuanganPage() {
 
     showToast('Catatan transaksi dihapus');
 
-    // 3. Sinkronkan langsung penghapusan ke Supabase sebelum memicu syncAll
     try {
       const { error } = await supabase
         .from('transactions')
@@ -355,128 +523,10 @@ export default function KeuanganPage() {
         await localDB.transactions.update(id, { sync_status: 'synced' });
       }
     } catch {
-      // Tetap aman saat offline; akan terkirim saat online kembali
+      // Tetap aman saat offline
     }
 
     syncEngine.syncAll(profile.familyId);
-  };
-
-  // --- HANDLER KUSTOMISASI POS ANGGARAN ---
-  const handleToggleSystemPocket = (key: string) => {
-    setDisabledPocketKeys((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-    );
-  };
-
-  const handleCreateCustomPocket = () => {
-    const clean = newPocketName.trim();
-    if (!clean) return;
-    const slug =
-      clean
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '') || `pos_${Date.now()}`;
-
-    if (
-      DEFAULT_BUDGET_POCKETS.some((p) => p.key === slug) ||
-      customPockets.some((p) => p.key === slug)
-    ) {
-      return;
-    }
-
-    const limitNum = newPocketLimit > 0 ? newPocketLimit : 500000;
-    const newItem: BudgetPocketConfig = {
-      key: slug,
-      label: clean.startsWith('Pos ') ? clean : `Pos ${clean}`,
-      shortLabel: clean.replace(/^Pos\s+/i, ''),
-      color: 'bg-[#3B665A]',
-      bgLight: 'bg-[#EBF3EF]',
-      textColor: 'text-[#2F5249]',
-      defaultLimit: limitNum,
-      allowInShopping: true,
-      isSystemDefault: false,
-    };
-
-    setCustomPockets((prev) => [...prev, newItem]);
-    setPocketLimits((prev) => ({ ...prev, [slug]: limitNum }));
-    setNewPocketName('');
-    setNewPocketLimit(500000);
-  };
-
-  const handleRemoveCustomPocket = (key: string) => {
-    setCustomPockets((prev) => prev.filter((p) => p.key !== key));
-  };
-
-  const handleSavePocketSettings = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile) return;
-
-    localStorage.setItem(
-      `sakeena_disabled_pockets_${profile.familyId}`,
-      JSON.stringify(disabledPocketKeys)
-    );
-    localStorage.setItem(
-      `sakeena_custom_pockets_${profile.familyId}`,
-      JSON.stringify(customPockets)
-    );
-    localStorage.setItem(
-      `sakeena_pocket_limits_${profile.familyId}`,
-      JSON.stringify(pocketLimits)
-    );
-
-    const updatedActive = getFamilyActivePockets(profile.familyId);
-    setActivePockets(updatedActive);
-    if (
-      updatedActive.length > 0 &&
-      !updatedActive.some((p) => p.key === budgetPocket)
-    ) {
-      setBudgetPocket(updatedActive[0].key);
-    }
-    setIsEditingPockets(false);
-    showToast('Pengaturan pos anggaran disimpan');
-  };
-
-  // --- HANDLER KUSTOMISASI PINTASAN RUTIN ---
-  const handleToggleRoutinePreset = (preset: RoutinePresetItem) => {
-    setSelectedRoutines((prev) => {
-      const exists = prev.some((r) => r.id === preset.id);
-      if (exists) {
-        return prev.filter((r) => r.id !== preset.id);
-      }
-      return [...prev, preset];
-    });
-  };
-
-  const handleUpdateRoutineAmount = (id: string, val: number) => {
-    setSelectedRoutines((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, defaultAmount: val } : r))
-    );
-  };
-
-  const handleAddCustomRoutine = () => {
-    const clean = customRoutineTitle.trim();
-    if (!clean) return;
-    const newItem: RoutinePresetItem = {
-      id: `custom-${uuidv4()}`,
-      title: clean,
-      type: customRoutineType,
-      pocketKey: customRoutineType === 'income' ? 'pemasukan' : customRoutinePocket,
-      defaultAmount: customRoutineAmount || 0,
-    };
-    setSelectedRoutines((prev) => [...prev, newItem]);
-    setCustomRoutineTitle('');
-    setCustomRoutineAmount(0);
-  };
-
-  const handleSaveRoutines = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile) return;
-    localStorage.setItem(
-      `sakeena_routines_${profile.familyId}`,
-      JSON.stringify(selectedRoutines)
-    );
-    setIsEditingRoutines(false);
-    showToast('Pintasan transaksi rutin diperbarui');
   };
 
   const getPocketConfig = (key: string) => {
@@ -512,13 +562,13 @@ export default function KeuanganPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <p className="text-xs font-normal text-white/80">
-              Keuangan & Pos Anggaran
+              Keuangan & Tata Kelola Anggaran
             </p>
             <h1 className="mt-1 text-xl sm:text-2xl font-medium text-white tracking-tight">
               Arus Kas Keluarga
             </h1>
             <p className="mt-0.5 text-xs font-normal text-white/80">
-              Terhubung otomatis dengan pencatatan belanja rumah tangga
+              Terhubung otomatis dengan pencatatan belanja & pengaturan pagu
             </p>
           </div>
 
@@ -551,6 +601,15 @@ export default function KeuanganPage() {
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
+
+            <Link
+              href="/pengaturan"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/15 text-white px-3.5 py-2 text-xs font-medium transition-colors"
+              title="Atur pagu & pintasan rutin di Pengaturan"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              <span>Pengaturan</span>
+            </Link>
 
             <Link
               href="/keuangan/laporan"
@@ -604,6 +663,27 @@ export default function KeuanganPage() {
         </div>
       </section>
 
+      {/* Banner Sinkronisasi Tertunda */}
+      {pendingSyncCount > 0 && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" />
+            <span>
+              Ada <strong>{pendingSyncCount} transaksi</strong> lokal yang belum
+              tersinkronisasi ke cloud.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={isSyncingTx}
+            onClick={() => syncTransactionsWithCloud(profile.familyId, true)}
+            className="shrink-0 rounded-xl bg-amber-800 px-3 py-1.5 text-white font-medium cursor-pointer disabled:opacity-50"
+          >
+            {isSyncingTx ? 'Mengirim...' : 'Kirim ke Cloud'}
+          </button>
+        </div>
+      )}
+
       {/* Tombol Buka Form Catat Transaksi di Mobile */}
       <div className="lg:hidden">
         <button
@@ -625,9 +705,9 @@ export default function KeuanganPage() {
         </button>
       </div>
 
-      {/* 2. GRID UTAMA 2 KOLOM: Form + Pos Anggaran Kiri (5 Kolom) & Riwayat Kanan (7 Kolom) */}
+      {/* 2. GRID UTAMA 2 KOLOM: Form + Tata Kelola Pagu Kiri (5 Kolom) & Riwayat Kanan (7 Kolom) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-start">
-        {/* KOLOM KIRI: Form Catat Transaksi + Alokasi Pos Anggaran */}
+        {/* KOLOM KIRI: Form Catat Transaksi + Pengendalian Pagu Pos */}
         <div className="lg:col-span-5 lg:sticky lg:top-8 space-y-5">
           {/* Form Catat Transaksi Baru */}
           <div className={mobileFormOpen ? 'block' : 'hidden lg:block'}>
@@ -664,14 +744,14 @@ export default function KeuanganPage() {
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setIsEditingRoutines(true)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] text-stone-700 px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer"
+                <Link
+                  href="/pengaturan"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] text-stone-700 px-2.5 py-1.5 text-[11px] font-medium transition-colors"
+                  title="Kelola pintasan rutin di Pengaturan"
                 >
-                  <SlidersHorizontal className="h-3 w-3" />
-                  <span>Atur Rutin</span>
-                </button>
+                  <Settings className="h-3 w-3" />
+                  <span>Atur Rutinitas</span>
+                </Link>
               </div>
 
               {/* Bar Pintasan Rutin */}
@@ -811,31 +891,32 @@ export default function KeuanganPage() {
             </form>
           </div>
 
-          {/* Alokasi Pos Anggaran */}
+          {/* Tata Kelola & Realisasi Pagu Anggaran */}
           <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-stone-800">
-                  Alokasi Pos Anggaran
+                  Realisasi Pagu Anggaran
                 </h2>
                 <p className="text-[11px] font-normal text-stone-500">
-                  Ketuk pos untuk menyaring riwayat transaksi
+                  Serapan total {budgetAbsorptionPct}% dari pagu Rp{' '}
+                  {totalAllocatedBudget.toLocaleString('id-ID')}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingPockets(true)}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-2.5 py-1.5 text-[11px] font-medium text-stone-700 transition-colors cursor-pointer"
+              <Link
+                href="/pengaturan"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-2.5 py-1.5 text-[11px] font-medium text-stone-700 transition-colors shrink-0"
               >
-                <SlidersHorizontal className="h-3 w-3" />
+                <Settings className="h-3 w-3" />
                 <span>Atur Pagu</span>
-              </button>
+              </Link>
             </div>
 
             <div className="space-y-2.5">
               {activePockets.map((pocket) => {
                 const spent = spentByPocket[pocket.key] || 0;
                 const limit = pocketLimits[pocket.key] ?? pocket.defaultLimit;
+                const remaining = limit - spent;
                 const pct =
                   limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 0;
                 const isOver = limit > 0 && spent > limit;
@@ -855,7 +936,7 @@ export default function KeuanganPage() {
                         : 'bg-[#F8F7F4] border-stone-200/70 hover:border-stone-300'
                     }`}
                   >
-                    <div className="flex items-center justify-between text-xs mb-1.5">
+                    <div className="flex items-center justify-between text-xs mb-1">
                       <span className="font-medium text-stone-800">
                         {pocket.shortLabel}
                       </span>
@@ -879,6 +960,21 @@ export default function KeuanganPage() {
                         style={{ width: `${pct}%` }}
                       />
                     </div>
+
+                    <div className="mt-1.5 flex items-center justify-between text-[10px]">
+                      <span
+                        className={
+                          isOver ? 'text-rose-600 font-medium' : 'text-stone-500'
+                        }
+                      >
+                        {isOver
+                          ? `Melebihi pagu Rp ${Math.abs(remaining).toLocaleString('id-ID')}`
+                          : `Sisa pagu Rp ${remaining.toLocaleString('id-ID')}`}
+                      </span>
+                      <span className="text-stone-400">
+                        {limit > 0 ? `${Math.round((spent / limit) * 100)}%` : '0%'}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -886,7 +982,7 @@ export default function KeuanganPage() {
           </div>
         </div>
 
-        {/* KOLOM KANAN: Riwayat Transaksi */}
+        {/* KOLOM KANAN: Riwayat & Audit Transaksi */}
         <div className="lg:col-span-7 rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -913,10 +1009,14 @@ export default function KeuanganPage() {
                 />
               </div>
 
-              {filterPocket !== 'all' && (
+              {(filterPocket !== 'all' || sourceFilter !== 'all' || searchTxQuery) && (
                 <button
                   type="button"
-                  onClick={() => setFilterPocket('all')}
+                  onClick={() => {
+                    setFilterPocket('all');
+                    setSourceFilter('all');
+                    setSearchTxQuery('');
+                  }}
                   className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] text-[#2F5249] px-2.5 py-1.5 text-xs font-medium hover:bg-[#DFECE6] cursor-pointer shrink-0"
                 >
                   <span>Reset</span>
@@ -924,6 +1024,30 @@ export default function KeuanganPage() {
                 </button>
               )}
             </div>
+          </div>
+
+          {/* Filter Cepat Sumber Transaksi */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            {(
+              [
+                { key: 'all', label: 'Semua Sumber' },
+                { key: 'shopping', label: 'Otomatis Belanja' },
+                { key: 'manual', label: 'Catat Manual' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setSourceFilter(tab.key)}
+                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  sourceFilter === tab.key
+                    ? 'bg-[#3B665A] text-white'
+                    : 'bg-[#F5F3EE] text-stone-600 hover:bg-[#EAE7DF]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {filteredTransactions.length === 0 ? (
@@ -943,8 +1067,9 @@ export default function KeuanganPage() {
             <div className="space-y-2.5">
               {filteredTransactions.map((tx) => {
                 const isIncome = tx.type === 'income';
+                const isFromShopping = tx.title.toLowerCase().startsWith('belanja:');
                 const pocketCfg = getPocketConfig(
-                  tx.category || tx.budget_pocket || 'dapur'
+                  tx.budget_pocket || tx.category || 'dapur'
                 );
 
                 return (
@@ -962,6 +1087,8 @@ export default function KeuanganPage() {
                       >
                         {isIncome ? (
                           <ArrowDownLeft className="h-4 w-4" />
+                        ) : isFromShopping ? (
+                          <ShoppingBag className="h-4 w-4" />
                         ) : (
                           <ArrowUpRight className="h-4 w-4" />
                         )}
@@ -988,15 +1115,34 @@ export default function KeuanganPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`text-sm font-semibold ${
+                        className={`text-sm font-semibold mr-1 ${
                           isIncome ? 'text-[#3B665A]' : 'text-stone-800'
                         }`}
                       >
                         {isIncome ? '+' : '-'}Rp{' '}
                         {Number(tx.amount).toLocaleString('id-ID')}
                       </span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTx({
+                            id: tx.id,
+                            title: tx.title,
+                            amount: Number(tx.amount),
+                            type: tx.type,
+                            budget_pocket:
+                              tx.budget_pocket || tx.category || 'dapur',
+                            transaction_date: tx.transaction_date,
+                          })
+                        }
+                        title="Ubah transaksi"
+                        className="p-1.5 text-stone-400 hover:text-[#3B665A] rounded-xl hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </button>
 
                       <button
                         type="button"
@@ -1015,290 +1161,73 @@ export default function KeuanganPage() {
         </div>
       </div>
 
-      {/* MODAL 1: ATUR POS ANGGARAN & PAGU BULANAN */}
-      {isEditingPockets && (
+      {/* MODAL EDIT TRANSAKSI */}
+      {editingTx && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div>
                 <h3 className="text-base font-semibold text-stone-800">
-                  Atur Pos Anggaran & Pagu
+                  Ubah Catatan Transaksi
                 </h3>
                 <p className="text-xs font-normal text-stone-500">
-                  Otomatis tersinkronisasi dengan kategori di halaman Belanja
+                  Perbarui nominal, pos anggaran, atau tanggal pencatatan
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsEditingPockets(false)}
+                onClick={() => setEditingTx(null)}
                 className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSavePocketSettings} className="mt-4 space-y-4">
-              <div className="space-y-2">
-                <p className="text-[11px] font-medium text-stone-500">
-                  Pos Anggaran Bawaan
-                </p>
-                {DEFAULT_BUDGET_POCKETS.map((p) => {
-                  const isEnabled = !disabledPocketKeys.includes(p.key);
-                  return (
-                    <div
-                      key={p.key}
-                      className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8F7F4] px-3.5 py-2.5 border border-stone-200/70"
-                    >
-                      <label className="inline-flex items-center gap-2.5 text-xs font-medium text-stone-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={isEnabled}
-                          onChange={() => handleToggleSystemPocket(p.key)}
-                          className="rounded border-stone-300 accent-[#3B665A]"
-                        />
-                        <span>{p.label}</span>
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs text-stone-400">Rp</span>
-                        <CurrencyInput
-                          disabled={!isEnabled}
-                          value={pocketLimits[p.key] ?? p.defaultLimit}
-                          onValueChange={(val) =>
-                            setPocketLimits((prev) => ({
-                              ...prev,
-                              [p.key]: val,
-                            }))
-                          }
-                          className="w-32 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-right text-xs font-semibold text-stone-800 disabled:opacity-40 focus:border-[#4D7C72] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+            <form onSubmit={handleSaveEditTransaction} className="mt-4 space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  Keterangan Transaksi
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editingTx.title}
+                  onChange={(e) =>
+                    setEditingTx({ ...editingTx, title: e.target.value })
+                  }
+                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                />
               </div>
 
-              {customPockets.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-[11px] font-medium text-stone-500">
-                    Pos Kustom Keluarga Anda
-                  </p>
-                  {customPockets.map((cp) => (
-                    <div
-                      key={cp.key}
-                      className="flex items-center justify-between gap-2 rounded-2xl bg-[#F3F7F5] px-3.5 py-2.5 border border-[#CFE2DB]"
-                    >
-                      <span className="text-xs font-medium text-[#2F5249]">
-                        {cp.label}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-stone-400">Rp</span>
-                        <CurrencyInput
-                          value={pocketLimits[cp.key] ?? cp.defaultLimit}
-                          onValueChange={(val) =>
-                            setPocketLimits((prev) => ({
-                              ...prev,
-                              [cp.key]: val,
-                            }))
-                          }
-                          className="w-28 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-right text-xs font-semibold text-stone-800 focus:border-[#4D7C72] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveCustomPocket(cp.key)}
-                          className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-stone-100">
-                <p className="text-[11px] font-medium text-stone-500 mb-2">
-                  Tambah Pos Anggaran Baru
-                </p>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    placeholder="Nama pos (misal: Cicilan / Orang Tua)"
-                    value={newPocketName}
-                    onChange={(e) => setNewPocketName(e.target.value)}
-                    className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                  />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    Nominal (Rp)
+                  </label>
                   <CurrencyInput
-                    allowEmpty
-                    placeholder="Pagu (Rp)"
-                    value={newPocketLimit}
-                    onValueChange={(val) => setNewPocketLimit(val)}
-                    className="w-28 rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-right text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCreateCustomPocket}
-                    className="rounded-xl bg-stone-800 px-3 py-2 text-xs font-medium text-white hover:bg-stone-900 cursor-pointer shrink-0"
-                  >
-                    + Pos
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setIsEditingPockets(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-medium text-white cursor-pointer"
-                >
-                  Simpan Pengaturan Pos
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL 2: KUSTOMISASI PINTASAN PEMASUKAN & PENGELUARAN RUTIN */}
-      {isEditingRoutines && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div>
-                <h3 className="text-base font-semibold text-stone-800">
-                  Atur Pintasan Rutin
-                </h3>
-                <p className="text-xs font-normal text-stone-500">
-                  Pilih dari daftar bawaan atau buat pintasan transaksi rutin Anda sendiri
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditingRoutines(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveRoutines} className="mt-4 space-y-4">
-              <div className="space-y-2">
-                <p className="text-[11px] font-medium text-stone-500">
-                  Pilihan Rutin Bawaan
-                </p>
-                {SYSTEM_ROUTINE_PRESETS.map((preset) => {
-                  const activeItem = selectedRoutines.find((r) => r.id === preset.id);
-                  const isChecked = Boolean(activeItem);
-
-                  return (
-                    <div
-                      key={preset.id}
-                      className="flex items-center justify-between gap-2 rounded-2xl bg-[#F8F7F4] px-3.5 py-2 border border-stone-200/70"
-                    >
-                      <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-800 cursor-pointer min-w-0">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleToggleRoutinePreset(preset)}
-                          className="rounded border-stone-300 accent-[#3B665A] shrink-0"
-                        />
-                        <span className="truncate">{preset.title}</span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 ${
-                            preset.type === 'income'
-                              ? 'bg-[#EBF3EF] text-[#2F5249]'
-                              : 'bg-rose-50 text-rose-700'
-                          }`}
-                        >
-                          {preset.type === 'income' ? 'Masuk' : 'Keluar'}
-                        </span>
-                      </label>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-xs text-stone-400">Rp</span>
-                        <CurrencyInput
-                          disabled={!isChecked}
-                          value={activeItem ? activeItem.defaultAmount : preset.defaultAmount}
-                          onValueChange={(val) =>
-                            handleUpdateRoutineAmount(preset.id, val)
-                          }
-                          className="w-28 rounded-xl border border-stone-200 bg-white px-2.5 py-1 text-right text-xs font-semibold text-stone-800 disabled:opacity-40 focus:border-[#4D7C72] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {selectedRoutines.filter((r) => r.id.startsWith('custom-')).length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-[11px] font-medium text-stone-500">
-                    Pintasan Rutin Kustom Anda
-                  </p>
-                  {selectedRoutines
-                    .filter((r) => r.id.startsWith('custom-'))
-                    .map((cr) => (
-                      <div
-                        key={cr.id}
-                        className="flex items-center justify-between gap-2 rounded-2xl bg-[#F3F7F5] px-3.5 py-2 border border-[#CFE2DB]"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Check className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
-                          <span className="text-xs font-medium text-stone-800 truncate">
-                            {cr.title}
-                          </span>
-                          <span className="text-[10px] font-normal text-[#2F5249]">
-                            (Rp {cr.defaultAmount.toLocaleString('id-ID')})
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedRoutines((prev) =>
-                              prev.filter((item) => item.id !== cr.id)
-                            )
-                          }
-                          className="p-1 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-stone-100 space-y-2">
-                <p className="text-[11px] font-medium text-stone-500">
-                  Tambah Pintasan Rutin Baru
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                  <input
-                    type="text"
-                    placeholder="Nama rutin (misal: Gaji / Arisan)"
-                    value={customRoutineTitle}
-                    onChange={(e) => setCustomRoutineTitle(e.target.value)}
-                    className="sm:col-span-5 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                  />
-                  <select
-                    value={customRoutineType}
-                    onChange={(e) =>
-                      setCustomRoutineType(e.target.value as 'expense' | 'income')
+                    required
+                    value={editingTx.amount}
+                    onValueChange={(val) =>
+                      setEditingTx({ ...editingTx, amount: val })
                     }
-                    className="sm:col-span-3 rounded-xl border border-stone-200 bg-[#F8F7F4] px-2 py-2 text-xs font-medium text-stone-800"
-                  >
-                    <option value="expense">Pengeluaran</option>
-                    <option value="income">Pemasukan</option>
-                  </select>
-                  {customRoutineType === 'expense' ? (
+                    className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  />
+                </div>
+
+                {editingTx.type === 'expense' ? (
+                  <div>
+                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      Pos Anggaran
+                    </label>
                     <select
-                      value={customRoutinePocket}
-                      onChange={(e) => setCustomRoutinePocket(e.target.value)}
-                      className="sm:col-span-4 rounded-xl border border-stone-200 bg-[#F8F7F4] px-2 py-2 text-xs font-medium text-stone-800"
+                      value={editingTx.budget_pocket}
+                      onChange={(e) =>
+                        setEditingTx({
+                          ...editingTx,
+                          budget_pocket: e.target.value,
+                        })
+                      }
+                      className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                     >
                       {activePockets.map((p) => (
                         <option key={p.key} value={p.key}>
@@ -1306,35 +1235,41 @@ export default function KeuanganPage() {
                         </option>
                       ))}
                     </select>
-                  ) : (
-                    <div className="sm:col-span-4 rounded-xl border border-[#CFE2DB] bg-[#EBF3EF] px-2.5 py-2 text-xs font-medium text-[#2F5249]">
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      Kategori
+                    </label>
+                    <div className="w-full rounded-xl border border-[#CFE2DB] bg-[#EBF3EF] px-3 py-2 text-xs font-medium text-[#2F5249]">
                       Pemasukan
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
+              </div>
 
-                <div className="flex items-center gap-2">
-                  <CurrencyInput
-                    allowEmpty
-                    placeholder="Nominal default (Rp)"
-                    value={customRoutineAmount}
-                    onValueChange={(val) => setCustomRoutineAmount(val)}
-                    className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomRoutine}
-                    className="rounded-xl bg-stone-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-stone-900 cursor-pointer shrink-0"
-                  >
-                    + Tambah
-                  </button>
-                </div>
+              <div>
+                <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  Tanggal Transaksi
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={editingTx.transaction_date}
+                  onChange={(e) =>
+                    setEditingTx({
+                      ...editingTx,
+                      transaction_date: e.target.value,
+                    })
+                  }
+                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">
                 <button
                   type="button"
-                  onClick={() => setIsEditingRoutines(false)}
+                  onClick={() => setEditingTx(null)}
                   className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
                 >
                   Batal
@@ -1343,7 +1278,7 @@ export default function KeuanganPage() {
                   type="submit"
                   className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-medium text-white cursor-pointer"
                 >
-                  Simpan Pintasan
+                  Simpan Perubahan
                 </button>
               </div>
             </form>

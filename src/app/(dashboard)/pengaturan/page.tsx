@@ -64,6 +64,14 @@ export interface RecurringFinanceRule {
   lastAppliedMonth?: string;
 }
 
+const INCOME_CATEGORIES = [
+  { key: 'gaji', shortLabel: 'Gaji Pokok' },
+  { key: 'tunjangan', shortLabel: 'Tunjangan & Bonus' },
+  { key: 'usaha', shortLabel: 'Usaha & Sampingan' },
+  { key: 'investasi', shortLabel: 'Investasi & Bagi Hasil' },
+  { key: 'lainnya', shortLabel: 'Pemasukan Lainnya' },
+];
+
 const ROLE_OPTIONS = [
   { value: 'husband', label: 'Suami' },
   { value: 'wife', label: 'Istri' },
@@ -120,8 +128,8 @@ export default function PengaturanPage() {
   const [recPocket, setRecPocket] = useState<string>(
     DEFAULT_BUDGET_POCKETS[0]?.key || 'dapur'
   );
-  const [recAmount, setRecAmount] = useState('');
-  const [recDay, setRecDay] = useState('1');
+  const [recAmountNum, setRecAmountNum] = useState<number>(0);
+  const [recDay, setRecDay] = useState<number>(1);
 
   // Kunci Enkripsi End-to-End Obrolan Keluarga
   const [e2eeSecret, setE2eeSecret] = useState('');
@@ -151,17 +159,22 @@ export default function PengaturanPage() {
     ) => {
       const safeDay = Math.min(28, Math.max(1, rule.dayOfMonth || 1));
       const txDate = `${yearMonth}-${String(safeDay).padStart(2, '0')}`;
+      const nowIso = new Date().toISOString();
 
       await localDB.transactions.put({
         id: crypto.randomUUID(),
         family_id: targetProfile.familyId,
-        member_id: targetProfile.memberId,
+        recorded_by: targetProfile.memberId,
         title: `${rule.title} (Rutin)`,
+        description: `${rule.title} (Rutin)`,
         amount: rule.amount,
         type: rule.type,
+        category: rule.pocketKey,
         pocket: rule.pocketKey,
         transaction_date: txDate,
-        created_at: new Date().toISOString(),
+        created_at: nowIso,
+        updated_at: nowIso,
+        deleted_at: null,
         sync_status: 'pending',
       } as never);
     },
@@ -355,6 +368,36 @@ export default function PengaturanPage() {
     return [{ value: roleInput, label: formatRoleLabel(roleInput) }, ...ROLE_OPTIONS];
   }, [roleInput]);
 
+  // Sinkronkan opsi kategori saat user berganti antara Pemasukan Rutin vs Pengeluaran Rutin
+  const handleRecTypeChange = (nextType: 'expense' | 'income') => {
+    setRecType(nextType);
+    if (nextType === 'income') {
+      setRecPocket(INCOME_CATEGORIES[0].key);
+    } else {
+      const firstActivePocket =
+        activePocketKeys[0] || allPockets[0]?.key || 'dapur';
+      setRecPocket(firstActivePocket);
+    }
+  };
+
+  const handleRecAmountChange = (rawVal: string) => {
+    const digitsOnly = rawVal.replace(/\D/g, '');
+    setRecAmountNum(digitsOnly ? Number(digitsOnly) : 0);
+  };
+
+  const resolveRecurringCategoryLabel = (rule: RecurringFinanceRule): string => {
+    if (rule.type === 'income') {
+      return (
+        INCOME_CATEGORIES.find((c) => c.key === rule.pocketKey)?.shortLabel ||
+        rule.pocketKey
+      );
+    }
+    return (
+      allPockets.find((p) => p.key === rule.pocketKey)?.shortLabel ||
+      rule.pocketKey
+    );
+  };
+
   const handleCopyInviteCode = () => {
     if (!profile?.inviteCode) return;
     navigator.clipboard.writeText(profile.inviteCode);
@@ -484,8 +527,7 @@ export default function PengaturanPage() {
     e.preventDefault();
     if (!profile || !recTitle.trim()) return;
 
-    const parsedAmount = Math.max(0, Number(recAmount.replace(/\D/g, '')) || 0);
-    if (parsedAmount <= 0) {
+    if (recAmountNum <= 0) {
       showToast('Masukkan nominal rutinitas yang valid');
       return;
     }
@@ -497,15 +539,15 @@ export default function PengaturanPage() {
       title: recTitle.trim(),
       type: recType,
       pocketKey: recPocket,
-      amount: parsedAmount,
+      amount: recAmountNum,
       dayOfMonth: parsedDay,
       isActive: true,
     };
 
     saveRecurringList([newRule, ...recurringRules]);
     setRecTitle('');
-    setRecAmount('');
-    setRecDay('1');
+    setRecAmountNum(0);
+    setRecDay(1);
     showToast(
       `Rutinitas ${
         recType === 'income' ? 'pemasukan' : 'pengeluaran'
@@ -534,6 +576,7 @@ export default function PengaturanPage() {
       r.id === rule.id ? { ...r, lastAppliedMonth: currentYM } : r
     );
     saveRecurringList(nextList);
+    syncEngine.syncAll(profile.familyId);
     showToast(`"${rule.title}" dicatat ke transaksi bulan ini`);
   };
 
@@ -1090,14 +1133,19 @@ export default function PengaturanPage() {
               {/* Form Tambah Jadwal Rutinitas Baru */}
               <form
                 onSubmit={handleAddRecurringRule}
-                className="rounded-2xl bg-[#F8F7F4] p-3.5 border border-stone-200/75 space-y-3"
+                className="rounded-2xl bg-[#F8F7F4] p-3.5 sm:p-4 border border-stone-200/75 space-y-3"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                   <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                      Jenis Transaksi
+                    </label>
                     <select
                       value={recType}
                       onChange={(e) =>
-                        setRecType(e.target.value as 'expense' | 'income')
+                        handleRecTypeChange(
+                          e.target.value as 'expense' | 'income'
+                        )
                       }
                       className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-stone-700 focus:border-[#4D7C72] focus:outline-none"
                     >
@@ -1107,57 +1155,96 @@ export default function PengaturanPage() {
                   </div>
 
                   <div className="sm:col-span-8">
+                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                      Keterangan Jadwal
+                    </label>
                     <input
                       type="text"
                       required
                       value={recTitle}
                       onChange={(e) => setRecTitle(e.target.value)}
-                      placeholder="Contoh: Gaji Bulanan / Listrik & WiFi / SPP Anak"
+                      placeholder={
+                        recType === 'income'
+                          ? 'Contoh: Gaji Bulanan / Tunjangan / Bagi Hasil'
+                          : 'Contoh: Listrik & WiFi / SPP Anak / Cicilan'
+                      }
                       className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 focus:border-[#4D7C72] focus:outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-center">
-                  <div className="col-span-1 sm:col-span-4">
+                <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                  {/* Dropdown Kategori Otomatis: Sumber Pemasukan vs Pos Pengeluaran */}
+                  <div className="col-span-2 sm:col-span-4">
+                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                      {recType === 'income'
+                        ? 'Sumber Pemasukan'
+                        : 'Pos Pengeluaran'}
+                    </label>
                     <select
                       value={recPocket}
                       onChange={(e) => setRecPocket(e.target.value)}
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-700 focus:border-[#4D7C72] focus:outline-none"
+                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-stone-700 focus:border-[#4D7C72] focus:outline-none"
                     >
-                      {allPockets.map((p) => (
-                        <option key={p.key} value={p.key}>
-                          Pos: {p.shortLabel}
+                      {recType === 'income'
+                        ? INCOME_CATEGORIES.map((c) => (
+                            <option key={c.key} value={c.key}>
+                              {c.shortLabel}
+                            </option>
+                          ))
+                        : allPockets.map((p) => (
+                            <option key={p.key} value={p.key}>
+                              Pos {p.shortLabel}
+                            </option>
+                          ))}
+                    </select>
+                  </div>
+
+                  {/* Input Nominal Numeric Terformat Ribuan */}
+                  <div className="col-span-1 sm:col-span-4">
+                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                      Nominal (Rp)
+                    </label>
+                    <div className="relative">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-stone-400">
+                        Rp
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        required
+                        value={
+                          recAmountNum > 0
+                            ? recAmountNum.toLocaleString('id-ID')
+                            : ''
+                        }
+                        onChange={(e) => handleRecAmountChange(e.target.value)}
+                        placeholder="0"
+                        className="w-full rounded-xl border border-stone-200 bg-white pl-8 pr-3 py-2 text-right text-xs font-semibold text-stone-800 focus:border-[#4D7C72] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Pemilih Tanggal Rutinitas Setiap Bulan */}
+                  <div className="col-span-1 sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                      Tanggal Rutin
+                    </label>
+                    <select
+                      value={recDay}
+                      onChange={(e) => setRecDay(Number(e.target.value))}
+                      aria-label="Tanggal rutinitas setiap bulan"
+                      className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs font-medium text-stone-800 focus:border-[#4D7C72] focus:outline-none"
+                    >
+                      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>
+                          Tgl {d}
                         </option>
                       ))}
                     </select>
                   </div>
 
-                  <div className="col-span-1 sm:col-span-4">
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={recAmount}
-                      onChange={(e) => setRecAmount(e.target.value)}
-                      placeholder="Nominal (Rp)"
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 focus:border-[#4D7C72] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="col-span-1 sm:col-span-2">
-                    <input
-                      type="number"
-                      min={1}
-                      max={31}
-                      value={recDay}
-                      onChange={(e) => setRecDay(e.target.value)}
-                      title="Tanggal setiap bulan (1-31)"
-                      className="w-full rounded-xl border border-stone-200 bg-white px-2.5 py-2 text-xs text-center text-stone-800 focus:border-[#4D7C72] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="col-span-1 sm:col-span-2 flex justify-end">
+                  <div className="col-span-2 sm:col-span-2 flex justify-end">
                     <button
                       type="submit"
                       className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-3 py-2 text-xs font-medium text-white cursor-pointer"
@@ -1177,9 +1264,7 @@ export default function PengaturanPage() {
               ) : (
                 <div className="space-y-2">
                   {recurringRules.map((rule) => {
-                    const pocketMeta = allPockets.find(
-                      (p) => p.key === rule.pocketKey
-                    );
+                    const categoryLabel = resolveRecurringCategoryLabel(rule);
                     const appliedThisMonth =
                       rule.lastAppliedMonth === currentYearMonth;
 
@@ -1211,8 +1296,14 @@ export default function PengaturanPage() {
                               <span className="text-xs sm:text-sm font-semibold text-stone-800">
                                 {rule.title}
                               </span>
-                              <span className="rounded-full bg-[#F3F1EC] px-2 py-0.5 text-[10px] font-medium text-stone-600">
-                                {pocketMeta?.shortLabel || rule.pocketKey}
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                  rule.type === 'income'
+                                    ? 'bg-[#EBF3EF] text-[#2F5249]'
+                                    : 'bg-[#F3F1EC] text-stone-600'
+                                }`}
+                              >
+                                {categoryLabel}
                               </span>
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">

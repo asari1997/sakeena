@@ -121,18 +121,18 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
   },
   {
     id: 'ngaji',
-    label: 'Ruang Ngaji',
+    label: 'Ngaji',
     shortMobile: 'Ngaji',
-    desc: 'Iqra 1–6 & Juz Amma',
+    desc: 'Hijaiyah & Iqro',
     href: '/ngaji',
     icon: BookMarked,
     bg: 'bg-[#2F574D]',
   },
   {
     id: 'buku',
-    label: 'Audio Storybook',
+    label: 'Buku',
     shortMobile: 'Buku',
-    desc: 'Cerita & dongeng tidur',
+    desc: 'Buku & cerita audio',
     href: '/buku',
     icon: BookOpen,
     bg: 'bg-[#4D7482]',
@@ -457,9 +457,9 @@ export default function BerandaPage() {
       if (!item.adaptiveBook) return item;
       return {
         ...item,
-        label: isKid ? 'Storybook' : 'Audio Storybook',
+        label: isKid ? 'Cerita' : 'Buku',
         shortMobile: isKid ? 'Cerita' : 'Buku',
-        desc: isKid ? 'Cerita & dongeng' : 'Cerita & dongeng tidur',
+        desc: isKid ? 'Cerita & dongeng' : 'Buku bacaan',
         icon: isKid ? Headphones : BookOpen,
       };
     });

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { localDB } from '@/lib/db/dexie';
+import { syncEngine } from '@/lib/db/syncEngine';
 import {
   BudgetPocketConfig,
   DEFAULT_BUDGET_POCKETS,
@@ -19,7 +20,11 @@ import {
   Scale,
   PieChart,
   Check,
-  Wallet,
+  Percent,
+  Sparkles,
+  Printer,
+  ShoppingBag,
+  Lightbulb,
 } from 'lucide-react';
 
 interface MemberProfile {
@@ -41,6 +46,16 @@ const POCKET_PALETTE = [
   '#9E7B7F',
 ];
 
+function getDeletedTxIds(familyId: string): Set<string> {
+  if (typeof window === 'undefined' || !familyId) return new Set();
+  try {
+    const raw = localStorage.getItem(`sakeena_deleted_tx_ids_${familyId}`);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 function shiftMonthPrefix(prefix: string, delta: number): string {
   const [y, m] = prefix.split('-').map(Number);
   const d = new Date(y, m - 1 + delta, 1);
@@ -58,15 +73,25 @@ function formatMonthLabel(prefix: string, short = false): string {
   });
 }
 
+function getDaysInMonth(prefix: string): number {
+  const [y, m] = prefix.split('-').map(Number);
+  const now = new Date();
+  const currentPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  if (prefix === currentPrefix) {
+    return Math.max(1, now.getDate());
+  }
+  return new Date(y, m, 0).getDate();
+}
+
 export default function LaporanKeuanganPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
-  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
-    new Date().toISOString().slice(0, 7)
-  );
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
     DEFAULT_BUDGET_POCKETS
   );
-  const [pocketLimits, setPocketLimits] = useState<Record<string, number>>({});
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -78,28 +103,20 @@ export default function LaporanKeuanganPage() {
     const pockets = getFamilyActivePockets(parsed.familyId);
     setActivePockets(pockets);
 
-    const savedLimits = localStorage.getItem(
-      `sakeena_pocket_limits_${parsed.familyId}`
-    );
-    if (savedLimits) {
-      try {
-        setPocketLimits(JSON.parse(savedLimits));
-      } catch {
-        // Abaikan jika tidak valid
-      }
-    }
+    syncEngine.syncAll(parsed.familyId);
   }, []);
 
   const familyId = profile?.familyId || '';
 
-  // Ambil seluruh transaksi aktif milik keluarga untuk analisis bulan terpilih & tren 6 bulan
+  // Ambil seluruh transaksi aktif milik keluarga
   const allTransactions = useLiveQuery(
     async () => {
       if (!familyId) return [];
+      const deletedSet = getDeletedTxIds(familyId);
       return await localDB.transactions
         .where('family_id')
         .equals(familyId)
-        .filter((tx) => !tx.deleted_at)
+        .filter((tx) => !tx.deleted_at && !deletedSet.has(tx.id))
         .toArray();
     },
     [familyId],
@@ -115,18 +132,31 @@ export default function LaporanKeuanganPage() {
     return keys;
   }, [selectedMonth]);
 
-  // Transaksi pada bulan terpilih
+  // Transaksi pada bulan terpilih & bulan sebelumnya (untuk komparasi MoM)
   const monthTransactions = useMemo(() => {
     return allTransactions
       .filter((tx) => tx.transaction_date.startsWith(selectedMonth))
       .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
   }, [allTransactions, selectedMonth]);
 
-  // Ringkasan Pemasukan, Pengeluaran & Selisih Bulan Terpilih
+  const prevMonthPrefix = useMemo(
+    () => shiftMonthPrefix(selectedMonth, -1),
+    [selectedMonth]
+  );
+
+  const prevMonthTransactions = useMemo(() => {
+    return allTransactions.filter((tx) =>
+      tx.transaction_date.startsWith(prevMonthPrefix)
+    );
+  }, [allTransactions, prevMonthPrefix]);
+
+  // Ringkasan Keuangan Komprehensif Bulan Terpilih
   const summary = useMemo(() => {
     let income = 0;
     let expense = 0;
-    const byPocket: Record<string, number> = {};
+    let shoppingExpense = 0;
+    let manualExpense = 0;
+    const byPocket: Record<string, { total: number; count: number }> = {};
 
     for (const tx of monthTransactions) {
       const amount = Number(tx.amount || 0);
@@ -134,62 +164,213 @@ export default function LaporanKeuanganPage() {
         income += amount;
       } else {
         expense += amount;
-        const key = tx.category || 'lainnya';
-        byPocket[key] = (byPocket[key] || 0) + amount;
+        if ((tx.title || '').toLowerCase().startsWith('belanja:')) {
+          shoppingExpense += amount;
+        } else {
+          manualExpense += amount;
+        }
+        const key = tx.budget_pocket || tx.category || 'dapur';
+        if (!byPocket[key]) byPocket[key] = { total: 0, count: 0 };
+        byPocket[key].total += amount;
+        byPocket[key].count += 1;
       }
     }
 
-    const totalLimit = activePockets.reduce(
-      (sum, p) => sum + (pocketLimits[p.key] ?? p.defaultLimit),
-      0
-    );
+    let prevExpense = 0;
+    let prevIncome = 0;
+    for (const tx of prevMonthTransactions) {
+      const val = Number(tx.amount || 0);
+      if (tx.type === 'income') prevIncome += val;
+      else prevExpense += val;
+    }
 
     const net = income - expense;
-    const budgetPct =
-      totalLimit > 0 ? Math.round((expense / totalLimit) * 100) : 0;
+    const savingRate =
+      income > 0 ? Math.round(((income - expense) / income) * 100) : null;
 
-    return { income, expense, net, totalLimit, budgetPct, byPocket };
-  }, [monthTransactions, activePockets, pocketLimits]);
+    const expenseChangePct =
+      prevExpense > 0
+        ? Math.round(((expense - prevExpense) / prevExpense) * 100)
+        : null;
 
-  // Data per Pos Anggaran (urut dari pengeluaran terbesar)
+    const elapsedDays = getDaysInMonth(selectedMonth);
+    const dailyAvgExpense = Math.round(expense / elapsedDays);
+
+    return {
+      income,
+      expense,
+      net,
+      savingRate,
+      prevIncome,
+      prevExpense,
+      expenseChangePct,
+      dailyAvgExpense,
+      shoppingExpense,
+      manualExpense,
+      byPocket,
+    };
+  }, [monthTransactions, prevMonthTransactions, selectedMonth]);
+
+  // Distribusi Pengeluaran per Pos (Murni Aktual, Tanpa Pagu)
   const pocketBreakdown = useMemo(() => {
     const knownKeys = new Set(activePockets.map((p) => p.key));
     const list = activePockets.map((p, idx) => {
-      const spent = summary.byPocket[p.key] || 0;
-      const limit = pocketLimits[p.key] ?? p.defaultLimit;
-      const pctOfLimit = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+      const stat = summary.byPocket[p.key] || { total: 0, count: 0 };
       const shareOfExpense =
-        summary.expense > 0 ? Math.round((spent / summary.expense) * 100) : 0;
+        summary.expense > 0 ? Math.round((stat.total / summary.expense) * 100) : 0;
 
       return {
         key: p.key,
         label: p.shortLabel,
-        spent,
-        limit,
-        pctOfLimit,
+        spent: stat.total,
+        txCount: stat.count,
+        avgPerTx: stat.count > 0 ? Math.round(stat.total / stat.count) : 0,
         shareOfExpense,
         color: POCKET_PALETTE[idx % POCKET_PALETTE.length],
       };
     });
 
-    // Sertakan pos lain jika ada transaksi historis di luar pos aktif
-    Object.entries(summary.byPocket).forEach(([key, spent], idx) => {
-      if (!knownKeys.has(key) && spent > 0) {
+    Object.entries(summary.byPocket).forEach(([key, stat], idx) => {
+      if (!knownKeys.has(key) && stat.total > 0) {
         list.push({
           key,
           label: key.charAt(0).toUpperCase() + key.slice(1),
-          spent,
-          limit: 0,
-          pctOfLimit: 0,
+          spent: stat.total,
+          txCount: stat.count,
+          avgPerTx: stat.count > 0 ? Math.round(stat.total / stat.count) : 0,
           shareOfExpense:
-            summary.expense > 0 ? Math.round((spent / summary.expense) * 100) : 0,
+            summary.expense > 0 ? Math.round((stat.total / summary.expense) * 100) : 0,
           color: POCKET_PALETTE[(activePockets.length + idx) % POCKET_PALETTE.length],
         });
       }
     });
 
-    return list.sort((a, b) => b.spent - a.spent);
-  }, [activePockets, pocketLimits, summary]);
+    return list
+      .filter((item) => item.spent > 0)
+      .sort((a, b) => b.spent - a.spent);
+  }, [activePockets, summary]);
+
+  // Executive Summary & Rekomendasi Keuangan Otomatis
+  const financialInsights = useMemo(() => {
+    const labelMonth = formatMonthLabel(selectedMonth);
+    const topPocket = pocketBreakdown[0];
+    const recommendations: string[] = [];
+
+    if (monthTransactions.length === 0) {
+      return {
+        headline: `Belum ada aktivitas keuangan tercatat pada ${labelMonth}.`,
+        narrative:
+          'Mulai catat pemasukan dan pengeluaran harian atau tandai daftar belanja selesai agar ringkasan eksekutif serta analisis arus kas keluarga terbentuk otomatis.',
+        healthBadge: { label: 'Menunggu Data', tone: 'neutral' as const },
+        recommendations: [
+          'Catat pemasukan utama keluarga di awal bulan sebagai acuan rasio tabungan.',
+          'Gunakan fitur daftar belanja di /belanja agar setiap pembelian langsung terklasifikasi ke pos anggaran.',
+        ],
+      };
+    }
+
+    // 1. Evaluasi kesehatan arus kas & saving rate
+    let healthBadge: {
+      label: string;
+      tone: 'healthy' | 'moderate' | 'warning' | 'neutral';
+    } = { label: 'Arus Kas Sehat', tone: 'healthy' };
+
+    if (summary.income === 0 && summary.expense > 0) {
+      healthBadge = { label: 'Pemasukan Belum Tercatat', tone: 'warning' };
+    } else if (summary.net < 0) {
+      healthBadge = { label: 'Defisit Arus Kas', tone: 'warning' };
+    } else if (summary.savingRate !== null && summary.savingRate < 10) {
+      healthBadge = { label: 'Margin Tipis (<10%)', tone: 'moderate' };
+    } else if (summary.savingRate !== null && summary.savingRate < 20) {
+      healthBadge = { label: 'Cukup Sehat (10–19%)', tone: 'moderate' };
+    }
+
+    // 2. Narasi ringkasan eksekutif
+    const parts: string[] = [];
+    if (summary.income > 0) {
+      parts.push(
+        `Pada ${labelMonth}, keluarga membukukan pemasukan Rp ${summary.income.toLocaleString('id-ID')} dengan total pengeluaran Rp ${summary.expense.toLocaleString('id-ID')}, menghasilkan ${
+          summary.net >= 0
+            ? `surplus bersih Rp ${summary.net.toLocaleString('id-ID')} (rasio tabungan ${summary.savingRate}%)`
+            : `defisit Rp ${Math.abs(summary.net).toLocaleString('id-ID')}`
+        }.`
+      );
+    } else {
+      parts.push(
+        `Pada ${labelMonth}, tercatat total pengeluaran sebesar Rp ${summary.expense.toLocaleString('id-ID')} dengan rata-rata belanja Rp ${summary.dailyAvgExpense.toLocaleString('id-ID')}/hari.`
+      );
+    }
+
+    if (topPocket) {
+      parts.push(
+        `Alokasi terbesar terserap pada pos ${topPocket.label} sebesar Rp ${topPocket.spent.toLocaleString('id-ID')} (${topPocket.shareOfExpense}% dari total belanja).`
+      );
+    }
+
+    if (summary.expenseChangePct !== null) {
+      if (summary.expenseChangePct > 10) {
+        parts.push(
+          `Total pengeluaran meningkat ${summary.expenseChangePct}% dibandingkan bulan ${formatMonthLabel(prevMonthPrefix)}.`
+        );
+      } else if (summary.expenseChangePct < -10) {
+        parts.push(
+          `Pengeluaran berhasil ditekan ${Math.abs(summary.expenseChangePct)}% lebih hemat dibanding bulan ${formatMonthLabel(prevMonthPrefix)}.`
+        );
+      }
+    }
+
+    // 3. Rekomendasi taktis berbasis data
+    if (summary.income === 0 && summary.expense > 0) {
+      recommendations.push(
+        'Catat pemasukan bulanan (gaji atau pendapatan lainnya) agar rasio tabungan dan kesehatan arus kas dapat dihitung akurat.'
+      );
+    } else if (summary.net < 0) {
+      recommendations.push(
+        `Pengeluaran melampaui pemasukan sebesar Rp ${Math.abs(summary.net).toLocaleString('id-ID')}. Tahan pembelian non-esensial hingga siklus pemasukan berikutnya.`
+      );
+    } else if (summary.savingRate !== null && summary.savingRate < 20) {
+      const targetSave = Math.round(summary.income * 0.2);
+      const gap = Math.max(0, targetSave - summary.net);
+      recommendations.push(
+        `Rasio tabungan saat ini ${summary.savingRate}%. Upayakan efisiensi sekitar Rp ${gap.toLocaleString('id-ID')} untuk mencapai standar ideal dana simpanan keluarga (20%).`
+      );
+    } else if (summary.savingRate !== null && summary.savingRate >= 20) {
+      recommendations.push(
+        `Surplus kas Rp ${summary.net.toLocaleString('id-ID')} (${summary.savingRate}%) berada di zona ideal—alokasikan sebagian ke dana darurat atau pos investasi keluarga.`
+      );
+    }
+
+    if (topPocket && topPocket.shareOfExpense >= 45) {
+      recommendations.push(
+        `Pos ${topPocket.label} mendominasi ${topPocket.shareOfExpense}% belanja bulan ini (${topPocket.txCount} transaksi). Tinjau item berulang di pos ini untuk peluang penghematan.`
+      );
+    }
+
+    if (summary.expense > 0) {
+      const shoppingShare = Math.round(
+        (summary.shoppingExpense / summary.expense) * 100
+      );
+      if (shoppingShare >= 50) {
+        recommendations.push(
+          `${shoppingShare}% pengeluaran berasal dari daftar belanja terencana (/belanja). Pertahankan pola belanja berbasis daftar untuk mencegah pembelian impulsif.`
+        );
+      } else if (summary.manualExpense > summary.shoppingExpense) {
+        recommendations.push(
+          `Sebagian besar pengeluaran (${100 - shoppingShare}%) dicatat secara manual. Masukkan kebutuhan rutin ke daftar belanja terlebih dahulu agar lebih terkontrol.`
+        );
+      }
+    }
+
+    return {
+      headline:
+        summary.net >= 0 && summary.income > 0
+          ? `Surplus Kas Rp ${summary.net.toLocaleString('id-ID')}`
+          : `Total Belanja Rp ${summary.expense.toLocaleString('id-ID')}`,
+      narrative: parts.join(' '),
+      healthBadge,
+      recommendations: recommendations.slice(0, 3),
+    };
+  }, [monthTransactions, selectedMonth, prevMonthPrefix, summary, pocketBreakdown]);
 
   // Tren 6 Bulan Terakhir
   const sixMonthTrend = useMemo(() => {
@@ -230,14 +411,13 @@ export default function LaporanKeuanganPage() {
 
   // Segmen SVG Donut Chart
   const donutSegments = useMemo(() => {
-    const activeItems = pocketBreakdown.filter((p) => p.spent > 0);
-    if (activeItems.length === 0 || summary.expense <= 0) return [];
+    if (pocketBreakdown.length === 0 || summary.expense <= 0) return [];
 
     const radius = 52;
     const circumference = 2 * Math.PI * radius;
     let accumulatedPct = 0;
 
-    return activeItems.map((item) => {
+    return pocketBreakdown.map((item) => {
       const fraction = item.spent / summary.expense;
       const strokeLength = fraction * circumference;
       const offset = -accumulatedPct * circumference;
@@ -252,14 +432,21 @@ export default function LaporanKeuanganPage() {
     });
   }, [pocketBreakdown, summary.expense]);
 
+  const getPocketLabel = (key: string) => {
+    const found =
+      activePockets.find((p) => p.key === key) ||
+      DEFAULT_BUDGET_POCKETS.find((p) => p.key === key);
+    return found ? found.shortLabel : key;
+  };
+
   const handleExportCsv = () => {
     if (monthTransactions.length === 0) return;
 
-    const headers = ['Tanggal', 'Tipe', 'Pos Anggaran', 'Keterangan', 'Nominal'];
+    const headers = ['Tanggal', 'Tipe', 'Pos', 'Keterangan', 'Nominal'];
     const rows = monthTransactions.map((tx) => [
       tx.transaction_date,
       tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
-      tx.category,
+      tx.budget_pocket || tx.category || 'dapur',
       `"${(tx.title || '').replace(/"/g, '""')}"`,
       tx.amount,
     ]);
@@ -271,7 +458,7 @@ export default function LaporanKeuanganPage() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `laporan-sakeena-${selectedMonth}.csv`);
+    link.setAttribute('download', `laporan-keuangan-${selectedMonth}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -282,38 +469,48 @@ export default function LaporanKeuanganPage() {
 
   if (!profile) return null;
 
-  const currentMonthPrefix = new Date().toISOString().slice(0, 7);
+  const now = new Date();
+  const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased print:pb-4">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md print:hidden">
           <Check className="h-3.5 w-3.5 text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* Header Navigasi & Selektor Periode */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 print:hidden">
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/keuangan"
             className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
-            <span>Keuangan</span>
+            <span>Kembali ke Keuangan</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={monthTransactions.length === 0}
-            className="sm:hidden inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-700 disabled:opacity-40 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5 text-[#3B665A]" />
-            <span>CSV</span>
-          </button>
+          <div className="flex sm:hidden items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200/80 px-2.5 py-2 text-xs font-medium text-stone-700 cursor-pointer"
+            >
+              <Printer className="h-3.5 w-3.5 text-stone-600" />
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={monthTransactions.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-700 disabled:opacity-40 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 text-[#3B665A]" />
+              <span>CSV</span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center justify-between sm:justify-end gap-2.5">
@@ -345,21 +542,81 @@ export default function LaporanKeuanganPage() {
 
           <button
             type="button"
+            onClick={() => window.print()}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl bg-white hover:bg-stone-50 border border-stone-200/80 px-3.5 py-2 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
+          >
+            <Printer className="h-3.5 w-3.5 text-stone-600" />
+            <span>Cetak / PDF</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportCsv}
             disabled={monthTransactions.length === 0}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl bg-white hover:bg-stone-50 border border-stone-200/80 px-3.5 py-2 text-xs font-medium text-stone-700 disabled:opacity-40 transition-colors cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl bg-[#3B665A] hover:bg-[#31554B] px-3.5 py-2 text-xs font-medium text-white disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5 text-[#3B665A]" />
+            <Download className="h-3.5 w-3.5" />
             <span>Unduh CSV</span>
           </button>
         </div>
       </div>
 
-      {/* 4 KARTU METRIK RINGKASAN (2x2 di Mobile, 4 Kolom di Desktop) */}
+      {/* 1. EXECUTIVE SUMMARY & SARAN KEUANGAN KELUARGA */}
+      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)] space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-normal text-white/80">
+              <Sparkles className="h-3.5 w-3.5 text-emerald-200" />
+              <span>Ringkasan Eksekutif • {formatMonthLabel(selectedMonth)}</span>
+            </div>
+            <h1 className="mt-1 text-xl sm:text-2xl font-semibold text-white tracking-tight">
+              Laporan Keuangan {profile.familyName || 'Keluarga'}
+            </h1>
+          </div>
+
+          <span
+            className={`self-start rounded-full px-3 py-1 text-xs font-medium border ${
+              financialInsights.healthBadge.tone === 'healthy'
+                ? 'bg-emerald-400/20 border-emerald-200/30 text-emerald-50'
+                : financialInsights.healthBadge.tone === 'moderate'
+                ? 'bg-amber-300/20 border-amber-200/30 text-amber-50'
+                : financialInsights.healthBadge.tone === 'warning'
+                ? 'bg-rose-400/25 border-rose-200/35 text-rose-50'
+                : 'bg-white/15 border-white/20 text-white'
+            }`}
+          >
+            {financialInsights.healthBadge.label}
+          </span>
+        </div>
+
+        <p className="text-xs sm:text-sm leading-relaxed text-white/95 bg-white/10 border border-white/15 rounded-2xl p-4">
+          {financialInsights.narrative}
+        </p>
+
+        {/* Saran & Rekomendasi Keuangan */}
+        <div className="space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-white/80 inline-flex items-center gap-1.5">
+            <Lightbulb className="h-3.5 w-3.5 text-amber-200" />
+            <span>Rekomendasi Tata Kelola Keuangan</span>
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            {financialInsights.recommendations.map((rec, i) => (
+              <div
+                key={i}
+                className="rounded-2xl bg-white/12 border border-white/10 p-3.5 text-xs leading-relaxed text-white/95"
+              >
+                {rec}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 2. 4 KARTU METRIK KINERJA FINANSIAL (TANPA PAGU) */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="rounded-[22px] bg-white p-4 sm:p-5 border border-stone-200/75">
           <div className="flex items-center justify-between text-xs text-stone-500">
-            <span>Pemasukan</span>
+            <span>Total Pemasukan</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
               <TrendingUp className="h-3.5 w-3.5" strokeWidth={1.8} />
             </span>
@@ -368,13 +625,13 @@ export default function LaporanKeuanganPage() {
             Rp {summary.income.toLocaleString('id-ID')}
           </p>
           <p className="mt-0.5 text-[11px] font-normal text-stone-400">
-            Total dana masuk
+            {monthTransactions.filter((t) => t.type === 'income').length} catatan masuk
           </p>
         </div>
 
         <div className="rounded-[22px] bg-white p-4 sm:p-5 border border-stone-200/75">
           <div className="flex items-center justify-between text-xs text-stone-500">
-            <span>Pengeluaran</span>
+            <span>Total Pengeluaran</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-50 text-amber-800">
               <TrendingDown className="h-3.5 w-3.5" strokeWidth={1.8} />
             </span>
@@ -383,13 +640,13 @@ export default function LaporanKeuanganPage() {
             Rp {summary.expense.toLocaleString('id-ID')}
           </p>
           <p className="mt-0.5 text-[11px] font-normal text-stone-400">
-            {monthTransactions.filter((t) => t.type !== 'income').length} transaksi
+            Rata-rata Rp {summary.dailyAvgExpense.toLocaleString('id-ID')}/hari
           </p>
         </div>
 
         <div className="rounded-[22px] bg-white p-4 sm:p-5 border border-stone-200/75">
           <div className="flex items-center justify-between text-xs text-stone-500">
-            <span>Selisih Bersih</span>
+            <span>Arus Kas Bersih</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
               <Scale className="h-3.5 w-3.5" strokeWidth={1.8} />
             </span>
@@ -403,118 +660,102 @@ export default function LaporanKeuanganPage() {
             {Math.abs(summary.net).toLocaleString('id-ID')}
           </p>
           <p className="mt-0.5 text-[11px] font-normal text-stone-400">
-            {summary.net >= 0 ? 'Arus kas surplus' : 'Melebihi pemasukan'}
+            {summary.net >= 0 ? 'Surplus bulanan' : 'Defisit bulanan'}
           </p>
         </div>
 
         <div className="rounded-[22px] bg-white p-4 sm:p-5 border border-stone-200/75">
           <div className="flex items-center justify-between text-xs text-stone-500">
-            <span>Serapan Pagu</span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-600">
-              <Wallet className="h-3.5 w-3.5" strokeWidth={1.8} />
+            <span>Rasio Tabungan</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-700">
+              <Percent className="h-3.5 w-3.5" strokeWidth={1.8} />
             </span>
           </div>
-          <p className="mt-2 text-base sm:text-lg font-semibold text-stone-800">
-            {summary.budgetPct}%
+          <p
+            className={`mt-2 text-base sm:text-lg font-semibold ${
+              summary.savingRate === null
+                ? 'text-stone-400'
+                : summary.savingRate < 0
+                ? 'text-rose-700'
+                : 'text-stone-800'
+            }`}
+          >
+            {summary.savingRate !== null ? `${summary.savingRate}%` : '—'}
           </p>
-          <div className="mt-1.5 h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${
-                summary.budgetPct > 100 ? 'bg-rose-500' : 'bg-[#4D7C72]'
-              }`}
-              style={{ width: `${Math.min(100, summary.budgetPct)}%` }}
-            />
-          </div>
+          <p className="mt-0.5 text-[11px] font-normal text-stone-400">
+            Target ideal ≥ 20%
+          </p>
         </div>
       </section>
 
-      {/* GRID ANALISIS UTAMA: Kiri (7 Kolom) & Kanan (5 Kolom) */}
+      {/* 3. GRID ANALISIS UTAMA: Kiri (7 Kolom) & Kanan (5 Kolom) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* KOLOM KIRI: Rincian per Pos Anggaran & Grafik Tren 6 Bulan */}
+        {/* KOLOM KIRI: Distribusi Pengeluaran per Pos & Grafik Tren 6 Bulan */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Rincian Realisasi per Pos Anggaran */}
+          {/* Distribusi Pengeluaran per Pos */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-stone-800">
-                  Realisasi Pos Anggaran
+                  Distribusi Pengeluaran per Pos
                 </h2>
                 <p className="text-xs font-normal text-stone-500 mt-0.5">
-                  Perbandingan pengeluaran aktual terhadap pagu masing-masing pos
+                  Porsi realisasi belanja masing-masing pos terhadap total pengeluaran
                 </p>
               </div>
-              <Link
-                href="/keuangan"
-                className="text-xs font-medium text-[#3B665A] hover:underline"
-              >
-                Atur Pagu
-              </Link>
+              <span className="text-xs font-medium text-stone-500">
+                {pocketBreakdown.length} pos aktif
+              </span>
             </div>
 
-            {pocketBreakdown.every((p) => p.spent === 0 && p.limit === 0) ? (
+            {pocketBreakdown.length === 0 ? (
               <div className="rounded-2xl bg-[#F8F7F4] py-8 text-center text-xs text-stone-500">
                 Belum ada catatan pengeluaran pada bulan ini.
               </div>
             ) : (
-              <div className="space-y-3.5">
-                {pocketBreakdown.map((item) => {
-                  const isOver = item.limit > 0 && item.spent > item.limit;
-                  const barWidth =
-                    item.limit > 0
-                      ? Math.min(100, item.pctOfLimit)
-                      : item.shareOfExpense;
-
-                  return (
-                    <div
-                      key={item.key}
-                      className="rounded-2xl bg-[#F8F7F4] p-3.5 sm:p-4 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: item.color }}
-                          />
-                          <span className="text-sm font-medium text-stone-800 truncate">
-                            {item.label}
-                          </span>
-                          {isOver && (
-                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-medium text-rose-800 shrink-0">
-                              Melebihi pagu
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <span className="text-sm font-semibold text-stone-800">
-                            Rp {item.spent.toLocaleString('id-ID')}
-                          </span>
-                          {item.limit > 0 && (
-                            <span className="text-[11px] font-normal text-stone-400">
-                              {' '}
-                              / Rp {item.limit.toLocaleString('id-ID')}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="h-2 w-full rounded-full bg-stone-200/70 overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${barWidth}%`,
-                            backgroundColor: isOver ? '#E11D48' : item.color,
-                          }}
+              <div className="space-y-3">
+                {pocketBreakdown.map((item) => (
+                  <div
+                    key={item.key}
+                    className="rounded-2xl bg-[#F8F7F4] p-3.5 sm:p-4 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: item.color }}
                         />
+                        <span className="text-sm font-medium text-stone-800 truncate">
+                          {item.label}
+                        </span>
+                        <span className="rounded-full bg-white border border-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-600 shrink-0">
+                          {item.shareOfExpense}%
+                        </span>
                       </div>
 
-                      <div className="flex items-center justify-between text-[11px] font-normal text-stone-500">
-                        <span>{item.shareOfExpense}% dari total belanja bulan ini</span>
-                        {item.limit > 0 && <span>{item.pctOfLimit}% pagu</span>}
-                      </div>
+                      <span className="text-sm font-semibold text-stone-800 shrink-0">
+                        Rp {item.spent.toLocaleString('id-ID')}
+                      </span>
                     </div>
-                  );
-                })}
+
+                    <div className="h-2 w-full rounded-full bg-stone-200/70 overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${Math.max(4, item.shareOfExpense)}%`,
+                          backgroundColor: item.color,
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[11px] font-normal text-stone-500">
+                      <span>{item.txCount} transaksi tercatat</span>
+                      <span>
+                        Rata-rata Rp {item.avgPerTx.toLocaleString('id-ID')}/transaksi
+                      </span>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </section>
@@ -524,10 +765,10 @@ export default function LaporanKeuanganPage() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
                 <h2 className="text-base font-semibold text-stone-800">
-                  Arus Kas 6 Bulan Terakhir
+                  Tren Arus Kas 6 Bulan Terakhir
                 </h2>
                 <p className="text-xs font-normal text-stone-500">
-                  Ketuk kolom bulan untuk melihat detail laporan bulan tersebut
+                  Ketuk kolom bulan untuk meninjau laporan periode tersebut
                 </p>
               </div>
 
@@ -594,7 +835,7 @@ export default function LaporanKeuanganPage() {
           </section>
         </div>
 
-        {/* KOLOM KANAN: Proporsi Donut Chart & 5 Pengeluaran Terbesar */}
+        {/* KOLOM KANAN: Donut Chart, Sumber Belanja & 5 Pengeluaran Terbesar */}
         <div className="lg:col-span-5 space-y-6">
           {/* Donut Chart Proporsi Pengeluaran */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
@@ -611,7 +852,6 @@ export default function LaporanKeuanganPage() {
               </div>
             ) : (
               <div className="flex flex-col sm:flex-row lg:flex-col items-center gap-5">
-                {/* SVG Donut */}
                 <div className="relative h-36 w-36 shrink-0">
                   <svg viewBox="0 0 132 132" className="h-full w-full -rotate-90">
                     <circle
@@ -641,14 +881,15 @@ export default function LaporanKeuanganPage() {
                       Total Keluar
                     </span>
                     <span className="text-xs font-semibold text-stone-800 mt-0.5">
-                      Rp {(summary.expense / 1000).toFixed(0)}rb
+                      {summary.expense >= 1_000_000
+                        ? `Rp ${(summary.expense / 1_000_000).toFixed(1)}jt`
+                        : `Rp ${Math.round(summary.expense / 1000)}rb`}
                     </span>
                   </div>
                 </div>
 
-                {/* Legenda */}
                 <div className="w-full space-y-2">
-                  {donutSegments.slice(0, 5).map((seg) => (
+                  {donutSegments.slice(0, 6).map((seg) => (
                     <div
                       key={seg.key}
                       className="flex items-center justify-between text-xs"
@@ -670,16 +911,38 @@ export default function LaporanKeuanganPage() {
                 </div>
               </div>
             )}
+
+            {/* Komposisi Sumber Pencatatan (Belanja Terencana vs Manual) */}
+            {summary.expense > 0 && (
+              <div className="pt-3 border-t border-stone-100 grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl bg-[#F8F7F4] p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
+                    <ShoppingBag className="h-3 w-3 text-[#3B665A]" />
+                    <span>Via Daftar Belanja</span>
+                  </div>
+                  <p className="mt-1 text-xs font-semibold text-stone-800">
+                    Rp {summary.shoppingExpense.toLocaleString('id-ID')}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-[#F8F7F4] p-3">
+                  <div className="text-[11px] text-stone-500">Catat Manual</div>
+                  <p className="mt-1 text-xs font-semibold text-stone-800">
+                    Rp {summary.manualExpense.toLocaleString('id-ID')}
+                  </p>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* 5 Pengeluaran Terbesar Bulan Ini */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-3.5">
             <div>
               <h2 className="text-base font-semibold text-stone-800">
-                Pengeluaran Terbesar
+                5 Pengeluaran Terbesar
               </h2>
               <p className="text-xs font-normal text-stone-500">
-                Catatan transaksi tertinggi di bulan {formatMonthLabel(selectedMonth)}
+                Transaksi dengan nilai tertinggi pada {formatMonthLabel(selectedMonth)}
               </p>
             </div>
 
@@ -703,7 +966,8 @@ export default function LaporanKeuanganPage() {
                           {tx.title}
                         </p>
                         <p className="text-[11px] font-normal text-stone-400 capitalize">
-                          Pos {tx.category} • {tx.transaction_date}
+                          Pos {getPocketLabel(tx.budget_pocket || tx.category || 'dapur')} •{' '}
+                          {tx.transaction_date}
                         </p>
                       </div>
                     </div>
