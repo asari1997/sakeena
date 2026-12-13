@@ -666,7 +666,7 @@ export default function BerduaPage() {
               const plain = await decryptCouplePayload(
                 row.description,
                 parsed.familyId,
-                secret
+                [secret]
               );
               const incoming = JSON.parse(plain) as CoupleSpacePayload;
               applyPayloadToState(parsed.familyId, incoming);

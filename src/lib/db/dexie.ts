@@ -40,6 +40,7 @@ export interface LocalFamilyActivity {
   family_id: string;
   assigned_to?: string;
   title: string;
+  description?: string | null;
   activity_type: 'meal_plan' | 'kid_chore' | 'schedule';
   scheduled_date: string;
   is_completed: boolean;

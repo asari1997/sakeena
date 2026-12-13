@@ -2,7 +2,10 @@
 const ENCRYPTION_PREFIX = 'SAKEENA_E2E_V1:';
 const APP_PEPPER = 'sakeena-couple-vault-2026';
 
-async function deriveFamilyKey(familyId: string, secretPart: string): Promise<CryptoKey> {
+async function deriveFamilyKey(
+  familyId: string,
+  secretPart: string
+): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const baseKey = await window.crypto.subtle.importKey(
     'raw',
@@ -46,13 +49,14 @@ function base64ToBytes(base64: string): Uint8Array {
 
 export async function encryptCouplePayload(
   plainJson: string,
-  familyId: string
+  familyId: string,
+  secretPart: string = familyId
 ): Promise<string> {
   if (typeof window === 'undefined' || !window.crypto?.subtle) {
     return plainJson;
   }
 
-  const key = await deriveFamilyKey(familyId, familyId);
+  const key = await deriveFamilyKey(familyId, secretPart || familyId);
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
   const encoded = new TextEncoder().encode(plainJson);
 
@@ -70,7 +74,7 @@ export async function encryptCouplePayload(
 export async function decryptCouplePayload(
   storedText: string,
   familyId: string,
-  legacySecrets: string[] = []
+  legacySecrets: string | string[] = []
 ): Promise<string> {
   if (!storedText.startsWith(ENCRYPTION_PREFIX)) {
     return storedText;
@@ -89,9 +93,13 @@ export async function decryptCouplePayload(
   const iv = base64ToBytes(ivB64);
   const cipherBytes = base64ToBytes(cipherB64);
 
+  const normalizedLegacy = Array.isArray(legacySecrets)
+    ? legacySecrets
+    : [legacySecrets];
+
   // Urutan kunci yang dicoba: familyId standar dulu, lalu fallback kunci lama jika ada
   const candidateSecrets = Array.from(
-    new Set([familyId, ...legacySecrets.filter(Boolean)])
+    new Set([familyId, ...normalizedLegacy.filter(Boolean)])
   );
 
   for (const secret of candidateSecrets) {
