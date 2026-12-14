@@ -86,10 +86,24 @@ const TOPIC_OPTIONS: Array<{ key: ChatTopic; label: string; short: string }> = [
 
 const ROLE_DISPLAY: Record<string, string> = {
   husband: 'Suami',
+  suami: 'Suami',
   wife: 'Istri',
+  istri: 'Istri',
   parent: 'Orang Tua',
   kid: 'Anak',
+  anak: 'Anak',
   admin: 'Pengelola',
+};
+
+const ROLE_DISPLAY_FOR_KID: Record<string, string> = {
+  husband: 'Ayah',
+  suami: 'Ayah',
+  wife: 'Ibu',
+  istri: 'Ibu',
+  parent: 'Orang Tua',
+  kid: 'Saudara',
+  anak: 'Saudara',
+  admin: 'Orang Tua',
 };
 
 const SENDER_COLORS = [
@@ -110,9 +124,17 @@ const QUICK_REPLIES = [
   'Hati-hati di jalan 🤲',
 ];
 
-function formatRoleBadge(role: string): string {
-  if (!role) return 'Anggota';
-  return ROLE_DISPLAY[role.toLowerCase()] || role;
+function formatRoleBadge(senderRole: string, viewerRole?: string): string {
+  if (!senderRole) return 'Anggota';
+  const normalizedSender = senderRole.toLowerCase();
+  const normalizedViewer = (viewerRole || '').toLowerCase();
+  const isViewerKid = normalizedViewer === 'kid' || normalizedViewer === 'anak';
+
+  if (isViewerKid && ROLE_DISPLAY_FOR_KID[normalizedSender]) {
+    return ROLE_DISPLAY_FOR_KID[normalizedSender];
+  }
+
+  return ROLE_DISPLAY[normalizedSender] || senderRole;
 }
 
 function getSenderAccent(senderId: string): string {
@@ -270,11 +292,12 @@ function buildReplyReference(msg: FamilyMessage): ReplyReference {
   };
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
   const rawData = window.atob(base64);
-  const outputArray = new Uint8Array(rawData.length);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
   for (let i = 0; i < rawData.length; ++i) {
     outputArray[i] = rawData.charCodeAt(i);
   }
@@ -1527,7 +1550,7 @@ export default function ObrolanKeluargaPage() {
                               {msg.sender_name}
                             </span>
                             <span className="text-[10px] text-stone-400 shrink-0">
-                              • {formatRoleBadge(msg.sender_role)}
+                              • {formatRoleBadge(msg.sender_role, profile.role)}
                             </span>
                           </div>
                         ) : (
