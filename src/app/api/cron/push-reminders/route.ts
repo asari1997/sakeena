@@ -35,7 +35,7 @@ function getJakartaTimeInfo() {
     now,
     jakartaDate,
     todayStr: `${yyyy}-${mm}-${dd}`,
-    dayOfWeek: jakartaDate.getDay(), // 0 = Minggu
+    dayOfWeek: jakartaDate.getDay(),
     hour: jakartaDate.getHours(),
     minute: jakartaDate.getMinutes(),
   };
@@ -75,7 +75,6 @@ function getTodayPrayerWindow(
   ];
 
   const nowMs = now.getTime();
-  // Window 10 menit (0 s.d. < 10 menit setelah adzan) agar cocok dengan cron interval 10 menit
   const matched = prayers.find((p) => {
     const diffMs = nowMs - p.time.getTime();
     return diffMs >= 0 && diffMs < 10 * 60 * 1000;
@@ -96,7 +95,6 @@ function getTodayPrayerWindow(
 
 export async function GET(request: NextRequest) {
   try {
-    // 1. Validasi Cron Secret jika dikonfigurasi
     const cronSecret = process.env.CRON_SECRET;
     if (cronSecret) {
       const authHeader = request.headers.get('authorization');
@@ -105,11 +103,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 2. Validasi Environment Variables VAPID & Supabase
     const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
     const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
     const vapidSubject =
-      process.env.VAPID_SUBJECT || 'mailto:admin@sakeena.app';
+      process.env.VAPID_SUBJECT || 'mailto:admin.sakeena@gmail.com';
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey =
@@ -133,7 +130,6 @@ export async function GET(request: NextRequest) {
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // 3. Tentukan jenis pengingat
     const { searchParams } = new URL(request.url);
     const { now, todayStr, dayOfWeek } = getJakartaTimeInfo();
     const requestedType = searchParams.get('type') as ReminderType | null;
@@ -151,7 +147,6 @@ export async function GET(request: NextRequest) {
       reminderType = 'weekly';
     }
 
-    // Jika mode 'prayer', cek dulu apakah sekarang masuk jendela waktu sholat
     const prayerInfo = getTodayPrayerWindow(now);
     if (reminderType === 'prayer' && !prayerInfo.activePrayer) {
       return NextResponse.json({
@@ -162,7 +157,6 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 4. Ambil seluruh langganan Web Push aktif
     const { data: subscriptions, error: subError } = await supabase
       .from('push_subscriptions')
       .select('id, family_id, member_id, endpoint, p256dh, auth');
@@ -180,7 +174,6 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // 5. Kelompokkan berdasarkan family_id untuk ringkasan harian
     const familyIds = Array.from(
       new Set((subscriptions as PushSubscriptionRow[]).map((s) => s.family_id))
     );
@@ -196,7 +189,9 @@ export async function GET(request: NextRequest) {
     >();
 
     if (reminderType === 'daily') {
-      const since24h = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+      const since24h = new Date(
+        now.getTime() - 24 * 60 * 60 * 1000
+      ).toISOString();
 
       const [{ data: activities }, { data: shopping }, { data: chats }] =
         await Promise.all([
@@ -234,7 +229,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 6. Kirim Web Push ke masing-masing perangkat
     let sentCount = 0;
     let failedCount = 0;
     const staleSubscriptionIds: string[] = [];
@@ -355,14 +349,17 @@ export async function POST(request: NextRequest) {
     const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
     const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY;
     const vapidSubject =
-      process.env.VAPID_SUBJECT || 'mailto:admin@sakeena.app';
+      process.env.VAPID_SUBJECT || 'mailto:admin.sakeena@gmail.com';
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseServiceKey =
       process.env.SUPABASE_SERVICE_ROLE_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
     if (!vapidPublicKey || !vapidPrivateKey || !supabaseUrl || !supabaseServiceKey) {
-      return NextResponse.json({ ok: false }, { status: 500 });
+      return NextResponse.json(
+        { ok: false, error: 'Konfigurasi VAPID atau Supabase belum lengkap' },
+        { status: 500 }
+      );
     }
 
     const body = await request.json();
@@ -375,21 +372,34 @@ export async function POST(request: NextRequest) {
     };
 
     if (!familyId || !senderId || !content) {
-      return NextResponse.json({ error: 'Data pesan tidak lengkap' }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: 'Data pesan tidak lengkap' },
+        { status: 400 }
+      );
     }
 
     webpush.setVapidDetails(vapidSubject, vapidPublicKey, vapidPrivateKey);
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Ambil perangkat milik anggota keluarga LAINNYA (kecuali pengirim pesan)
-    const { data: subscriptions } = await supabase
+    const { data: subscriptions, error: subError } = await supabase
       .from('push_subscriptions')
       .select('id, endpoint, p256dh, auth')
       .eq('family_id', familyId)
       .neq('member_id', senderId);
 
+    if (subError) {
+      return NextResponse.json(
+        { ok: false, error: subError.message },
+        { status: 500 }
+      );
+    }
+
     if (!subscriptions || subscriptions.length === 0) {
-      return NextResponse.json({ ok: true, sent: 0 });
+      return NextResponse.json({
+        ok: true,
+        sent: 0,
+        message: 'Belum ada perangkat anggota keluarga lain yang terdaftar.',
+      });
     }
 
     const payload = JSON.stringify({
@@ -400,6 +410,9 @@ export async function POST(request: NextRequest) {
     });
 
     let sent = 0;
+    let failed = 0;
+    const staleIds: string[] = [];
+
     await Promise.all(
       subscriptions.map(async (sub) => {
         try {
@@ -411,14 +424,27 @@ export async function POST(request: NextRequest) {
             payload
           );
           sent += 1;
-        } catch {
-          // Abaikan subscription kadaluarsa (akan dibersihkan oleh cron GET)
+        } catch (err: unknown) {
+          failed += 1;
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : 0;
+          if (statusCode === 404 || statusCode === 410) {
+            staleIds.push(sub.id);
+          }
         }
       })
     );
 
-    return NextResponse.json({ ok: true, sent });
-  } catch {
-    return NextResponse.json({ ok: false }, { status: 500 });
+    if (staleIds.length > 0) {
+      await supabase.from('push_subscriptions').delete().in('id', staleIds);
+    }
+
+    return NextResponse.json({ ok: true, sent, failed });
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : 'Internal server error';
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

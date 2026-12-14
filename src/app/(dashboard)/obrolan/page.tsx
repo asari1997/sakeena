@@ -201,7 +201,6 @@ function serializeChatPayload(params: {
 }): string {
   const { text = '', imageDataUrl = null, replyTo = null } = params;
 
-  // Jika tidak ada foto & tidak ada reply, simpan plain text agar ringkas
   if (!imageDataUrl && !replyTo) {
     return text;
   }
@@ -271,6 +270,111 @@ function buildReplyReference(msg: FamilyMessage): ReplyReference {
   };
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+async function syncPushSubscriptionToSupabase(params: {
+  familyId: string;
+  memberId: string;
+}): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    return false;
+  }
+
+  const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  if (!vapidPublicKey) return false;
+  if (params.familyId === 'local-family' || params.memberId === 'local-user') {
+    return false;
+  }
+
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let subscription = await reg.pushManager.getSubscription();
+
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      });
+    }
+
+    const subJson = subscription.toJSON();
+    const endpoint = subJson.endpoint;
+    const p256dh = subJson.keys?.p256dh;
+    const auth = subJson.keys?.auth;
+
+    if (!endpoint || !p256dh || !auth) return false;
+
+    const { error } = await supabase.from('push_subscriptions').upsert(
+      {
+        family_id: params.familyId,
+        member_id: params.memberId,
+        endpoint,
+        p256dh,
+        auth,
+      },
+      { onConflict: 'endpoint' }
+    );
+
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+async function notifyIncomingFamilyChat(params: {
+  title: string;
+  body: string;
+  tag: string;
+}) {
+  if (typeof window === 'undefined') return;
+
+  if ('vibrate' in navigator) {
+    navigator.vibrate([80, 40, 80]);
+  }
+
+  if (!('Notification' in window) || Notification.permission !== 'granted') {
+    return;
+  }
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) {
+        await reg.showNotification(params.title, {
+          body: params.body,
+          icon: '/icons/icon-192x192.png',
+          badge: '/icons/icon-192x192.png',
+          tag: params.tag,
+          renotify: true,
+          data: { url: '/obrolan' },
+        } as NotificationOptions);
+        return;
+      }
+    }
+
+    new Notification(params.title, {
+      body: params.body,
+      icon: '/icons/icon-192x192.png',
+      tag: params.tag,
+    });
+  } catch {
+    // Abaikan jika browser membatasi
+  }
+}
+
 function triggerFamilyChatPush(msg: {
   family_id: string;
   sender_id: string;
@@ -314,6 +418,7 @@ export default function ObrolanKeluargaPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
+  const [keyboardOffset, setKeyboardOffset] = useState<number>(0);
 
   // State Balas Pesan (Reply) ala WhatsApp
   const [replyingTo, setReplyingTo] = useState<ReplyReference | null>(null);
@@ -349,7 +454,6 @@ export default function ObrolanKeluargaPage() {
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Ref koordinat sentuhan untuk membedakan swipe kanan vs scroll vertikal vs long-press
   const touchGestureRef = useRef<{
     msg: FamilyMessage | null;
     startX: number;
@@ -366,10 +470,32 @@ export default function ObrolanKeluargaPage() {
     vibrated: false,
   });
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2400);
-  };
+    setTimeout(() => setToastMsg(null), 2600);
+  }, []);
+
+  // Pantau tinggi keyboard virtual di mobile agar modal pratinjau foto tidak terangkat terlalu tinggi
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.visualViewport) return;
+
+    const vv = window.visualViewport;
+    const updateOffset = () => {
+      const offset = Math.max(
+        0,
+        window.innerHeight - vv.height - vv.offsetTop
+      );
+      setKeyboardOffset(offset);
+    };
+
+    updateOffset();
+    vv.addEventListener('resize', updateOffset);
+    vv.addEventListener('scroll', updateOffset);
+    return () => {
+      vv.removeEventListener('resize', updateOffset);
+      vv.removeEventListener('scroll', updateOffset);
+    };
+  }, []);
 
   useEffect(() => {
     if (activeTopic !== 'all' && !editingMessage) {
@@ -481,6 +607,18 @@ export default function ObrolanKeluargaPage() {
           return merged;
         });
 
+        // Otomatis sinkronkan langganan Web Push ke Supabase jika izin notifikasi sudah aktif
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          syncPushSubscriptionToSupabase({
+            familyId: resolvedProfile.familyId,
+            memberId: resolvedProfile.userId,
+          });
+        }
+
         let derivedKey: CryptoKey | null = null;
         if (typeof window !== 'undefined' && window.crypto?.subtle) {
           const secret = getOrCreateFamilySecret(resolvedProfile.familyId);
@@ -583,16 +721,13 @@ export default function ObrolanKeluargaPage() {
                   return next;
                 });
 
-                if (
-                  incoming.sender_id !== resolvedProfile.userId &&
-                  typeof document !== 'undefined' &&
-                  document.hidden &&
-                  'Notification' in window &&
-                  Notification.permission === 'granted'
-                ) {
-                  new Notification(`${incoming.sender_name} • Sakeena`, {
-                    body: getPreviewSummary(incoming.content),
-                    icon: '/icons/icon-192x192.png',
+                if (incoming.sender_id !== resolvedProfile.userId) {
+                  const previewText = getPreviewSummary(incoming.content);
+                  showToast(`${incoming.sender_name}: ${previewText}`);
+                  await notifyIncomingFamilyChat({
+                    title: `${incoming.sender_name} • Sakeena`,
+                    body: previewText,
+                    tag: `sakeena-chat-${incoming.family_id}`,
                   });
                 }
               } else if (payload.eventType === 'UPDATE') {
@@ -643,7 +778,7 @@ export default function ObrolanKeluargaPage() {
         supabase.removeChannel(channel);
       }
     };
-  }, [persistMessages, isOnline]);
+  }, [persistMessages, isOnline, showToast]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -656,7 +791,6 @@ export default function ObrolanKeluargaPage() {
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   };
 
-  // Aktifkan mode balas pesan (dari swipe kanan atau tekan lama)
   const triggerReplyToMessage = useCallback((msg: FamilyMessage) => {
     setSelectedMessage(null);
     setEditingMessage(null);
@@ -686,7 +820,6 @@ export default function ObrolanKeluargaPage() {
     const nowIso = new Date().toISOString();
     const existingParsed = parseChatContent(target.content);
 
-    // Pertahankan referensi reply lama jika pesan yang diedit adalah pesan balasan
     const serializedUpdated = serializeChatPayload({
       text: newText,
       replyTo: existingParsed.replyTo || null,
@@ -924,7 +1057,6 @@ export default function ObrolanKeluargaPage() {
     }
   };
 
-  // Lompat & sorot pesan (dipakai oleh banner pin maupun klik kutipan reply)
   const handleJumpToMessageById = (
     targetId: string,
     targetTopic?: Exclude<ChatTopic, 'all'>
@@ -949,7 +1081,6 @@ export default function ObrolanKeluargaPage() {
     }, 80);
   };
 
-  // Gabungan gesture sentuh: Long-Press (~420ms) + Swipe ke Kanan untuk Balas (WhatsApp-style)
   const handleBubbleTouchStart = (
     e: React.TouchEvent<HTMLDivElement>,
     msg: FamilyMessage
@@ -987,7 +1118,6 @@ export default function ObrolanKeluargaPage() {
     const deltaX = touch.clientX - state.startX;
     const deltaY = Math.abs(touch.clientY - state.startY);
 
-    // Jika user sedang menggulir atas-bawah, batalkan swipe & long-press
     if (!state.isSwiping && deltaY > 14) {
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
@@ -997,7 +1127,6 @@ export default function ObrolanKeluargaPage() {
       return;
     }
 
-    // Jika jari digeser ke kanan > 12px, aktifkan mode swipe-to-reply
     if (deltaX > 12 && deltaX > deltaY) {
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
@@ -1008,7 +1137,6 @@ export default function ObrolanKeluargaPage() {
       setSwipingMsgId(state.msg.id);
       setSwipeOffsetX(clampedX);
 
-      // Getaran taktil halus saat melewati ambang trigger (52px)
       if (clampedX >= 52 && !state.vibrated) {
         state.vibrated = true;
         if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -1042,13 +1170,41 @@ export default function ObrolanKeluargaPage() {
   };
 
   const handleEnableChatNotif = async () => {
-    if (!('Notification' in window)) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Browser ini belum mendukung notifikasi');
+      return;
+    }
+
+    if (Notification.permission === 'denied') {
+      showToast(
+        'Izin notifikasi diblokir. Aktifkan lewat Pengaturan Situs di browser.'
+      );
+      return;
+    }
+
     const perm = await Notification.requestPermission();
-    showToast(
-      perm === 'granted'
-        ? 'Notifikasi obrolan keluarga aktif'
-        : 'Izin notifikasi belum diaktifkan'
-    );
+    if (perm === 'granted') {
+      const synced = await syncPushSubscriptionToSupabase({
+        familyId: profile.familyId,
+        memberId: profile.userId,
+      });
+
+      await notifyIncomingFamilyChat({
+        title: 'Notifikasi Sakeena Aktif',
+        body: synced
+          ? 'Perangkat terdaftar untuk notifikasi obrolan keluarga (aktif meski aplikasi ditutup).'
+          : 'Notifikasi browser aktif untuk sesi obrolan ini.',
+        tag: 'sakeena-notif-test',
+      });
+
+      showToast(
+        synced
+          ? 'Notifikasi push obrolan keluarga aktif'
+          : 'Izin notifikasi aktif'
+      );
+    } else {
+      showToast('Izin notifikasi belum diaktifkan');
+    }
   };
 
   const pinnedMessages = useMemo(
@@ -1298,7 +1454,6 @@ export default function ObrolanKeluargaPage() {
                   </div>
                 )}
 
-                {/* Ikon Indikator Balas di Sebelah Kiri saat Bubble Digeser ke Kanan */}
                 {isThisSwiping && currentTranslateX > 6 && (
                   <div
                     style={{
@@ -1341,7 +1496,6 @@ export default function ObrolanKeluargaPage() {
                     </div>
                   )}
 
-                  {/* Bubble Pesan (Swipe Kanan = Reply, Tekan Lama = Menu Aksi) */}
                   <div
                     onTouchStart={(e) => handleBubbleTouchStart(e, msg)}
                     onTouchMove={handleBubbleTouchMove}
@@ -1393,7 +1547,6 @@ export default function ObrolanKeluargaPage() {
                             <Pin className="h-3 w-3 text-[#3B665A]" />
                           )}
 
-                          {/* Tombol Reply Cepat di Desktop Hover */}
                           <button
                             type="button"
                             onClick={() => triggerReplyToMessage(msg)}
@@ -1435,7 +1588,6 @@ export default function ObrolanKeluargaPage() {
                       </div>
                     )}
 
-                    {/* Kotak Kutipan Pesan yang Dibalas (Ala WhatsApp) */}
                     {parsedContent.replyTo && (
                       <button
                         type="button"
@@ -1457,7 +1609,6 @@ export default function ObrolanKeluargaPage() {
                       </button>
                     )}
 
-                    {/* Konten Foto Terenkripsi atau Teks */}
                     {parsedContent.isPhoto && parsedContent.imageUrl ? (
                       <div className="space-y-1.5">
                         <button
@@ -1533,9 +1684,8 @@ export default function ObrolanKeluargaPage() {
         <div ref={bottomRef} />
       </div>
 
-      {/* 3. COMPOSER BAR RINGKAS + BANNER REPLY / EDIT + UPLOAD FOTO E2EE */}
+      {/* 3. COMPOSER BAR RINGKAS */}
       <div className="shrink-0 bg-[#EFEAE2] px-2.5 sm:px-4 pt-1.5 pb-2 space-y-1.5 border-t border-stone-300/40">
-        {/* Banner Pratinjau Balas Pesan (Reply) */}
         {replyingTo && (
           <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/95 border border-[#3B665A]/30 px-3.5 py-1.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0 border-l-3 border-[#3B665A] pl-2.5">
@@ -1560,7 +1710,6 @@ export default function ObrolanKeluargaPage() {
           </div>
         )}
 
-        {/* Banner Mode Edit Pesan */}
         {editingMessage && (
           <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/95 border border-[#3B665A]/30 px-3.5 py-1.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0 border-l-3 border-[#3B665A] pl-2.5">
@@ -1584,7 +1733,6 @@ export default function ObrolanKeluargaPage() {
           </div>
         )}
 
-        {/* Strip Balasan Cepat */}
         {!isInputFocused && !editingMessage && !replyingTo && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
             <Sparkles className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
@@ -1601,7 +1749,6 @@ export default function ObrolanKeluargaPage() {
           </div>
         )}
 
-        {/* Bar Input Pesan + Tombol Foto + Tombol Kirim */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -1692,16 +1839,20 @@ export default function ObrolanKeluargaPage() {
         </form>
       </div>
 
-      {/* 4. MODAL PRATINJAU KIRIM FOTO TERENKRIPSI */}
+      {/* 4. MODAL PRATINJAU KIRIM FOTO TERENKRIPSI (MENEMPEL RAPI DI ATAS KEYBOARD) */}
       {pendingPhotoDataUrl && (
         <div
           onClick={() => setPendingPhotoDataUrl(null)}
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-stone-950/65 backdrop-blur-xs p-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:pb-4"
+          style={{
+            paddingBottom:
+              keyboardOffset > 0 ? `${keyboardOffset + 8}px` : undefined,
+          }}
+          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-950/65 backdrop-blur-xs p-2.5 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] transition-[padding] duration-150"
         >
           <form
             onSubmit={handleConfirmSendPhoto}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-white p-4 shadow-2xl border border-stone-200 space-y-3"
+            className="w-full max-w-sm rounded-3xl bg-white p-3.5 sm:p-4 shadow-2xl border border-stone-200 space-y-2.5"
           >
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2F5249]">
@@ -1721,11 +1872,21 @@ export default function ObrolanKeluargaPage() {
               </button>
             </div>
 
-            <div className="overflow-hidden rounded-2xl bg-stone-100 border border-stone-200/80 max-h-52 sm:max-h-64 flex items-center justify-center">
+            <div
+              className={`overflow-hidden rounded-2xl bg-stone-100 border border-stone-200/80 flex items-center justify-center transition-all ${
+                keyboardOffset > 0
+                  ? 'max-h-[30dvh]'
+                  : 'max-h-[46dvh] sm:max-h-64'
+              }`}
+            >
               <img
                 src={pendingPhotoDataUrl}
                 alt="Pratinjau foto"
-                className="w-full max-h-52 sm:max-h-64 object-contain"
+                className={`w-full object-contain ${
+                  keyboardOffset > 0
+                    ? 'max-h-[30dvh]'
+                    : 'max-h-[46dvh] sm:max-h-64'
+                }`}
               />
             </div>
 
@@ -1735,7 +1896,7 @@ export default function ObrolanKeluargaPage() {
                 value={pendingPhotoCaption}
                 onChange={(e) => setPendingPhotoCaption(e.target.value)}
                 placeholder="Tambah keterangan foto (opsional)..."
-                className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:outline-none"
+                className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:outline-none focus:border-[#3B665A]"
               />
               <button
                 type="submit"
@@ -1794,7 +1955,7 @@ export default function ObrolanKeluargaPage() {
         </div>
       )}
 
-      {/* 6. ACTION SHEET LONG-PRESS PESAN (BALAS, SEMATKAN, SALIN, EDIT, HAPUS) */}
+      {/* 6. ACTION SHEET LONG-PRESS PESAN */}
       {selectedMessage && (
         <div
           onClick={() => setSelectedMessage(null)}
@@ -1815,7 +1976,6 @@ export default function ObrolanKeluargaPage() {
             </div>
 
             <div className="divide-y divide-stone-100">
-              {/* Balas Pesan */}
               <button
                 type="button"
                 onClick={() => triggerReplyToMessage(selectedMessage)}
@@ -1825,7 +1985,6 @@ export default function ObrolanKeluargaPage() {
                 <span>Balas Pesan</span>
               </button>
 
-              {/* Sematkan / Lepas Sematan */}
               <button
                 type="button"
                 onClick={() => handleTogglePin(selectedMessage)}
@@ -1844,7 +2003,6 @@ export default function ObrolanKeluargaPage() {
                 )}
               </button>
 
-              {/* Salin Teks */}
               <button
                 type="button"
                 onClick={() => handleCopyMessage(selectedMessage)}
@@ -1854,7 +2012,6 @@ export default function ObrolanKeluargaPage() {
                 <span>Salin Teks</span>
               </button>
 
-              {/* Edit & Hapus (Khusus pesan milik sendiri) */}
               {selectedMessage.sender_id === profile.userId && (
                 <>
                   {!parseChatContent(selectedMessage.content).isPhoto && (

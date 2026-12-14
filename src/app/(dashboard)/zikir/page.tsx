@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { supabase } from '@/lib/supabase/client';
 import {
   DAILY_CATEGORY_LABELS,
   DailyCategory,
@@ -43,6 +44,8 @@ interface ZikirDisplayPrefs {
 
 const REMINDER_KEY = 'sakeena_zikir_reminders_v1';
 const DISPLAY_KEY = 'sakeena_zikir_display_v1';
+const TRACKER_LOGS_CACHE_KEY = 'sakeena_tracker_logs_v1';
+const ZIKIR_HABIT_ID = '11111111-1111-4111-8111-000000000002';
 
 const DEFAULT_REMINDERS: ZikirReminderConfig = {
   pagiEnabled: true,
@@ -58,6 +61,13 @@ const DEFAULT_DISPLAY: ZikirDisplayPrefs = {
   showTranslation: true,
   arabicSize: 'lg',
 };
+
+function getLocalDateStr(date = new Date()): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
 
 function getInitialSectionByHour(): ZikirSection {
   const hour = new Date().getHours();
@@ -85,15 +95,105 @@ export default function ZikirPagiPetangPage() {
   const [showDisplayBar, setShowDisplayBar] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
+  // Penanda agar sinkronisasi ke Sakeena Tracker tidak dipanggil berulang kali
+  const syncedTrackerSectionsRef = useRef<Set<string>>(new Set());
+
+  const todayDateStr = useMemo(() => getLocalDateStr(), []);
   const todayKey = useMemo(
-    () => `sakeena_zikir_progress_${new Date().toISOString().split('T')[0]}`,
-    []
+    () => `sakeena_zikir_progress_${todayDateStr}`,
+    [todayDateStr]
   );
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2300);
-  };
+    setTimeout(() => setToastMsg(null), 2800);
+  }, []);
+
+  // Fungsi sinkronisasi otomatis ke Sakeena Tracker saat Zikir Pagi/Petang selesai
+  const syncZikirCompletionToTracker = useCallback(
+    async (section: 'pagi' | 'petang') => {
+      const syncKey = `${todayDateStr}_${section}`;
+      if (syncedTrackerSectionsRef.current.has(syncKey)) return;
+      syncedTrackerSectionsRef.current.add(syncKey);
+
+      const sectionLabel = section === 'pagi' ? 'Zikir Pagi' : 'Zikir Petang';
+
+      try {
+        // 1. Update cache lokal Sakeena Tracker (agar widget /beranda & /tracker langsung tercentang)
+        const cachedRaw = localStorage.getItem(TRACKER_LOGS_CACHE_KEY);
+        const existingLogs: Array<{
+          id: string;
+          family_id: string;
+          member_id: string;
+          habit_id: string;
+          log_date: string;
+        }> = cachedRaw ? JSON.parse(cachedRaw) : [];
+
+        const profileRaw = localStorage.getItem('sakeena_member_profile');
+        const parsedProfile = profileRaw ? JSON.parse(profileRaw) : null;
+        const localMemberId = parsedProfile?.memberId || 'local-user';
+        const localFamilyId = parsedProfile?.familyId || 'local-family';
+
+        const alreadyLoggedLocal = existingLogs.some(
+          (l) =>
+            l.member_id === localMemberId &&
+            l.habit_id === ZIKIR_HABIT_ID &&
+            l.log_date === todayDateStr
+        );
+
+        if (!alreadyLoggedLocal) {
+          const updatedLogs = [
+            ...existingLogs,
+            {
+              id: crypto.randomUUID(),
+              family_id: localFamilyId,
+              member_id: localMemberId,
+              habit_id: ZIKIR_HABIT_ID,
+              log_date: todayDateStr,
+            },
+          ];
+          localStorage.setItem(
+            TRACKER_LOGS_CACHE_KEY,
+            JSON.stringify(updatedLogs)
+          );
+        }
+
+        // 2. Sinkronkan ke Supabase jika pengguna login
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (user) {
+          const { data: member } = await supabase
+            .from('family_members')
+            .select('family_id')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (member?.family_id) {
+            await supabase.from('sakeena_habit_logs').upsert(
+              {
+                family_id: member.family_id,
+                member_id: user.id,
+                habit_id: ZIKIR_HABIT_ID,
+                log_date: todayDateStr,
+                note: `Selesai membaca ${sectionLabel}`,
+              },
+              { onConflict: 'member_id,habit_id,log_date' }
+            );
+          }
+        }
+
+        showToast(
+          `MasyaAllah, ${sectionLabel} selesai & tercatat di Sakeena Tracker!`
+        );
+      } catch {
+        // Tetap aman jika offline; cache lokal sudah tersimpan
+        showToast(`${sectionLabel} selesai & tersimpan secara lokal`);
+      }
+    },
+    [todayDateStr, showToast]
+  );
 
   useEffect(() => {
     setActiveSection(getInitialSectionByHour());
@@ -140,7 +240,7 @@ export default function ZikirPagiPetangPage() {
         minute: '2-digit',
         hour12: false,
       });
-      const dateStr = now.toISOString().split('T')[0];
+      const dateStr = getLocalDateStr(now);
 
       const triggers: Array<{
         enabled: boolean;
@@ -207,6 +307,23 @@ export default function ZikirPagiPetangPage() {
     const updated = { ...counts, [item.id]: clamped };
     setCounts(updated);
     localStorage.setItem(todayKey, JSON.stringify(updated));
+
+    // Cek apakah seluruh item di section 'pagi' atau 'petang' telah selesai dibaca
+    if (
+      clamped >= item.repeatCount &&
+      (item.section === 'pagi' || item.section === 'petang')
+    ) {
+      const sectionItems = ZIKIR_24_JAM_DATA.filter(
+        (z) => z.section === item.section
+      );
+      const isAllSectionCompleted =
+        sectionItems.length > 0 &&
+        sectionItems.every((z) => (updated[z.id] || 0) >= z.repeatCount);
+
+      if (isAllSectionCompleted) {
+        syncZikirCompletionToTracker(item.section);
+      }
+    }
   };
 
   const handleResetSectionProgress = () => {
@@ -296,7 +413,7 @@ export default function ZikirPagiPetangPage() {
       {/* Toast Feedback */}
       {toastMsg && (
         <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+          <Check className="h-3.5 w-3.5 text-emerald-200 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -410,14 +527,24 @@ export default function ZikirPagiPetangPage() {
               “Ingatlah, hanya dengan mengingat Allah hati menjadi tenteram.”
               (QS. Ar-Ra&apos;d: 28)
             </p>
-            <button
-              type="button"
-              onClick={() => setShowReminderModal(true)}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-medium text-white border border-white/15 transition-colors cursor-pointer"
-            >
-              <Clock className="h-3 w-3" />
-              <span>{activeReminderSummary}</span>
-            </button>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReminderModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-medium text-white border border-white/15 transition-colors cursor-pointer"
+              >
+                <Clock className="h-3 w-3" />
+                <span>{activeReminderSummary}</span>
+              </button>
+
+              <Link
+                href="/tracker"
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-200/20 hover:bg-emerald-200/30 px-3 py-1 text-[11px] font-medium text-emerald-50 border border-emerald-200/25 transition-colors"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>Terhubung ke Sakeena Tracker</span>
+              </Link>
+            </div>
           </div>
 
           <div className="flex items-center gap-3 rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 px-4 py-3 shrink-0">

@@ -1,33 +1,53 @@
 import type { Metadata, Viewport } from 'next';
+import localFont from 'next/font/local';
 import './globals.css';
 
-import { Plus_Jakarta_Sans, Scheherazade_New, Amiri } from 'next/font/google';
-import './globals.css';
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
+const jakarta = localFont({
+  src: '../../public/fonts/PlusJakartaSans-Variable.ttf',
   variable: '--font-sans',
+  display: 'swap',
 });
 
 // Gaya Mushaf Utsmani (harakat sangat jelas, lapang, nyaman untuk tadarus & zikir)
-const scheherazade = Scheherazade_New({
-  subsets: ['arabic'],
-  weight: ['400', '700'],
+const scheherazade = localFont({
+  src: [
+    {
+      path: '../../public/fonts/ScheherazadeNew-Regular.ttf',
+      weight: '400',
+      style: 'normal',
+    },
+    {
+      path: '../../public/fonts/ScheherazadeNew-Bold.ttf',
+      weight: '700',
+      style: 'normal',
+    },
+  ],
   variable: '--font-arabic-uthmani',
   display: 'swap',
 });
 
 // Gaya Naskh Klasik (sangat dekat dengan Traditional Arabic)
-const amiri = Amiri({
-  subsets: ['arabic'],
-  weight: ['400', '700'],
+const amiri = localFont({
+  src: [
+    {
+      path: '../../public/fonts/Amiri-Regular.ttf',
+      weight: '400',
+      style: 'normal',
+    },
+    {
+      path: '../../public/fonts/Amiri-Bold.ttf',
+      weight: '700',
+      style: 'normal',
+    },
+  ],
   variable: '--font-arabic-naskh',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
   title: 'Sakeena — Ruang Keluarga Digital',
-  description: 'Kelola keuangan, menu harian, jadwal, dan kebutuhan belanja keluarga.',
+  description:
+    'Kelola keuangan, menu harian, jadwal, dan kebutuhan belanja keluarga.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,

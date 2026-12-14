@@ -20,6 +20,7 @@ import {
   DEFAULT_BUDGET_POCKETS,
   getFamilyActivePockets,
 } from '@/config/budgetPockets';
+import SakeenaTrackerWidget from '@/components/tracker/SakeenaTrackerWidget';
 import {
   BookHeart,
   BookMarked,
@@ -54,6 +55,7 @@ import {
   Headphones,
   Pin,
   Sparkles,
+  Sprout,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -118,6 +120,15 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     href: '/zikir',
     icon: BookOpenCheck,
     bg: 'bg-[#4E7A6D]',
+  },
+  {
+    id: 'tracker',
+    label: 'Jejak Sakinah',
+    shortMobile: 'Tracker',
+    desc: 'Ibadah, syukur & lencana',
+    href: '/tracker',
+    icon: Sprout,
+    bg: 'bg-[#2E594E]',
   },
   {
     id: 'ngaji',
@@ -224,11 +235,6 @@ function getIndonesianTimezoneAbbr(date: Date): string {
   return 'Lokal';
 }
 
-/**
- * Komponen Jam Digital Real-Time:
- * - Di Mobile: kompak di pojok kanan atas
- * - Di Tablet/Desktop: tampil penuh & seimbang di atas kartu prakiraan cuaca
- */
 function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop' }) {
   const [now, setNow] = useState<Date | null>(null);
 
@@ -426,7 +432,6 @@ export default function BerandaPage() {
     );
     setTotalMonthlyLimit(totalLimit);
 
-    // Muat preferensi shortcut tersemat milik anggota keluarga
     const savedShortcuts = localStorage.getItem(
       `sakeena_home_shortcuts_${parsed.memberId}`
     );
@@ -450,7 +455,6 @@ export default function BerandaPage() {
     setTimeout(() => setToastMsg(null), 2400);
   };
 
-  // Sesuaikan label & ikon modul Buku berdasarkan peran (Anak vs Dewasa)
   const resolvedShortcuts = useMemo(() => {
     const isKid = profile?.role === 'kid';
     return ALL_SHORTCUTS.map((item) => {
@@ -502,7 +506,6 @@ export default function BerandaPage() {
     );
   };
 
-  // Ambil detail prakiraan per jam & besok dari Open-Meteo
   const loadExtendedWeather = async () => {
     if (loadingExtendedWeather) return;
     setLoadingExtendedWeather(true);
@@ -1210,7 +1213,11 @@ export default function BerandaPage() {
           </section>
         </div>
 
+        {/* KOLOM KANAN BENTO: JEJAK SAKINAH + RINGKASAN KEUANGAN & BELANJA */}
         <div className="lg:col-span-5 space-y-6">
+          {/* Posisi Utama Widget Sakeena Tracker */}
+          <SakeenaTrackerWidget />
+
           <div className="grid grid-cols-2 lg:grid-cols-1 gap-3.5">
             <Link
               href="/keuangan"
@@ -1495,7 +1502,6 @@ export default function BerandaPage() {
                       </Link>
                     )}
 
-                    {/* Tombol Pin / Unpin dari Beranda */}
                     <button
                       type="button"
                       onClick={() => handleTogglePinShortcut(item.id)}
@@ -1550,7 +1556,6 @@ export default function BerandaPage() {
               </button>
             </div>
 
-            {/* Tab Per Jam vs Besok */}
             <div className="mt-3.5 inline-flex w-full rounded-xl bg-[#F5F3EE] p-1">
               <button
                 type="button"

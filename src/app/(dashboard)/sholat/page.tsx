@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Coordinates,
@@ -8,11 +8,14 @@ import {
   PrayerTimes,
   SunnahTimes,
 } from 'adhan';
+import { supabase } from '@/lib/supabase/client';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bell,
   BellOff,
   BookOpenCheck,
+  Check,
   Clock,
   Compass,
   MapPin,
@@ -23,7 +26,6 @@ import {
   Sunrise,
   Sunset,
   Volume2,
-  Check,
 } from 'lucide-react';
 
 interface LocationInfo {
@@ -33,7 +35,14 @@ interface LocationInfo {
   isFallback: boolean;
 }
 
-type PrayerKey = 'imsak' | 'fajr' | 'sunrise' | 'dhuhr' | 'asr' | 'maghrib' | 'isha';
+type PrayerKey =
+  | 'imsak'
+  | 'fajr'
+  | 'sunrise'
+  | 'dhuhr'
+  | 'asr'
+  | 'maghrib'
+  | 'isha';
 
 interface PrayerScheduleItem {
   key: PrayerKey;
@@ -46,6 +55,7 @@ interface PrayerScheduleItem {
 
 interface DeviceOrientationEventWithWebkit extends DeviceOrientationEvent {
   webkitCompassHeading?: number;
+  webkitCompassAccuracy?: number;
 }
 
 const LOCATION_CACHE_KEY = 'sakeena_prayer_location_v1';
@@ -115,6 +125,13 @@ function formatTime24(date: Date): string {
   });
 }
 
+function getLocalDateKey(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 function formatCountdown(ms: number): string {
   if (ms <= 0) return '00:00:00';
   const totalSec = Math.floor(ms / 1000);
@@ -122,6 +139,92 @@ function formatCountdown(ms: number): string {
   const mins = Math.floor((totalSec % 3600) / 60);
   const secs = totalSec % 60;
   return [hrs, mins, secs].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
+function getScreenOrientationAngle(): number {
+  if (typeof window === 'undefined') return 0;
+  if (window.screen?.orientation?.angle !== undefined) {
+    return window.screen.orientation.angle;
+  }
+  const legacyOrientation = (window as unknown as { orientation?: number })
+    .orientation;
+  return typeof legacyOrientation === 'number' ? legacyOrientation : 0;
+}
+
+// Interpolasi sudut terpendek agar tidak loncat 359° -> 0°
+function smoothAngle(prev: number | null, next: number, alpha = 0.22): number {
+  const normalizedNext = ((next % 360) + 360) % 360;
+  if (prev === null) return normalizedNext;
+  const delta = ((normalizedNext - prev + 540) % 360) - 180;
+  return (prev + alpha * delta + 360) % 360;
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+async function syncPrayerPushSubscription(): Promise<boolean> {
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    return false;
+  }
+
+  const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+  if (!vapidPublicKey) return false;
+
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return false;
+
+    const { data: member } = await supabase
+      .from('family_members')
+      .select('family_id')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (!member?.family_id) return false;
+
+    const reg = await navigator.serviceWorker.ready;
+    let subscription = await reg.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      });
+    }
+
+    const subJson = subscription.toJSON();
+    if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+      return false;
+    }
+
+    const { error } = await supabase.from('push_subscriptions').upsert(
+      {
+        family_id: member.family_id,
+        member_id: user.id,
+        endpoint: subJson.endpoint,
+        p256dh: subJson.keys.p256dh,
+        auth: subJson.keys.auth,
+      },
+      { onConflict: 'endpoint' }
+    );
+
+    return !error;
+  } catch {
+    return false;
+  }
 }
 
 function getPrayerIcon(key: PrayerKey, isNext: boolean) {
@@ -149,18 +252,24 @@ export default function JadwalSholatPage() {
     useState<Record<PrayerKey, boolean>>(DEFAULT_NOTIF_PREFS);
   const [notifPermission, setNotifPermission] =
     useState<NotificationPermission>('default');
+  const [pushSynced, setPushSynced] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // State Kompas Kiblat Interaktif
+  // State Kompas Kiblat Interaktif (dengan low-pass filter & source lock)
   const [compassActive, setCompassActive] = useState<boolean>(false);
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
+  const [compassWarning, setCompassWarning] = useState<string | null>(null);
 
-  const showToast = (msg: string) => {
+  const smoothedHeadingRef = useRef<number | null>(null);
+  const hasAbsoluteSourceRef = useRef<boolean>(false);
+  const lastSampleTsRef = useRef<number>(0);
+
+  const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2400);
-  };
+    setTimeout(() => setToastMsg(null), 2600);
+  }, []);
 
-  // Timer detik untuk hitung mundur & pengecekan trigger notifikasi otomatis
+  // Timer detik untuk hitung mundur & trigger notifikasi
   useEffect(() => {
     const interval = setInterval(() => {
       setNow(new Date());
@@ -168,11 +277,14 @@ export default function JadwalSholatPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // Muat preferensi notifikasi & izin browser
+  // Muat preferensi notifikasi & sinkronkan Web Push jika sudah diizinkan
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if ('Notification' in window) {
       setNotifPermission(Notification.permission);
+      if (Notification.permission === 'granted') {
+        syncPrayerPushSubscription().then(setPushSynced);
+      }
     }
     const savedPrefs = localStorage.getItem(NOTIF_PREFS_KEY);
     if (savedPrefs) {
@@ -184,37 +296,104 @@ export default function JadwalSholatPage() {
     }
   }, []);
 
-  // Listener sensor kompas perangkat saat mode kompas diaktifkan
+  // Listener sensor kompas terkalibrasi (mengutamakan absolute magnetometer + low-pass filter)
   useEffect(() => {
     if (!compassActive || typeof window === 'undefined') return;
 
-    const handleOrientation = (event: Event) => {
-      const e = event as DeviceOrientationEventWithWebkit;
-      let heading: number | null = null;
+    smoothedHeadingRef.current = null;
+    hasAbsoluteSourceRef.current = false;
+    setCompassWarning(null);
 
-      if (typeof e.webkitCompassHeading === 'number') {
-        // iOS Safari
-        heading = e.webkitCompassHeading;
-      } else if (typeof e.alpha === 'number') {
-        // Android Chrome / WebView
-        heading = (360 - e.alpha) % 360;
+    const noSensorTimer = setTimeout(() => {
+      if (smoothedHeadingRef.current === null) {
+        setCompassWarning(
+          'Sensor kompas tidak merespons. Pastikan lokasi/sensor perangkat aktif atau gerakkan HP membentuk angka 8.'
+        );
       }
+    }, 2500);
 
-      if (heading !== null && !Number.isNaN(heading)) {
-        setDeviceHeading(Math.round(heading));
+    const processReading = (rawHeading: number, isAbsolute: boolean) => {
+      // Abaikan event relatif jika perangkat sudah menyediakan sensor absolut
+      if (!isAbsolute && hasAbsoluteSourceRef.current) return;
+      if (isAbsolute) hasAbsoluteSourceRef.current = true;
+
+      // Batasi refresh maksimal ~20 FPS (50ms) agar CPU ringan & jarum halus
+      const ts = performance.now();
+      if (ts - lastSampleTsRef.current < 50) return;
+      lastSampleTsRef.current = ts;
+
+      const screenAngle = getScreenOrientationAngle();
+      const compensated = (rawHeading + screenAngle + 360) % 360;
+      const filtered = smoothAngle(smoothedHeadingRef.current, compensated, 0.22);
+      smoothedHeadingRef.current = filtered;
+
+      clearTimeout(noSensorTimer);
+      setCompassWarning(null);
+      setDeviceHeading(Math.round(filtered));
+    };
+
+    const handleAbsoluteOrientation = (event: Event) => {
+      const e = event as DeviceOrientationEventWithWebkit;
+      if (typeof e.alpha === 'number' && !Number.isNaN(e.alpha)) {
+        const heading = (360 - e.alpha) % 360;
+        processReading(heading, true);
       }
     };
 
-    window.addEventListener('deviceorientationabsolute', handleOrientation, true);
-    window.addEventListener('deviceorientation', handleOrientation, true);
+    const handleStandardOrientation = (event: Event) => {
+      const e = event as DeviceOrientationEventWithWebkit;
+      if (typeof e.webkitCompassHeading === 'number') {
+        // iOS Safari (sudah otomatis terkompensasi utara magnetik)
+        if (
+          typeof e.webkitCompassAccuracy === 'number' &&
+          e.webkitCompassAccuracy > 35
+        ) {
+          setCompassWarning(
+            'Akurasi kompas rendah. Gerakkan HP membentuk angka 8 menjauh dari logam/magnet.'
+          );
+        }
+        processReading(e.webkitCompassHeading, true);
+      } else if (
+        e.absolute === true &&
+        typeof e.alpha === 'number' &&
+        !Number.isNaN(e.alpha)
+      ) {
+        const heading = (360 - e.alpha) % 360;
+        processReading(heading, true);
+      } else if (
+        typeof e.alpha === 'number' &&
+        !Number.isNaN(e.alpha) &&
+        !hasAbsoluteSourceRef.current
+      ) {
+        // Fallback hanya jika perangkat sama sekali tidak punya sensor absolut
+        const heading = (360 - e.alpha) % 360;
+        processReading(heading, false);
+      }
+    };
+
+    window.addEventListener(
+      'deviceorientationabsolute',
+      handleAbsoluteOrientation,
+      true
+    );
+    window.addEventListener(
+      'deviceorientation',
+      handleStandardOrientation,
+      true
+    );
 
     return () => {
+      clearTimeout(noSensorTimer);
       window.removeEventListener(
         'deviceorientationabsolute',
-        handleOrientation,
+        handleAbsoluteOrientation,
         true
       );
-      window.removeEventListener('deviceorientation', handleOrientation, true);
+      window.removeEventListener(
+        'deviceorientation',
+        handleStandardOrientation,
+        true
+      );
     };
   }, [compassActive]);
 
@@ -240,7 +419,7 @@ export default function JadwalSholatPage() {
     }
 
     setCompassActive(true);
-    showToast('Kompas aktif. Posisikan HP mendatar.');
+    showToast('Kompas aktif. Posisikan HP mendatar & jauh dari logam.');
   };
 
   const detectLocation = useCallback((forceFresh = false) => {
@@ -302,7 +481,7 @@ export default function JadwalSholatPage() {
       () => {
         setDetectingLoc(false);
       },
-      { enableHighAccuracy: false, timeout: 7000, maximumAge: 300000 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 300000 }
     );
   }, []);
 
@@ -320,7 +499,6 @@ export default function JadwalSholatPage() {
     const todayPrayers = new PrayerTimes(coords, now, params);
     const sunnah = new SunnahTimes(todayPrayers);
 
-    // Imsak = 10 menit sebelum Subuh
     const imsakTime = new Date(todayPrayers.fajr.getTime() - 10 * 60 * 1000);
 
     const list: PrayerScheduleItem[] = [
@@ -382,10 +560,8 @@ export default function JadwalSholatPage() {
       },
     ];
 
-    // Cari waktu sholat berikutnya
     let upcoming = list.find((item) => item.time.getTime() > now.getTime());
 
-    // Jika sudah lewat Isya, target berikutnya adalah Subuh esok hari
     if (!upcoming) {
       const tomorrow = new Date(now);
       tomorrow.setDate(tomorrow.getDate() + 1);
@@ -427,23 +603,25 @@ export default function JadwalSholatPage() {
     return (qiblaDirection - deviceHeading + 360) % 360;
   }, [deviceHeading, qiblaDirection]);
 
-  // Cek apakah HP sudah lurus menghadap kiblat (toleransi ±4°)
+  // Cek apakah HP sudah lurus menghadap kiblat (toleransi ±5°)
   const isFacingQibla = useMemo(() => {
     if (deviceHeading === null) return false;
     const diff = Math.abs(((qiblaDirection - deviceHeading + 540) % 360) - 180);
-    return diff <= 4;
+    return diff <= 5;
   }, [deviceHeading, qiblaDirection]);
 
-  // Trigger otomatis notifikasi browser/SW tepat saat masuk menit sholat yang diaktifkan
+  // Trigger notifikasi saat tab/aplikasi aktif (jendela 60 detik agar tidak terlewat)
   useEffect(() => {
     if (notifPermission !== 'granted') return;
 
-    const currentHHMM = formatTime24(now);
-    const todayDateStr = now.toISOString().split('T')[0];
+    const todayDateStr = getLocalDateKey(now);
+    const nowMs = now.getTime();
 
     for (const item of scheduleList) {
       if (!notifPrefs[item.key]) continue;
-      if (item.formatted === currentHHMM && now.getSeconds() === 0) {
+      const diffMs = nowMs - item.time.getTime();
+
+      if (diffMs >= 0 && diffMs < 60 * 1000) {
         const flagKey = `sakeena_adzan_sent_${todayDateStr}_${item.key}`;
         if (localStorage.getItem(flagKey)) continue;
         localStorage.setItem(flagKey, '1');
@@ -451,15 +629,21 @@ export default function JadwalSholatPage() {
         const title = `Waktu ${item.label} Telah Tiba • Sakeena`;
         const body = `Saatnya menunaikan sholat ${item.label} (${item.formatted}) untuk wilayah ${location.label}.`;
 
+        if ('vibrate' in navigator) {
+          navigator.vibrate([120, 60, 120]);
+        }
+
         if ('serviceWorker' in navigator) {
           navigator.serviceWorker.ready
             .then((reg) =>
               reg.showNotification(title, {
                 body,
                 icon: '/icons/icon-192x192.png',
-                tag: `prayer-${todayDateStr}-${item.key}`,
+                badge: '/icons/icon-192x192.png',
+                tag: `sakeena-prayer-${todayDateStr}-${item.key}`,
+                renotify: true,
                 data: { url: '/sholat' },
-              })
+              } as NotificationOptions)
             )
             .catch(() => new Notification(title, { body }));
         } else {
@@ -486,6 +670,9 @@ export default function JadwalSholatPage() {
       return;
     }
 
+    const synced = await syncPrayerPushSubscription();
+    setPushSynced(synced);
+
     const updated = {
       ...notifPrefs,
       [item.key]: !notifPrefs[item.key],
@@ -494,7 +681,7 @@ export default function JadwalSholatPage() {
     localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(updated));
     showToast(
       updated[item.key]
-        ? `Pengingat ${item.label} diaktifkan`
+        ? `Pengingat ${item.label} aktif${synced ? ' (Background Push siap)' : ''}`
         : `Pengingat ${item.label} dimatikan`
     );
   };
@@ -511,8 +698,13 @@ export default function JadwalSholatPage() {
       return;
     }
 
+    const synced = await syncPrayerPushSubscription();
+    setPushSynced(synced);
+
     const title = `Tes Pengingat ${nextPrayer.label} • Sakeena`;
-    const body = `Notifikasi waktu sholat untuk wilayah ${location.label} aktif dan siap digunakan.`;
+    const body = synced
+      ? `Notifikasi sholat wilayah ${location.label} aktif (berjalan di latar belakang maupun saat aplikasi dibuka).`
+      : `Notifikasi waktu sholat wilayah ${location.label} aktif.`;
 
     if ('serviceWorker' in navigator) {
       try {
@@ -520,10 +712,16 @@ export default function JadwalSholatPage() {
         await reg.showNotification(title, {
           body,
           icon: '/icons/icon-192x192.png',
+          badge: '/icons/icon-192x192.png',
           tag: 'sakeena-prayer-test',
+          renotify: true,
           data: { url: '/sholat' },
-        });
-        showToast('Notifikasi uji coba dikirim');
+        } as NotificationOptions);
+        showToast(
+          synced
+            ? 'Notifikasi uji dikirim (Web Push terdaftar)'
+            : 'Notifikasi uji dikirim'
+        );
         return;
       } catch {
         // Fallback ke Notification API standar
@@ -654,6 +852,13 @@ export default function JadwalSholatPage() {
                 : 'Letakkan ponsel mendatar lalu aktifkan kompas untuk memutar jarum otomatis mengikuti arah hadap Anda.'}
             </p>
 
+            {compassWarning && (
+              <div className="inline-flex items-start gap-1.5 rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2 text-[11px] text-amber-800 text-left">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600" />
+                <span>{compassWarning}</span>
+              </div>
+            )}
+
             <div className="pt-1.5">
               {!compassActive ? (
                 <button
@@ -670,6 +875,7 @@ export default function JadwalSholatPage() {
                   onClick={() => {
                     setCompassActive(false);
                     setDeviceHeading(null);
+                    setCompassWarning(null);
                   }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-stone-200/70 px-3.5 py-2 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
                 >
@@ -681,14 +887,12 @@ export default function JadwalSholatPage() {
 
           {/* Dial Kompas Visual */}
           <div className="relative flex h-36 w-36 items-center justify-center shrink-0">
-            {/* Garis patokan atas (arah hadap HP) */}
             <div
               className={`absolute -top-1.5 h-3 w-1 rounded-full transition-colors ${
                 isFacingQibla ? 'bg-emerald-500' : 'bg-stone-400'
               }`}
             />
 
-            {/* Piringan Kompas */}
             <div
               className={`relative h-32 w-32 rounded-full border-2 flex items-center justify-center transition-colors ${
                 isFacingQibla
@@ -696,14 +900,14 @@ export default function JadwalSholatPage() {
                   : 'border-stone-200 bg-[#FAF8F5]'
               }`}
             >
-              {/* Label Mata Angin Statis Relatif Terhadap Piringan */}
+              {/* Label Mata Angin (tanpa CSS transition agar tidak berputar 360° saat melintasi Utara) */}
               <div
                 style={{
                   transform: `rotate(${
                     deviceHeading !== null ? -deviceHeading : 0
                   }deg)`,
                 }}
-                className="absolute inset-1.5 transition-transform duration-150 ease-out"
+                className="absolute inset-1.5 will-change-transform"
               >
                 <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-rose-600">
                   U
@@ -722,10 +926,9 @@ export default function JadwalSholatPage() {
               {/* Jarum Penunjuk Kiblat */}
               <div
                 style={{ transform: `rotate(${qiblaRelativeAngle}deg)` }}
-                className="relative h-24 w-24 flex items-center justify-center transition-transform duration-150 ease-out"
+                className="relative h-24 w-24 flex items-center justify-center will-change-transform"
               >
                 <div className="flex flex-col items-center">
-                  {/* Ikon Ka'bah kecil di ujung jarum */}
                   <div
                     className={`flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold shadow-xs ${
                       isFacingQibla
@@ -745,7 +948,6 @@ export default function JadwalSholatPage() {
                 </div>
               </div>
 
-              {/* Titik Poros Tengah */}
               <div className="absolute h-3 w-3 rounded-full bg-white border-2 border-[#3B665A]" />
             </div>
           </div>
@@ -754,16 +956,18 @@ export default function JadwalSholatPage() {
 
       {/* Daftar Waktu Sholat & Sakelar Notifikasi */}
       <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-3">
-        <div className="flex items-center justify-between pb-1">
+        <div className="flex items-center justify-between gap-2 pb-1">
           <div>
             <h2 className="text-base font-semibold text-stone-800">
               Waktu Sholat & Pengingat
             </h2>
             <p className="text-xs font-normal text-stone-500">
-              Ketuk ikon lonceng untuk mengaktifkan pengingat adzan
+              {pushSynced
+                ? 'Background Push aktif — notifikasi tetap masuk meski aplikasi ditutup'
+                : 'Ketuk ikon lonceng untuk mengaktifkan pengingat adzan'}
             </p>
           </div>
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 bg-[#F3F1EC] px-2.5 py-1 rounded-full">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 bg-[#F3F1EC] px-2.5 py-1 rounded-full shrink-0">
             <Clock className="h-3 w-3" />
             <span>Kemenag RI</span>
           </span>
@@ -786,7 +990,9 @@ export default function JadwalSholatPage() {
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`flex h-9 w-9 items-center justify-center rounded-xl shrink-0 ${
-                      isNext ? 'bg-white/15' : 'bg-white border border-stone-200/70'
+                      isNext
+                        ? 'bg-white/15'
+                        : 'bg-white border border-stone-200/70'
                     }`}
                   >
                     {getPrayerIcon(item.key, isNext)}
