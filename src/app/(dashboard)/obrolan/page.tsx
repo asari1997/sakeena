@@ -1696,7 +1696,7 @@ export default function ObrolanKeluargaPage() {
       {pendingPhotoDataUrl && (
         <div
           onClick={() => setPendingPhotoDataUrl(null)}
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-stone-950/65 backdrop-blur-xs p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-4"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-stone-950/65 backdrop-blur-xs p-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:pb-4"
         >
           <form
             onSubmit={handleConfirmSendPhoto}

@@ -754,7 +754,7 @@ export default function PengaturanPage() {
 
   const handleLogout = () => {
     localStorage.removeItem('sakeena_member_profile');
-    router.push('/beranda');
+    router.push('/');
     router.refresh();
   };
 
@@ -974,8 +974,7 @@ export default function PengaturanPage() {
               ) : (
                 <div className="rounded-2xl bg-rose-50/70 border border-rose-200/80 p-3.5 space-y-2.5">
                   <p className="text-xs font-normal text-rose-900">
-                    Anda perlu memasukkan kode undangan keluarga lagi untuk masuk
-                    kembali. Lanjutkan?
+                    Yakin ingin keluar dari perangkat ini?
                   </p>
                   <div className="flex items-center justify-end gap-2">
                     <button

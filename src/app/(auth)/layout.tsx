@@ -1,5 +1,37 @@
 import Link from 'next/link';
-import { Sparkles, CheckCircle2, ShieldCheck, WifiOff } from 'lucide-react';
+import { CheckCircle2, ShieldCheck, WifiOff } from 'lucide-react';
+
+function BrandMark({
+  sizeClass = 'h-11 w-11',
+  frameClass = 'bg-[#2F574D] border-emerald-300/25 shadow-sm',
+}: {
+  sizeClass?: string;
+  frameClass?: string;
+}) {
+  const maskStyle: React.CSSProperties = {
+    WebkitMaskImage: "url('/icons/icon-192x192.png')",
+    maskImage: "url('/icons/icon-192x192.png')",
+    WebkitMaskRepeat: 'no-repeat',
+    maskRepeat: 'no-repeat',
+    WebkitMaskPosition: 'center',
+    maskPosition: 'center',
+    WebkitMaskSize: 'contain',
+    maskSize: 'contain',
+  };
+
+  return (
+    <div
+      className={`flex items-center justify-center rounded-2xl border p-2 overflow-hidden shrink-0 transition-transform ${sizeClass} ${frameClass}`}
+    >
+      <div
+        aria-label="Logo Sakeena"
+        role="img"
+        style={maskStyle}
+        className="h-full w-full bg-white scale-110"
+      />
+    </div>
+  );
+}
 
 export default function AuthLayout({
   children,
@@ -16,10 +48,11 @@ export default function AuthLayout({
 
         {/* Logo */}
         <div className="relative z-10">
-          <Link href="/" className="inline-flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 backdrop-blur-md border border-white/20 text-teal-200">
-              <Sparkles className="h-5 w-5" />
-            </div>
+          <Link href="/" className="inline-flex items-center gap-3 group">
+            <BrandMark
+              sizeClass="h-12 w-12"
+              frameClass="bg-[#234E42] border-emerald-200/30 shadow-md group-hover:bg-[#1E4339]"
+            />
             <span className="text-2xl font-bold tracking-tight text-white">
               Sakeena
             </span>
@@ -67,14 +100,15 @@ export default function AuthLayout({
       </div>
 
       {/* Panel Kanan: Area Form Terpusat & Rapi */}
-      <div className="flex-1 lg:col-span-7 xl:col-span-6 flex flex-col justify-center items-center px-4 py-10 sm:px-8">
+      <div className="flex-1 lg:col-span-7 xl:col-span-6 flex flex-col justify-center items-center px-4 py-8 sm:py-10 sm:px-8">
         {/* Header Logo Khusus Mobile & Tablet */}
-        <div className="lg:hidden mb-6 text-center">
+        <div className="lg:hidden mb-5 text-center">
           <Link href="/" className="inline-flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <span className="text-2xl font-bold tracking-tight text-stone-900">
+            <BrandMark
+              sizeClass="h-11 w-11"
+              frameClass="bg-[#2F574D] border-[#23423A]/20 shadow-sm"
+            />
+            <span className="text-xl font-bold tracking-tight text-stone-900">
               Sakeena
             </span>
           </Link>

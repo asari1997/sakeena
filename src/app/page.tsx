@@ -19,11 +19,19 @@ import {
   MessageSquareHeart,
   CheckCheck,
   Compass,
+  Download,
+  Share,
+  X,
 } from 'lucide-react';
 
 interface CachedProfile {
   familyName: string;
   fullName: string;
+}
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
 const ONBOARDING_SLIDES = [
@@ -74,7 +82,7 @@ const ONBOARDING_SLIDES = [
     titleHighlight: 'Ruang Keluarga',
     titleLine2: 'Anda',
     subtitle:
-      'Buat ruang keluarga baru dalam 30 detik atau gabung memakai kode undangan dari pasangan.',
+      'Instal aplikasi ke layar utama lalu buat ruang keluarga baru atau gabung memakai kode undangan.',
     previewType: 'brand' as const,
   },
 ];
@@ -83,6 +91,14 @@ export default function AppLaunchPage() {
   const router = useRouter();
   const [cachedProfile, setCachedProfile] = useState<CachedProfile | null>(null);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
+
+  // State PWA Install
+  const [deferredPrompt, setDeferredPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(false);
+  const [isIosSafari, setIsIosSafari] = useState<boolean>(false);
+  const [showInstallSheet, setShowInstallSheet] = useState<boolean>(false);
+  const [isInstalling, setIsInstalling] = useState<boolean>(false);
 
   const touchStartX = useRef<number | null>(null);
   const touchEndX = useRef<number | null>(null);
@@ -96,7 +112,73 @@ export default function AppLaunchPage() {
         localStorage.removeItem('sakeena_member_profile');
       }
     }
-  }, []);
+
+    // Deteksi apakah sudah berjalan sebagai PWA terinstal
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean })
+        .standalone === true;
+    setIsStandalone(standalone);
+
+    // Deteksi iOS
+    const ua = window.navigator.userAgent.toLowerCase();
+    const ios = /iphone|ipad|ipod/.test(ua);
+    setIsIosSafari(ios && !standalone);
+
+    // Tangkap event native install prompt (Chrome/Edge/Android)
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+
+    const handleAppInstalled = () => {
+      setDeferredPrompt(null);
+      setIsStandalone(true);
+      setShowInstallSheet(false);
+      router.push('/register');
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, [router]);
+
+  const handleStartClick = async () => {
+    // Jika sudah di dalam aplikasi PWA, langsung ke halaman register
+    if (isStandalone) {
+      router.push('/register');
+      return;
+    }
+
+    // Jika browser menyediakan native install prompt, picu langsung
+    if (deferredPrompt) {
+      try {
+        setIsInstalling(true);
+        await deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        setDeferredPrompt(null);
+        setIsInstalling(false);
+
+        if (outcome === 'accepted') {
+          router.push('/register');
+        } else {
+          // Jika dibatalkan, tawarkan opsi pasang ulang atau tetap daftar di browser
+          setShowInstallSheet(true);
+        }
+      } catch {
+        setIsInstalling(false);
+        router.push('/register');
+      }
+      return;
+    }
+
+    // Jika di iOS atau prompt native belum muncul, tampilkan panduan pasang ke Home Screen
+    setShowInstallSheet(true);
+  };
 
   const totalSlides = ONBOARDING_SLIDES.length;
   const isLastSlide = currentIndex === totalSlides - 1;
@@ -141,11 +223,10 @@ export default function AppLaunchPage() {
       <div className="absolute top-16 left-1/2 -translate-x-1/2 h-72 w-72 rounded-full bg-[#3B665A]/15 blur-3xl pointer-events-none" />
       <div className="absolute bottom-16 right-10 h-64 w-64 rounded-full bg-emerald-400/10 blur-3xl pointer-events-none" />
 
-      {/* Kontainer Responsif: Single Canvas di Mobile, Clean Two-Column Showcase di Desktop */}
+      {/* Kontainer Responsif */}
       <div className="relative z-10 w-full h-full max-w-md lg:max-w-5xl lg:h-[620px] mx-auto px-5 pt-6 pb-6 lg:p-12 flex flex-col justify-between lg:grid lg:grid-cols-12 lg:gap-12 lg:items-center lg:bg-white/80 lg:backdrop-blur-xl lg:rounded-[2.5rem] lg:border lg:border-white lg:shadow-[0_24px_60px_-15px_rgba(45,82,72,0.14)]">
-        {/* KOLOM KIRI / ATAS: Top Pill + Center Framed App Visual */}
+        {/* KOLOM KIRI / ATAS */}
         <div className="lg:col-span-6 flex flex-col items-center justify-between lg:justify-center h-[52%] lg:h-full">
-          {/* Top Floating Pill Badge */}
           <div className="flex items-center justify-center w-full lg:mb-8">
             <div className="inline-flex items-center gap-2.5 rounded-full bg-white/95 px-4 py-2 shadow-sm shadow-stone-900/5 border border-stone-200/75">
               <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#3B665A] text-white">
@@ -169,11 +250,9 @@ export default function AppLaunchPage() {
             </div>
           </div>
 
-          {/* Center Framed Card */}
           <div className="my-auto w-full flex items-center justify-center">
             <div className="p-2.5 rounded-[2.25rem] bg-white/60 border border-white shadow-[0_20px_45px_-15px_rgba(45,82,72,0.16)] transition-all duration-300">
               <div className="w-[270px] h-[235px] sm:w-[300px] sm:h-[255px] rounded-[1.75rem] bg-gradient-to-br from-[#E6F0EC] via-[#EFF5F2] to-[#DCE8E3] border border-[#3B665A]/10 p-5 flex flex-col justify-center items-center relative overflow-hidden">
-                {/* Visual 1: Keranjang & Pusat Keluarga */}
                 {activeSlide.previewType === 'cart' && (
                   <div className="w-full space-y-2.5">
                     <div className="flex items-center justify-between px-1">
@@ -213,7 +292,6 @@ export default function AppLaunchPage() {
                   </div>
                 )}
 
-                {/* Visual 2: Jadwal Sholat & Zikir 24 Jam */}
                 {activeSlide.previewType === 'ibadah' && (
                   <div className="w-full space-y-2.5">
                     <div className="rounded-2xl bg-gradient-to-r from-[#3B665A] to-[#568476] p-3 text-white shadow-xs">
@@ -250,13 +328,12 @@ export default function AppLaunchPage() {
                         lang="ar"
                         className="font-arabic text-right text-sm text-stone-800 leading-relaxed"
                       >
-                        أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ
+                        أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ
                       </p>
                     </div>
                   </div>
                 )}
 
-                {/* Visual 3: Obrolan Keluarga Realtime */}
                 {activeSlide.previewType === 'chat' && (
                   <div className="w-full space-y-2">
                     <div className="flex items-center justify-between px-1">
@@ -294,7 +371,6 @@ export default function AppLaunchPage() {
                   </div>
                 )}
 
-                {/* Visual 4: Pos Keuangan, Menu & Tugas Anak */}
                 {activeSlide.previewType === 'finance_schedule' && (
                   <div className="w-full space-y-2.5">
                     <div className="rounded-2xl bg-white/95 p-3 shadow-xs border border-white space-y-2">
@@ -339,17 +415,22 @@ export default function AppLaunchPage() {
                   </div>
                 )}
 
-                {/* Visual 5: Brand Emblem */}
                 {activeSlide.previewType === 'brand' && (
                   <div className="flex flex-col items-center text-center">
-                    <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-[#3B665A] to-[#28473F] text-white shadow-lg shadow-[#3B665A]/25">
-                      <Sparkles className="h-10 w-10" />
+                    <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-[#EBF3EF] border border-[#3B665A]/15 p-0.5 overflow-hidden shrink-0">
+                      <img
+                        src="/icons/icon-192x192.png"
+                        alt="Logo Sakeena"
+                        className="h-full w-full object-contain scale-110"
+                      />
                     </div>
                     <span className="mt-3 text-xs font-bold text-stone-800">
                       Sakeena SuperApp
                     </span>
                     <span className="text-[10px] text-[#3B665A] font-medium mt-0.5">
-                      Ibadah • Obrolan • Keuangan • Dapur
+                      {isStandalone
+                        ? 'Terinstal di Perangkat'
+                        : 'Ibadah • Obrolan • Keuangan • Dapur'}
                     </span>
                   </div>
                 )}
@@ -358,9 +439,8 @@ export default function AppLaunchPage() {
           </div>
         </div>
 
-        {/* KOLOM KANAN / BAWAH: Tipografi Bersih + Floating Pill Action Card */}
+        {/* KOLOM KANAN / BAWAH */}
         <div className="lg:col-span-6 flex flex-col justify-between lg:justify-center h-[48%] lg:h-full">
-          {/* Blok Tipografi */}
           <div className="text-center lg:text-left my-auto px-2 lg:px-0">
             <h1 className="text-[25px] sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-stone-800 leading-[1.18]">
               {activeSlide.titleLine1}{' '}
@@ -374,7 +454,6 @@ export default function AppLaunchPage() {
               {activeSlide.subtitle}
             </p>
 
-            {/* Indikator Slide Dots Minimalis */}
             <div className="mt-4 flex items-center justify-center lg:justify-start gap-1.5">
               {ONBOARDING_SLIDES.map((slide, idx) => (
                 <button
@@ -392,7 +471,6 @@ export default function AppLaunchPage() {
             </div>
           </div>
 
-          {/* Floating Bottom Action Card */}
           <div className="mt-4 lg:mt-8 rounded-[2rem] bg-white p-4 shadow-[0_12px_35px_-10px_rgba(0,0,0,0.07)] border border-stone-200/75">
             {cachedProfile ? (
               <>
@@ -418,15 +496,23 @@ export default function AppLaunchPage() {
               </>
             ) : isLastSlide ? (
               <>
-                <Link
-                  href="/register"
-                  className="w-full flex items-center justify-between rounded-full bg-gradient-to-r from-[#3B665A] via-[#487568] to-[#5B8A7C] p-2 text-white shadow-md shadow-[#3B665A]/20 hover:brightness-105 transition-all active:scale-[0.99]"
+                <button
+                  type="button"
+                  disabled={isInstalling}
+                  onClick={handleStartClick}
+                  className="w-full flex items-center justify-between rounded-full bg-gradient-to-r from-[#3B665A] via-[#487568] to-[#5B8A7C] p-2 text-white shadow-md shadow-[#3B665A]/20 hover:brightness-105 transition-all active:scale-[0.99] disabled:opacity-70 cursor-pointer"
                 >
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15">
-                    <Sparkles className="h-4 w-4 text-emerald-100" />
+                    <Download className="h-4 w-4 text-emerald-100" />
                   </span>
                   <span className="flex items-center gap-2 text-sm font-bold tracking-tight">
-                    <span>Mulai Sekarang</span>
+                    <span>
+                      {isInstalling
+                        ? 'Menyiapkan Aplikasi...'
+                        : isStandalone
+                        ? 'Mulai Sekarang'
+                        : 'Instal & Mulai'}
+                    </span>
                     <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-semibold">
                       Gratis
                     </span>
@@ -434,7 +520,7 @@ export default function AppLaunchPage() {
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#2F5249] shadow-xs">
                     <ArrowRight className="h-4 w-4" />
                   </span>
-                </Link>
+                </button>
 
                 <div className="mt-3 flex items-center justify-center gap-2 text-xs">
                   <span className="text-stone-400">
@@ -480,6 +566,82 @@ export default function AppLaunchPage() {
           </div>
         </div>
       </div>
+
+      {/* Modal / Sheet Panduan Instalasi (iOS atau jika prompt native belum muncul) */}
+      {showInstallSheet && (
+        <div
+          onClick={() => setShowInstallSheet(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-950/50 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-xl border border-stone-200/80 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#2F5249]">
+                  <Download className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-stone-800">
+                    Pasang Sakeena App
+                  </h2>
+                  <p className="text-[11px] text-stone-500">
+                    Daftar & gunakan langsung dari layar utama HP
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInstallSheet(false)}
+                className="p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {isIosSafari ? (
+              <div className="rounded-2xl bg-[#F8F7F4] p-3.5 text-xs text-stone-700 space-y-1.5">
+                <p className="font-semibold text-stone-800 flex items-center gap-1.5">
+                  <Share className="h-3.5 w-3.5 text-[#3B665A]" />
+                  <span>Langkah di iPhone / iPad (Safari):</span>
+                </p>
+                <p>1. Ketuk tombol <b>Share</b> di bilah bawah Safari.</p>
+                <p>
+                  2. Pilih <b>Add to Home Screen</b> (Tambah ke Layar Utama).
+                </p>
+                <p>
+                  3. Buka ikon <b>Sakeena</b> dari layar utama lalu daftar akun.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-stone-600 leading-relaxed">
+                Pasang aplikasi ke layar utama agar pengalaman registrasi,
+                notifikasi, dan akses offline berjalan mulus. Jika tombol
+                instal tidak muncul, pilih menu browser (⋮) lalu{' '}
+                <b>Install app / Add to Home screen</b>.
+              </p>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => router.push('/register')}
+                className="w-full rounded-2xl bg-[#2F574D] hover:bg-[#23423A] py-2.5 text-xs font-bold text-white transition-colors cursor-pointer"
+              >
+                Lanjut Daftar Sekarang
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowInstallSheet(false)}
+                className="w-full rounded-2xl bg-stone-100 hover:bg-stone-200/70 py-2 text-xs font-semibold text-stone-600 transition-colors cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

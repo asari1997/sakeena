@@ -131,7 +131,7 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
           'Seketika itu juga, Nabi Adam dan Hawa sadar telah berbuat salah. Mereka tidak mencari-cari alasan, melainkan menangis penuh penyesalan dan berdoa: "Ya Tuhan kami, kami telah menzalimi diri kami sendiri. Jika Engkau tidak mengampuni kami, niscaya kami termasuk orang yang merugi."',
         interactivePrompt:
           'Yuk tirukan kalimat memohon ampun kepada Allah: "Astaghfirullahal azhiim."',
-        imageUrl: '/audio/stories/nabi-adam-p5.webp',
+        imageUrl: '/images/stories/nabi-adam-p5.webp',
         imagePromptHint:
           'Soft twilight sky with gentle rain and a beam of warm hopeful light breaking through clouds over quiet hills, emotional watercolor storybook illustration',
         audioUrl: '/audio/storybook/nabi-adam-p5.mp3',
