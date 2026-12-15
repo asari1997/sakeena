@@ -6,6 +6,15 @@ import { Coordinates, CalculationMethod, PrayerTimes } from 'adhan';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+type PrayerKey =
+  | 'imsak'
+  | 'fajr'
+  | 'sunrise'
+  | 'dhuhr'
+  | 'asr'
+  | 'maghrib'
+  | 'isha';
+
 interface PushSubscriptionRow {
   id: string;
   family_id: string;
@@ -13,6 +22,10 @@ interface PushSubscriptionRow {
   endpoint: string;
   p256dh: string;
   auth: string;
+  lat?: number | null;
+  lon?: number | null;
+  location_label?: string | null;
+  prayer_prefs?: Record<string, boolean> | null;
 }
 
 type ReminderType =
@@ -21,6 +34,16 @@ type ReminderType =
   | 'prayer'
   | 'zikir_pagi'
   | 'zikir_petang';
+
+const DEFAULT_PRAYER_PREFS: Record<PrayerKey, boolean> = {
+  imsak: false,
+  fajr: true,
+  sunrise: false,
+  dhuhr: true,
+  asr: true,
+  maghrib: true,
+  isha: true,
+};
 
 function getJakartaTimeInfo() {
   const now = new Date();
@@ -50,13 +73,14 @@ function formatHHMMJakarta(date: Date): string {
   });
 }
 
-// Hitung jadwal sholat Kemenag RI (Fajr 20°, Isya 18°) - Default koordinat Sleman, DIY
-function getTodayPrayerWindow(
+// Hitung jadwal sholat Kemenag RI (Fajr 20°, Isya 18°) sesuai koordinat masing-masing perangkat
+function getDevicePrayerWindow(
   now: Date,
-  lat = -7.716,
-  lon = 110.355
+  lat: number,
+  lon: number,
+  prefs: Record<string, boolean>
 ): {
-  activePrayer: { key: string; label: string; timeStr: string } | null;
+  activePrayer: { key: PrayerKey; label: string; timeStr: string } | null;
   fajrStr: string;
   maghribStr: string;
 } {
@@ -66,8 +90,12 @@ function getTodayPrayerWindow(
   params.ishaAngle = 18;
 
   const times = new PrayerTimes(coords, now, params);
-  const prayers = [
+  const imsakTime = new Date(times.fajr.getTime() - 10 * 60 * 1000);
+
+  const prayers: { key: PrayerKey; label: string; time: Date }[] = [
+    { key: 'imsak', label: 'Imsak', time: imsakTime },
     { key: 'fajr', label: 'Subuh', time: times.fajr },
+    { key: 'sunrise', label: 'Terbit / Dhuha', time: times.sunrise },
     { key: 'dhuhr', label: 'Dzuhur', time: times.dhuhr },
     { key: 'asr', label: 'Ashar', time: times.asr },
     { key: 'maghrib', label: 'Maghrib', time: times.maghrib },
@@ -75,9 +103,11 @@ function getTodayPrayerWindow(
   ];
 
   const nowMs = now.getTime();
+  // Jendela 5 menit agar selaras dengan interval cron 1–5 menit tanpa terlewat
   const matched = prayers.find((p) => {
+    if (!prefs[p.key]) return false;
     const diffMs = nowMs - p.time.getTime();
-    return diffMs >= 0 && diffMs < 10 * 60 * 1000;
+    return diffMs >= 0 && diffMs < 5 * 60 * 1000;
   });
 
   return {
@@ -147,19 +177,11 @@ export async function GET(request: NextRequest) {
       reminderType = 'weekly';
     }
 
-    const prayerInfo = getTodayPrayerWindow(now);
-    if (reminderType === 'prayer' && !prayerInfo.activePrayer) {
-      return NextResponse.json({
-        ok: true,
-        type: 'prayer',
-        sent: 0,
-        message: 'Belum masuk jendela waktu sholat wajib.',
-      });
-    }
-
     const { data: subscriptions, error: subError } = await supabase
       .from('push_subscriptions')
-      .select('id, family_id, member_id, endpoint, p256dh, auth');
+      .select(
+        'id, family_id, member_id, endpoint, p256dh, auth, lat, lon, location_label, prayer_prefs'
+      );
 
     if (subError) {
       return NextResponse.json({ error: subError.message }, { status: 500 });
@@ -230,11 +252,22 @@ export async function GET(request: NextRequest) {
     }
 
     let sentCount = 0;
+    let skippedCount = 0;
     let failedCount = 0;
     const staleSubscriptionIds: string[] = [];
 
     await Promise.all(
       (subscriptions as PushSubscriptionRow[]).map(async (sub) => {
+        const lat = typeof sub.lat === 'number' ? sub.lat : -7.716;
+        const lon = typeof sub.lon === 'number' ? sub.lon : 110.355;
+        const locationLabel = sub.location_label || 'Sleman, Yogyakarta';
+        const prefs = {
+          ...DEFAULT_PRAYER_PREFS,
+          ...(sub.prayer_prefs || {}),
+        };
+
+        const prayerInfo = getDevicePrayerWindow(now, lat, lon, prefs);
+
         let payload: {
           title: string;
           body: string;
@@ -242,10 +275,14 @@ export async function GET(request: NextRequest) {
           url: string;
         };
 
-        if (reminderType === 'prayer' && prayerInfo.activePrayer) {
+        if (reminderType === 'prayer') {
+          if (!prayerInfo.activePrayer) {
+            skippedCount += 1;
+            return;
+          }
           payload = {
             title: `Waktu ${prayerInfo.activePrayer.label} (${prayerInfo.activePrayer.timeStr}) • Sakeena`,
-            body: `Telah masuk waktu sholat ${prayerInfo.activePrayer.label}. Mari tunaikan sholat tepat waktu.`,
+            body: `Telah masuk waktu sholat ${prayerInfo.activePrayer.label} untuk wilayah ${locationLabel}. Mari tunaikan sholat tepat waktu.`,
             tag: `sakeena-prayer-${todayStr}-${prayerInfo.activePrayer.key}`,
             url: '/sholat',
           };
@@ -332,8 +369,8 @@ export async function GET(request: NextRequest) {
       ok: true,
       date: todayStr,
       type: reminderType,
-      prayer: prayerInfo.activePrayer?.label || null,
       sent: sentCount,
+      skipped: skippedCount,
       failed: failedCount,
       cleaned: staleSubscriptionIds.length,
     });

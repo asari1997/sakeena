@@ -108,6 +108,18 @@ export const DEFAULT_BUDGET_POCKETS: BudgetPocketConfig[] = [
     allowInShopping: false,
     isSystemDefault: true,
   },
+  {
+    key: 'cicilan',
+    label: 'Cicilan & Hutang',
+    shortLabel: 'Cicilan',
+    description: 'Angsuran rumah, kendaraan, atau kewajiban tetap bulanan',
+    color: 'bg-amber-600',
+    bgLight: 'bg-amber-50',
+    textColor: 'text-amber-800',
+    defaultLimit: 1500000,
+    allowInShopping: false, // Tidak muncul di pilihan kategori daftar belanja
+    isSystemDefault: false,
+  },
 ];
 
 // Template Opsi Pemasukan & Pengeluaran Rutin Bawaan Aplikasi (User tinggal pilih/centang)

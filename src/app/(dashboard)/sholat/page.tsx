@@ -6,11 +6,9 @@ import {
   Coordinates,
   CalculationMethod,
   PrayerTimes,
-  SunnahTimes,
 } from 'adhan';
 import { supabase } from '@/lib/supabase/client';
 import {
-  AlertTriangle,
   ArrowLeft,
   Bell,
   BellOff,
@@ -107,11 +105,10 @@ function formatHijriIndonesian(date: Date): string {
       const year = parts.find((p) => p.type === 'year')?.value;
 
       if (day && monthNum >= 1 && monthNum <= 12 && year) {
-        const monthName = HIJRI_MONTHS_ID[monthNum - 1];
-        return `${day} ${monthName} ${year} H`;
+        return `${day} ${HIJRI_MONTHS_ID[monthNum - 1]} ${year} H`;
       }
     } catch {
-      // Coba kalender fallback berikutnya
+      // Coba kalender berikutnya
     }
   }
   return '';
@@ -132,7 +129,17 @@ function getLocalDateKey(date: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function formatCountdown(ms: number): string {
+function formatRemainingHuman(ms: number): string {
+  if (ms <= 0) return 'Memasuki waktu sholat';
+  const totalMin = Math.ceil(ms / 60000);
+  const hrs = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (hrs > 0 && mins > 0) return `Tersisa ${hrs} jam ${mins} menit`;
+  if (hrs > 0) return `Tersisa ${hrs} jam`;
+  return `Tersisa ${mins} menit`;
+}
+
+function formatCountdownClock(ms: number): string {
   if (ms <= 0) return '00:00:00';
   const totalSec = Math.floor(ms / 1000);
   const hrs = Math.floor(totalSec / 3600);
@@ -151,8 +158,7 @@ function getScreenOrientationAngle(): number {
   return typeof legacyOrientation === 'number' ? legacyOrientation : 0;
 }
 
-// Interpolasi sudut terpendek agar tidak loncat 359° -> 0°
-function smoothAngle(prev: number | null, next: number, alpha = 0.22): number {
+function smoothAngle(prev: number | null, next: number, alpha = 0.24): number {
   const normalizedNext = ((next % 360) + 360) % 360;
   if (prev === null) return normalizedNext;
   const delta = ((normalizedNext - prev + 540) % 360) - 180;
@@ -171,7 +177,10 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
-async function syncPrayerPushSubscription(): Promise<boolean> {
+async function syncPrayerPushSubscription(
+  loc: LocationInfo,
+  prefs: Record<PrayerKey, boolean>
+): Promise<boolean> {
   if (
     typeof window === 'undefined' ||
     !('serviceWorker' in navigator) ||
@@ -218,6 +227,11 @@ async function syncPrayerPushSubscription(): Promise<boolean> {
         endpoint: subJson.endpoint,
         p256dh: subJson.keys.p256dh,
         auth: subJson.keys.auth,
+        lat: loc.lat,
+        lon: loc.lon,
+        location_label: loc.label,
+        prayer_prefs: prefs,
+        updated_at: new Date().toISOString(),
       },
       { onConflict: 'endpoint' }
     );
@@ -256,10 +270,10 @@ export default function JadwalSholatPage() {
   const [pushSynced, setPushSynced] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // State Kompas Kiblat Interaktif (dengan low-pass filter & source lock)
-  const [compassActive, setCompassActive] = useState<boolean>(false);
+  // Kompas otomatis aktif menyatu di busur utama
+  const [compassActive, setCompassActive] = useState<boolean>(true);
+  const [needsIosGesture, setNeedsIosGesture] = useState<boolean>(false);
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
-  const [compassWarning, setCompassWarning] = useState<string | null>(null);
 
   const smoothedHeadingRef = useRef<number | null>(null);
   const hasAbsoluteSourceRef = useRef<boolean>(false);
@@ -270,7 +284,7 @@ export default function JadwalSholatPage() {
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Timer detik untuk hitung mundur & trigger notifikasi
+  // Timer detik untuk hitung mundur & progres busur
   useEffect(() => {
     const interval = setInterval(() => {
       setNow(new Date());
@@ -278,97 +292,104 @@ export default function JadwalSholatPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // Muat preferensi notifikasi & sinkronkan Web Push jika sudah diizinkan
+  // Muat preferensi notifikasi & sinkronkan koordinat + jadwal ke push_subscriptions
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if ('Notification' in window) {
-      setNotifPermission(Notification.permission);
-      if (Notification.permission === 'granted') {
-        syncPrayerPushSubscription().then(setPushSynced);
-      }
-    }
+    let loadedPrefs = DEFAULT_NOTIF_PREFS;
     const savedPrefs = localStorage.getItem(NOTIF_PREFS_KEY);
     if (savedPrefs) {
       try {
-        setNotifPrefs({ ...DEFAULT_NOTIF_PREFS, ...JSON.parse(savedPrefs) });
+        loadedPrefs = { ...DEFAULT_NOTIF_PREFS, ...JSON.parse(savedPrefs) };
+        setNotifPrefs(loadedPrefs);
       } catch {
         // Abaikan jika JSON rusak
       }
     }
+
+    if ('Notification' in window) {
+      setNotifPermission(Notification.permission);
+      if (Notification.permission === 'granted') {
+        syncPrayerPushSubscription(location, loadedPrefs).then(setPushSynced);
+      }
+    }
+  }, [location]);
+
+  // Aktivasi otomatis sensor kompas (dan unlock pada sentuhan pertama untuk Safari iOS)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const DeviceOrientationConstructor =
+      window.DeviceOrientationEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+
+    if (typeof DeviceOrientationConstructor?.requestPermission === 'function') {
+      setNeedsIosGesture(true);
+      setCompassActive(false);
+
+      const unlockOnFirstTap = async () => {
+        try {
+          const res = await DeviceOrientationConstructor.requestPermission?.();
+          if (res === 'granted') {
+            setNeedsIosGesture(false);
+            setCompassActive(true);
+          }
+        } catch {
+          // Biarkan tombol izin tersedia
+        } finally {
+          window.removeEventListener('pointerdown', unlockOnFirstTap);
+        }
+      };
+
+      window.addEventListener('pointerdown', unlockOnFirstTap, { once: true });
+      return () => window.removeEventListener('pointerdown', unlockOnFirstTap);
+    }
   }, []);
 
-  // Listener sensor kompas terkalibrasi (mengutamakan absolute magnetometer + low-pass filter)
+  // Listener magnetometer absolut + low-pass filter
   useEffect(() => {
     if (!compassActive || typeof window === 'undefined') return;
 
     smoothedHeadingRef.current = null;
     hasAbsoluteSourceRef.current = false;
-    setCompassWarning(null);
-
-    const noSensorTimer = setTimeout(() => {
-      if (smoothedHeadingRef.current === null) {
-        setCompassWarning(
-          'Sensor kompas tidak merespons. Pastikan lokasi/sensor perangkat aktif atau gerakkan HP membentuk angka 8.'
-        );
-      }
-    }, 2500);
 
     const processReading = (rawHeading: number, isAbsolute: boolean) => {
-      // Abaikan event relatif jika perangkat sudah menyediakan sensor absolut
       if (!isAbsolute && hasAbsoluteSourceRef.current) return;
       if (isAbsolute) hasAbsoluteSourceRef.current = true;
 
-      // Batasi refresh maksimal ~20 FPS (50ms) agar CPU ringan & jarum halus
       const ts = performance.now();
-      if (ts - lastSampleTsRef.current < 50) return;
+      if (ts - lastSampleTsRef.current < 45) return;
       lastSampleTsRef.current = ts;
 
       const screenAngle = getScreenOrientationAngle();
       const compensated = (rawHeading + screenAngle + 360) % 360;
-      const filtered = smoothAngle(smoothedHeadingRef.current, compensated, 0.22);
+      const filtered = smoothAngle(smoothedHeadingRef.current, compensated, 0.24);
       smoothedHeadingRef.current = filtered;
-
-      clearTimeout(noSensorTimer);
-      setCompassWarning(null);
       setDeviceHeading(Math.round(filtered));
     };
 
     const handleAbsoluteOrientation = (event: Event) => {
       const e = event as DeviceOrientationEventWithWebkit;
       if (typeof e.alpha === 'number' && !Number.isNaN(e.alpha)) {
-        const heading = (360 - e.alpha) % 360;
-        processReading(heading, true);
+        processReading((360 - e.alpha) % 360, true);
       }
     };
 
     const handleStandardOrientation = (event: Event) => {
       const e = event as DeviceOrientationEventWithWebkit;
       if (typeof e.webkitCompassHeading === 'number') {
-        // iOS Safari (sudah otomatis terkompensasi utara magnetik)
-        if (
-          typeof e.webkitCompassAccuracy === 'number' &&
-          e.webkitCompassAccuracy > 35
-        ) {
-          setCompassWarning(
-            'Akurasi kompas rendah. Gerakkan HP membentuk angka 8 menjauh dari logam/magnet.'
-          );
-        }
         processReading(e.webkitCompassHeading, true);
       } else if (
         e.absolute === true &&
         typeof e.alpha === 'number' &&
         !Number.isNaN(e.alpha)
       ) {
-        const heading = (360 - e.alpha) % 360;
-        processReading(heading, true);
+        processReading((360 - e.alpha) % 360, true);
       } else if (
         typeof e.alpha === 'number' &&
         !Number.isNaN(e.alpha) &&
         !hasAbsoluteSourceRef.current
       ) {
-        // Fallback hanya jika perangkat sama sekali tidak punya sensor absolut
-        const heading = (360 - e.alpha) % 360;
-        processReading(heading, false);
+        processReading((360 - e.alpha) % 360, false);
       }
     };
 
@@ -384,7 +405,6 @@ export default function JadwalSholatPage() {
     );
 
     return () => {
-      clearTimeout(noSensorTimer);
       window.removeEventListener(
         'deviceorientationabsolute',
         handleAbsoluteOrientation,
@@ -398,9 +418,8 @@ export default function JadwalSholatPage() {
     };
   }, [compassActive]);
 
-  const handleEnableCompass = async () => {
+  const handleEnableIosCompass = async () => {
     if (typeof window === 'undefined') return;
-
     const DeviceOrientationConstructor =
       window.DeviceOrientationEvent as unknown as {
         requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -409,18 +428,15 @@ export default function JadwalSholatPage() {
     if (typeof DeviceOrientationConstructor?.requestPermission === 'function') {
       try {
         const perm = await DeviceOrientationConstructor.requestPermission();
-        if (perm !== 'granted') {
-          showToast('Izin sensor kompas ditolak perangkat.');
-          return;
+        if (perm === 'granted') {
+          setNeedsIosGesture(false);
+          setCompassActive(true);
+          showToast('Kompas kiblat aktif');
         }
       } catch {
         showToast('Gagal mengakses sensor kompas.');
-        return;
       }
     }
-
-    setCompassActive(true);
-    showToast('Kompas aktif. Posisikan HP mendatar & jauh dari logam.');
   };
 
   const detectLocation = useCallback((forceFresh = false) => {
@@ -490,16 +506,20 @@ export default function JadwalSholatPage() {
     detectLocation(false);
   }, [detectLocation]);
 
-  // Hitung jadwal sholat standar Kemenag RI (Fajr 20°, Isya 18°)
-  const { scheduleList, nextPrayer, countdownMs, qiblaDirection } = useMemo(() => {
+  // Hitung jadwal sholat Kemenag RI + progres waktu + arah kiblat
+  const {
+    scheduleList,
+    nextPrayer,
+    countdownMs,
+    arcProgress,
+    qiblaDirection,
+  } = useMemo(() => {
     const coords = new Coordinates(location.lat, location.lon);
-    const params = CalculationMethod.Singapore(); // Standar MABIMS / Kemenag RI (20° & 18°)
+    const params = CalculationMethod.Singapore();
     params.fajrAngle = 20;
     params.ishaAngle = 18;
 
     const todayPrayers = new PrayerTimes(coords, now, params);
-    const sunnah = new SunnahTimes(todayPrayers);
-
     const imsakTime = new Date(todayPrayers.fajr.getTime() - 10 * 60 * 1000);
 
     const list: PrayerScheduleItem[] = [
@@ -561,23 +581,42 @@ export default function JadwalSholatPage() {
       },
     ];
 
-    let upcoming = list.find((item) => item.time.getTime() > now.getTime());
+    const upcomingIndex = list.findIndex(
+      (item) => item.time.getTime() > now.getTime()
+    );
+    let upcoming: PrayerScheduleItem;
+    let prevTimeMs: number;
 
-    if (!upcoming) {
+    if (upcomingIndex !== -1) {
+      upcoming = list[upcomingIndex];
+      if (upcomingIndex > 0) {
+        prevTimeMs = list[upcomingIndex - 1].time.getTime();
+      } else {
+        const yesterday = new Date(now);
+        yesterday.setDate(yesterday.getDate() - 1);
+        const yPrayers = new PrayerTimes(coords, yesterday, params);
+        prevTimeMs = yPrayers.isha.getTime();
+      }
+    } else {
       const tomorrow = new Date(now);
       tomorrow.setDate(tomorrow.getDate() + 1);
       const tomorrowPrayers = new PrayerTimes(coords, tomorrow, params);
       upcoming = {
         key: 'fajr',
-        label: 'Subuh (Esok)',
+        label: 'Subuh',
         arabic: 'الفجر',
         time: tomorrowPrayers.fajr,
         formatted: formatTime24(tomorrowPrayers.fajr),
         isObligatory: true,
       };
+      prevTimeMs = todayPrayers.isha.getTime();
     }
 
-    // Hitung arah kiblat (derajat dari Utara searah jarum jam)
+    const totalSpan = Math.max(1, upcoming.time.getTime() - prevTimeMs);
+    const elapsed = Math.max(0, now.getTime() - prevTimeMs);
+    const progress = Math.min(1, Math.max(0, elapsed / totalSpan));
+
+    // Arah kiblat (derajat dari Utara searah jarum jam)
     const kaabaLat = (21.4225 * Math.PI) / 180;
     const kaabaLon = (39.8262 * Math.PI) / 180;
     const userLat = (location.lat * Math.PI) / 180;
@@ -589,29 +628,24 @@ export default function JadwalSholatPage() {
       Math.sin(userLat) * Math.cos(dLon);
     const bearing = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 
-    void sunnah;
     return {
       scheduleList: list,
       nextPrayer: upcoming,
       countdownMs: upcoming.time.getTime() - now.getTime(),
+      arcProgress: progress,
       qiblaDirection: Math.round(bearing),
     };
   }, [location, now]);
 
-  // Sudut rotasi jarum kiblat relatif terhadap arah hadap HP
-  const qiblaRelativeAngle = useMemo(() => {
-    if (deviceHeading === null) return qiblaDirection;
-    return (qiblaDirection - deviceHeading + 360) % 360;
+  // Selisih sudut arah hadap HP ke Kiblat (-180° s/d +180°)
+  const qiblaDelta = useMemo(() => {
+    if (deviceHeading === null) return null;
+    return ((qiblaDirection - deviceHeading + 540) % 360) - 180;
   }, [deviceHeading, qiblaDirection]);
 
-  // Cek apakah HP sudah lurus menghadap kiblat (toleransi ±5°)
-  const isFacingQibla = useMemo(() => {
-    if (deviceHeading === null) return false;
-    const diff = Math.abs(((qiblaDirection - deviceHeading + 540) % 360) - 180);
-    return diff <= 5;
-  }, [deviceHeading, qiblaDirection]);
+  const isFacingQibla = qiblaDelta !== null && Math.abs(qiblaDelta) <= 5;
 
-  // Trigger notifikasi saat tab/aplikasi aktif (jendela 60 detik agar tidak terlewat)
+  // Trigger notifikasi saat tab/aplikasi terbuka
   useEffect(() => {
     if (notifPermission !== 'granted') return;
 
@@ -627,8 +661,8 @@ export default function JadwalSholatPage() {
         if (localStorage.getItem(flagKey)) continue;
         localStorage.setItem(flagKey, '1');
 
-        const title = `Waktu ${item.label} Telah Tiba • Sakeena`;
-        const body = `Saatnya menunaikan sholat ${item.label} (${item.formatted}) untuk wilayah ${location.label}.`;
+        const title = `Waktu ${item.label} (${item.formatted}) • Sakeena`;
+        const body = `Telah masuk waktu sholat ${item.label} untuk wilayah ${location.label}. Mari tunaikan sholat tepat waktu.`;
 
         if ('vibrate' in navigator) {
           navigator.vibrate([120, 60, 120]);
@@ -671,18 +705,19 @@ export default function JadwalSholatPage() {
       return;
     }
 
-    const synced = await syncPrayerPushSubscription();
-    setPushSynced(synced);
-
     const updated = {
       ...notifPrefs,
       [item.key]: !notifPrefs[item.key],
     };
     setNotifPrefs(updated);
     localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(updated));
+
+    const synced = await syncPrayerPushSubscription(location, updated);
+    setPushSynced(synced);
+
     showToast(
       updated[item.key]
-        ? `Pengingat ${item.label} aktif${synced ? ' (Background Push siap)' : ''}`
+        ? `Pengingat ${item.label} aktif${synced ? ' (Background Push aktif)' : ''}`
         : `Pengingat ${item.label} dimatikan`
     );
   };
@@ -699,12 +734,12 @@ export default function JadwalSholatPage() {
       return;
     }
 
-    const synced = await syncPrayerPushSubscription();
+    const synced = await syncPrayerPushSubscription(location, notifPrefs);
     setPushSynced(synced);
 
     const title = `Tes Pengingat ${nextPrayer.label} • Sakeena`;
     const body = synced
-      ? `Notifikasi sholat wilayah ${location.label} aktif (berjalan di latar belakang maupun saat aplikasi dibuka).`
+      ? `Pengingat sholat wilayah ${location.label} aktif (tetap masuk meski aplikasi ditutup/HP terkunci).`
       : `Notifikasi waktu sholat wilayah ${location.label} aktif.`;
 
     if ('serviceWorker' in navigator) {
@@ -720,7 +755,7 @@ export default function JadwalSholatPage() {
         } as NotificationOptions);
         showToast(
           synced
-            ? 'Notifikasi uji dikirim (Web Push terdaftar)'
+            ? 'Notifikasi uji dikirim (Background Push siap)'
             : 'Notifikasi uji dikirim'
         );
         return;
@@ -743,6 +778,44 @@ export default function JadwalSholatPage() {
     const hijri = formatHijriIndonesian(now);
     return { masehi, hijri };
   }, [now]);
+
+  // Geometri busur terpadu: progres waktu sholat + posisi 1 ikon Ka'bah yang bergerak mengikuti kompas
+  const arcGeometry = useMemo(() => {
+    const cx = 150;
+    const cy = 136;
+    const r = 104;
+    const startDeg = 205;
+    const endDeg = -25;
+    const totalDeg = startDeg - endDeg; // 230°
+    const currentDeg = startDeg - arcProgress * totalDeg;
+
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const startX = cx + r * Math.cos(toRad(startDeg));
+    const startY = cy - r * Math.sin(toRad(startDeg));
+    const endX = cx + r * Math.cos(toRad(endDeg));
+    const endY = cy - r * Math.sin(toRad(endDeg));
+    const dotX = cx + r * Math.cos(toRad(currentDeg));
+    const dotY = cy - r * Math.sin(toRad(currentDeg));
+
+    // Posisi ikon Ka'bah di sepanjang busur:
+    // Jika kompas aktif, Ka'bah bergeser dari puncak (90°) sesuai selisih sudut kompas (dibatasi di rentang busur)
+    // Jika HP sudah menghadap kiblat (qiblaDelta ≈ 0), Ka'bah tepat terkunci di puncak busur (90°)
+    const clampedDelta =
+      qiblaDelta === null ? 0 : Math.max(-95, Math.min(95, qiblaDelta));
+    const kaabaDeg = 90 - clampedDelta;
+    const kaabaX = cx + r * Math.cos(toRad(kaabaDeg));
+    const kaabaY = cy - r * Math.sin(toRad(kaabaDeg));
+
+    const trackPath = `M ${startX.toFixed(2)} ${startY.toFixed(
+      2
+    )} A ${r} ${r} 0 1 1 ${endX.toFixed(2)} ${endY.toFixed(2)}`;
+    const activeLargeArc = arcProgress * totalDeg > 180 ? 1 : 0;
+    const activePath = `M ${startX.toFixed(2)} ${startY.toFixed(
+      2
+    )} A ${r} ${r} 0 ${activeLargeArc} 1 ${dotX.toFixed(2)} ${dotY.toFixed(2)}`;
+
+    return { trackPath, activePath, dotX, dotY, kaabaX, kaabaY, cx, cy, r };
+  }, [arcProgress, qiblaDelta]);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-28 md:pb-10 antialiased">
@@ -781,181 +854,159 @@ export default function JadwalSholatPage() {
           className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 hover:border-[#3B665A] px-3 py-2 text-xs font-medium text-[#3B665A] transition-colors cursor-pointer"
         >
           <Volume2 className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Tes Notifikasi</span>
+          <span>Tes Notifikasi</span>
         </button>
       </div>
 
-      {/* Hero Countdown Card */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#73998D] text-white p-6 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.25)]">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => {
-                detectLocation(true);
-                showToast('Memperbarui koordinat lokasi...');
-              }}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-xs font-medium text-white border border-white/15 transition-colors cursor-pointer"
-            >
-              <MapPin className="h-3 w-3" />
-              <span>{location.label}</span>
-              <RefreshCw
-                className={`h-3 w-3 ${detectingLoc ? 'animate-spin' : ''}`}
-              />
-            </button>
+      {/* HERO BUSUR TERPADU: HITUNG MUNDUR SHOLAT + 1 KA'BAH KOMPAS AKTIF */}
+      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#2A4C43] via-[#3B665A] to-[#568174] text-white px-5 pt-5 pb-6 sm:px-8 sm:pt-6 sm:pb-7 shadow-[0_14px_32px_-12px_rgba(37,69,60,0.3)]">
+        {/* Bar Atas: Lokasi & Status Push Latar Belakang */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              detectLocation(true);
+              showToast('Memperbarui koordinat lokasi...');
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 px-3 py-1 text-xs font-medium text-white border border-white/15 transition-colors cursor-pointer"
+          >
+            <MapPin className="h-3 w-3 text-emerald-200" />
+            <span>{location.label}</span>
+            <RefreshCw
+              className={`h-3 w-3 ${detectingLoc ? 'animate-spin' : ''}`}
+            />
+          </button>
 
-            <div className="pt-1">
-              <p className="text-xs font-normal text-white/80">
-                Menuju waktu sholat berikutnya
-              </p>
-              <div className="flex items-baseline gap-2.5 mt-0.5">
-                <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight">
-                  {nextPrayer.label}
-                </h2>
-                <span className="text-base sm:text-lg font-medium text-emerald-100">
-                  {nextPrayer.formatted}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 px-5 py-3.5 text-center sm:text-right shrink-0">
-            <p className="text-[11px] font-normal text-white/80">
-              Hitung Mundur
-            </p>
-            <p className="text-2xl sm:text-3xl font-semibold tabular-nums tracking-wider mt-0.5">
-              -{formatCountdown(countdownMs)}
-            </p>
-            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-white/80">
-              <Compass className="h-3 w-3" />
-              <span>Arah Kiblat {qiblaDirection}° Barat Laut</span>
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Kartu Kompas Arah Kiblat Interaktif */}
-      <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75">
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-5">
-          <div className="space-y-1.5 text-center sm:text-left">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] px-3 py-1 text-[11px] font-medium text-[#2F5249]">
-              <Compass className="h-3.5 w-3.5" />
-              <span>Penunjuk Arah Kiblat</span>
-            </div>
-            <h2 className="text-base font-semibold text-stone-800">
-              {qiblaDirection}° dari Utara (Barat Laut)
-            </h2>
-            <p className="text-xs text-stone-500 max-w-md leading-relaxed">
-              {compassActive && deviceHeading !== null
-                ? isFacingQibla
-                  ? 'Alhamdulillah, perangkat Anda sudah menghadap tepat ke arah Ka’bah.'
-                  : `Putar perangkat mendatar hingga jarum hijau mengarah lurus ke atas (arah hadap saat ini ${deviceHeading}°).`
-                : 'Letakkan ponsel mendatar lalu aktifkan kompas untuk memutar jarum otomatis mengikuti arah hadap Anda.'}
-            </p>
-
-            {compassWarning && (
-              <div className="inline-flex items-start gap-1.5 rounded-xl bg-amber-50 border border-amber-200/80 px-3 py-2 text-[11px] text-amber-800 text-left">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600" />
-                <span>{compassWarning}</span>
-              </div>
-            )}
-
-            <div className="pt-1.5">
-              {!compassActive ? (
-                <button
-                  type="button"
-                  onClick={handleEnableCompass}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
-                >
-                  <Navigation className="h-3.5 w-3.5" />
-                  <span>Aktifkan Kompas Real-Time</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCompassActive(false);
-                    setDeviceHeading(null);
-                    setCompassWarning(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-stone-200/70 px-3.5 py-2 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
-                >
-                  <span>Matikan Kompas</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Dial Kompas Visual */}
-          <div className="relative flex h-36 w-36 items-center justify-center shrink-0">
-            <div
-              className={`absolute -top-1.5 h-3 w-1 rounded-full transition-colors ${
-                isFacingQibla ? 'bg-emerald-500' : 'bg-stone-400'
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${
+              pushSynced
+                ? 'bg-emerald-400/20 border-emerald-200/30 text-emerald-100'
+                : 'bg-white/10 border-white/15 text-white/80'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                pushSynced ? 'bg-emerald-300 animate-pulse' : 'bg-amber-300'
               }`}
             />
+            <span>{pushSynced ? 'Push Aktif' : 'Lokal Aktif'}</span>
+          </span>
+        </div>
 
+        {/* Busur Waktu Sholat & Kompas Kiblat Terpadu (1 Ikon Ka'bah) */}
+        <div className="relative mx-auto mt-3 flex flex-col items-center justify-center max-w-xs">
+          <svg
+            viewBox="0 0 300 175"
+            className="w-full max-w-[300px] overflow-visible"
+            aria-hidden="true"
+          >
+            {/* Takik Patokan Tengah Atas (Arah Hadap Ponsel) */}
+            <line
+              x1="150"
+              y1="10"
+              x2="150"
+              y2="18"
+              stroke={isFacingQibla ? '#6EE7B7' : 'rgba(255,255,255,0.55)'}
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+
+            {/* Jalur Busur Latar */}
+            <path
+              d={arcGeometry.trackPath}
+              fill="none"
+              stroke="rgba(255,255,255,0.22)"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+            />
+
+            {/* Jalur Progres Waktu Sholat */}
+            <path
+              d={arcGeometry.activePath}
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+            />
+
+            {/* Titik Penanda Waktu Berjalan */}
+            <circle
+              cx={arcGeometry.dotX}
+              cy={arcGeometry.dotY}
+              r="7"
+              fill="#F59E0B"
+              stroke="#FFFFFF"
+              strokeWidth="2.5"
+            />
+
+            {/* 1 Ikon Ka'bah Tunggal (Bergeser mengikuti kompas aktif; terkunci hijau di puncak saat lurus kiblat) */}
+            <g
+              transform={`translate(${arcGeometry.kaabaX.toFixed(
+                2
+              )}, ${arcGeometry.kaabaY.toFixed(2)})`}
+            >
+              {isFacingQibla && (
+                <circle r="22" fill="rgba(110, 231, 183, 0.28)" />
+              )}
+              <circle
+                r="16.5"
+                fill={isFacingQibla ? '#10B981' : '#FFFFFF'}
+                stroke={isFacingQibla ? '#ECFDF5' : 'rgba(255,255,255,0.4)'}
+                strokeWidth="2"
+              />
+              <text x="0" y="5.5" textAnchor="middle" fontSize="15">
+                🕋
+              </text>
+            </g>
+          </svg>
+
+          {/* Info Waktu Sholat Berikutnya di Tengah Busur */}
+          <div className="-mt-16 text-center space-y-1">
+            <p className="text-xs font-medium text-emerald-100/90">
+              {formatRemainingHuman(countdownMs)}
+            </p>
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-white">
+              {nextPrayer.label} {nextPrayer.formatted}
+            </h2>
+            <p className="text-xs font-mono tabular-nums text-white/80 tracking-wider">
+              -{formatCountdownClock(countdownMs)}
+            </p>
+          </div>
+
+          {/* Keterangan Arah Kiblat Ringkas di Bawah Busur */}
+          <div className="mt-4 flex flex-col items-center gap-1.5">
             <div
-              className={`relative h-32 w-32 rounded-full border-2 flex items-center justify-center transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
                 isFacingQibla
-                  ? 'border-emerald-500 bg-emerald-50/60 shadow-[0_0_20px_rgba(16,185,129,0.2)]'
-                  : 'border-stone-200 bg-[#FAF8F5]'
+                  ? 'bg-emerald-400/25 border-emerald-200/40 text-emerald-50'
+                  : 'bg-white/12 border-white/15 text-white/90'
               }`}
             >
-              {/* Label Mata Angin (tanpa CSS transition agar tidak berputar 360° saat melintasi Utara) */}
-              <div
-                style={{
-                  transform: `rotate(${
-                    deviceHeading !== null ? -deviceHeading : 0
-                  }deg)`,
-                }}
-                className="absolute inset-1.5 will-change-transform"
-              >
-                <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-rose-600">
-                  U
-                </span>
-                <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-stone-400">
-                  S
-                </span>
-                <span className="absolute right-1 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-stone-400">
-                  T
-                </span>
-                <span className="absolute left-1 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-stone-400">
-                  B
-                </span>
-              </div>
-
-              {/* Jarum Penunjuk Kiblat */}
-              <div
-                style={{ transform: `rotate(${qiblaRelativeAngle}deg)` }}
-                className="relative h-24 w-24 flex items-center justify-center will-change-transform"
-              >
-                <div className="flex flex-col items-center">
-                  <div
-                    className={`flex h-6 w-6 items-center justify-center rounded-lg text-[10px] font-bold shadow-xs ${
-                      isFacingQibla
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-[#2F5249] text-amber-200'
-                    }`}
-                    title="Arah Ka'bah"
-                  >
-                    🕋
-                  </div>
-                  <div
-                    className={`w-1 h-7 rounded-b-full ${
-                      isFacingQibla ? 'bg-emerald-500' : 'bg-[#3B665A]'
-                    }`}
-                  />
-                  <div className="w-1 h-6 rounded-b-full bg-stone-300" />
-                </div>
-              </div>
-
-              <div className="absolute h-3 w-3 rounded-full bg-white border-2 border-[#3B665A]" />
+              <Compass className="h-3.5 w-3.5" />
+              <span>
+                {deviceHeading !== null
+                  ? isFacingQibla
+                    ? `Menghadap Kiblat (${qiblaDirection}°)`
+                    : `Kiblat ${qiblaDirection}° • Arah HP ${deviceHeading}°`
+                  : `Arah Kiblat ${qiblaDirection}° Barat Laut`}
+              </span>
             </div>
+
+            {needsIosGesture && (
+              <button
+                type="button"
+                onClick={handleEnableIosCompass}
+                className="inline-flex items-center gap-1 rounded-full bg-white text-[#2F5249] px-3 py-1 text-[11px] font-medium shadow-xs cursor-pointer"
+              >
+                <Navigation className="h-3 w-3" />
+                <span>Aktifkan Kompas Otomatis</span>
+              </button>
+            )}
           </div>
         </div>
       </section>
 
-      {/* Daftar Waktu Sholat & Sakelar Notifikasi */}
+      {/* DAFTAR WAKTU SHOLAT & SAKELAR NOTIFIKASI */}
       <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-3">
         <div className="flex items-center justify-between gap-2 pb-1">
           <div>
@@ -964,7 +1015,7 @@ export default function JadwalSholatPage() {
             </h2>
             <p className="text-xs font-normal text-stone-500">
               {pushSynced
-                ? 'Background Push aktif — notifikasi tetap masuk meski aplikasi ditutup'
+                ? 'Background Push aktif — tetap masuk saat aplikasi ditutup'
                 : 'Ketuk ikon lonceng untuk mengaktifkan pengingat adzan'}
             </p>
           </div>

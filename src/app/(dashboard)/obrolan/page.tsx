@@ -11,6 +11,7 @@ import {
 import {
   ArrowLeft,
   Bell,
+  BellOff,
   Check,
   CheckCheck,
   Clock,
@@ -307,6 +308,7 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
 async function syncPushSubscriptionToSupabase(params: {
   familyId: string;
   memberId: string;
+  forceRefresh?: boolean;
 }): Promise<boolean> {
   if (
     typeof window === 'undefined' ||
@@ -323,8 +325,24 @@ async function syncPushSubscriptionToSupabase(params: {
   }
 
   try {
-    const reg = await navigator.serviceWorker.ready;
+    // Pastikan service worker terdaftar & aktif
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      reg = await navigator.serviceWorker.register('/sw.js');
+    }
+    reg = await navigator.serviceWorker.ready;
+
     let subscription = await reg.pushManager.getSubscription();
+
+    // Jika forceRefresh diminta dan subscription lama ada, perbarui agar endpoint segar
+    if (subscription && params.forceRefresh) {
+      try {
+        await subscription.unsubscribe();
+        subscription = null;
+      } catch {
+        // Gunakan subscription yang ada jika gagal unsubscribe
+      }
+    }
 
     if (!subscription) {
       subscription = await reg.pushManager.subscribe({
@@ -347,6 +365,7 @@ async function syncPushSubscriptionToSupabase(params: {
         endpoint,
         p256dh,
         auth,
+        updated_at: new Date().toISOString(),
       },
       { onConflict: 'endpoint' }
     );
@@ -368,24 +387,27 @@ async function notifyIncomingFamilyChat(params: {
     navigator.vibrate([80, 40, 80]);
   }
 
+  // Jika pengguna sedang aktif membuka tab obrolan, hindari notifikasi ganda
+  if (document.visibilityState === 'visible' && document.hasFocus()) {
+    return;
+  }
+
   if (!('Notification' in window) || Notification.permission !== 'granted') {
     return;
   }
 
   try {
     if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) {
-        await reg.showNotification(params.title, {
-          body: params.body,
-          icon: '/icons/icon-192x192.png',
-          badge: '/icons/icon-192x192.png',
-          tag: params.tag,
-          renotify: true,
-          data: { url: '/obrolan' },
-        } as NotificationOptions);
-        return;
-      }
+      const reg = await navigator.serviceWorker.ready;
+      await reg.showNotification(params.title, {
+        body: params.body,
+        icon: '/icons/icon-192x192.png',
+        badge: '/icons/icon-192x192.png',
+        tag: params.tag,
+        renotify: true,
+        data: { url: '/obrolan' },
+      } as NotificationOptions);
+      return;
     }
 
     new Notification(params.title, {
@@ -398,27 +420,33 @@ async function notifyIncomingFamilyChat(params: {
   }
 }
 
-function triggerFamilyChatPush(msg: {
+async function triggerFamilyChatPush(msg: {
   family_id: string;
   sender_id: string;
   sender_name: string;
   topic: string;
   content: string;
-}) {
+}): Promise<boolean> {
   const topicLabel =
     TOPIC_OPTIONS.find((t) => t.key === msg.topic)?.label || 'Umum';
 
-  fetch('/api/cron/push-reminders', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      familyId: msg.family_id,
-      senderId: msg.sender_id,
-      senderName: msg.sender_name,
-      topic: topicLabel,
-      content: getPreviewSummary(msg.content),
-    }),
-  }).catch(() => {});
+  try {
+    const res = await fetch('/api/cron/push-reminders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true, // Tetap dikirim meski pengguna langsung menutup browser/mengunci HP
+      body: JSON.stringify({
+        familyId: msg.family_id,
+        senderId: msg.sender_id,
+        senderName: msg.sender_name,
+        topic: topicLabel,
+        content: getPreviewSummary(msg.content),
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export default function ObrolanKeluargaPage() {
@@ -439,6 +467,11 @@ export default function ObrolanKeluargaPage() {
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [sending, setSending] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Status Push Notification (Background & Lockscreen)
+  const [pushReady, setPushReady] = useState<boolean>(false);
+  const [notifPermission, setNotifPermission] =
+    useState<NotificationPermission>('default');
 
   const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
   const [keyboardOffset, setKeyboardOffset] = useState<number>(0);
@@ -498,7 +531,7 @@ export default function ObrolanKeluargaPage() {
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Pantau tinggi keyboard virtual di mobile agar modal pratinjau foto tidak terangkat terlalu tinggi
+  // Pantau tinggi keyboard virtual di mobile
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
 
@@ -529,6 +562,9 @@ export default function ObrolanKeluargaPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     setIsOnline(navigator.onLine);
+    if ('Notification' in window) {
+      setNotifPermission(Notification.permission);
+    }
     const goOnline = () => setIsOnline(true);
     const goOffline = () => setIsOnline(false);
     window.addEventListener('online', goOnline);
@@ -630,16 +666,25 @@ export default function ObrolanKeluargaPage() {
           return merged;
         });
 
-        // Otomatis sinkronkan langganan Web Push ke Supabase jika izin notifikasi sudah aktif
-        if (
-          typeof window !== 'undefined' &&
-          'Notification' in window &&
-          Notification.permission === 'granted'
-        ) {
-          syncPushSubscriptionToSupabase({
-            familyId: resolvedProfile.familyId,
-            memberId: resolvedProfile.userId,
-          });
+        // Otomatis minta izin & daftarkan Background Push Subscription ke Supabase
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+          let perm = Notification.permission;
+          if (perm === 'default') {
+            try {
+              perm = await Notification.requestPermission();
+            } catch {
+              // Sebagian browser butuh klik tombol manual
+            }
+          }
+          setNotifPermission(perm);
+
+          if (perm === 'granted') {
+            const ok = await syncPushSubscriptionToSupabase({
+              familyId: resolvedProfile.familyId,
+              memberId: resolvedProfile.userId,
+            });
+            setPushReady(ok);
+          }
         }
 
         let derivedKey: CryptoKey | null = null;
@@ -683,7 +728,7 @@ export default function ObrolanKeluargaPage() {
                 });
 
               if (!flushErr) {
-                triggerFamilyChatPush({
+                await triggerFamilyChatPush({
                   family_id: resolvedProfile.familyId,
                   sender_id: resolvedProfile.userId,
                   sender_name: resolvedProfile.name,
@@ -796,12 +841,31 @@ export default function ObrolanKeluargaPage() {
 
     initChat();
 
+    // Sinkronkan ulang subscription saat halaman kembali aktif dari latar belakang
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        Notification.permission === 'granted' &&
+        profile.familyId !== 'local-family'
+      ) {
+        syncPushSubscriptionToSupabase({
+          familyId: profile.familyId,
+          memberId: profile.userId,
+        }).then(setPushReady);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (channel) {
         supabase.removeChannel(channel);
       }
     };
-  }, [persistMessages, isOnline, showToast]);
+  }, [persistMessages, isOnline, showToast, profile.familyId, profile.userId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -970,7 +1034,8 @@ export default function ObrolanKeluargaPage() {
         if (rawPayloadOverride) {
           showToast('Foto terenkripsi terkirim');
         }
-        triggerFamilyChatPush(newMsg);
+        // Tunggu pengiriman push ke perangkat pasangan/keluarga selesai (dengan keepalive)
+        await triggerFamilyChatPush(newMsg);
       }
     }
 
@@ -1206,23 +1271,37 @@ export default function ObrolanKeluargaPage() {
     }
 
     const perm = await Notification.requestPermission();
+    setNotifPermission(perm);
+
     if (perm === 'granted') {
       const synced = await syncPushSubscriptionToSupabase({
         familyId: profile.familyId,
         memberId: profile.userId,
+        forceRefresh: true,
       });
+      setPushReady(synced);
 
-      await notifyIncomingFamilyChat({
-        title: 'Notifikasi Sakeena Aktif',
-        body: synced
-          ? 'Perangkat terdaftar untuk notifikasi obrolan keluarga (aktif meski aplikasi ditutup).'
-          : 'Notifikasi browser aktif untuk sesi obrolan ini.',
-        tag: 'sakeena-notif-test',
-      });
+      if ('serviceWorker' in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          await reg.showNotification('Notifikasi Obrolan Aktif • Sakeena', {
+            body: synced
+              ? 'Perangkat terdaftar untuk Background Push (notifikasi tetap masuk saat aplikasi ditutup atau HP terkunci).'
+              : 'Notifikasi browser aktif untuk sesi obrolan ini.',
+            icon: '/icons/icon-192x192.png',
+            badge: '/icons/icon-192x192.png',
+            tag: 'sakeena-notif-test',
+            renotify: true,
+            data: { url: '/obrolan' },
+          } as NotificationOptions);
+        } catch {
+          // Fallback ke toast
+        }
+      }
 
       showToast(
         synced
-          ? 'Notifikasi push obrolan keluarga aktif'
+          ? 'Background Push aktif — tetap masuk saat HP terkunci'
           : 'Izin notifikasi aktif'
       );
     } else {
@@ -1304,7 +1383,11 @@ export default function ObrolanKeluargaPage() {
                   }`}
                 />
                 <span className="truncate">
-                  {isOnline ? 'Online' : 'Offline'}
+                  {isOnline
+                    ? pushReady
+                      ? 'Online • Push Aktif'
+                      : 'Online'
+                    : 'Offline'}
                 </span>
               </div>
             </div>
@@ -1326,10 +1409,23 @@ export default function ObrolanKeluargaPage() {
             <button
               type="button"
               onClick={handleEnableChatNotif}
-              title="Aktifkan notifikasi obrolan"
-              className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+              title={
+                pushReady
+                  ? 'Background Push Aktif (Ketuk untuk perbarui)'
+                  : 'Aktifkan notifikasi saat aplikasi ditutup'
+              }
+              className="relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
             >
-              <Bell className="h-4 w-4" />
+              {notifPermission === 'denied' ? (
+                <BellOff className="h-4 w-4 text-amber-200" />
+              ) : (
+                <Bell className="h-4 w-4" />
+              )}
+              <span
+                className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-[#3B665A] ${
+                  pushReady ? 'bg-emerald-300' : 'bg-amber-300'
+                }`}
+              />
             </button>
           </div>
         </div>
@@ -1862,7 +1958,7 @@ export default function ObrolanKeluargaPage() {
         </form>
       </div>
 
-      {/* 4. MODAL PRATINJAU KIRIM FOTO TERENKRIPSI (MENEMPEL RAPI DI ATAS KEYBOARD) */}
+      {/* 4. MODAL PRATINJAU KIRIM FOTO TERENKRIPSI */}
       {pendingPhotoDataUrl && (
         <div
           onClick={() => setPendingPhotoDataUrl(null)}

@@ -11,10 +11,14 @@ import { getLocalDateString } from '@/lib/utils/localDate';
 import {
   BudgetPocketConfig,
   DEFAULT_BUDGET_POCKETS,
-  getFamilyActivePockets,
-  RoutinePresetItem,
-  SYSTEM_ROUTINE_PRESETS,
 } from '@/config/budgetPockets';
+import {
+  FamilyFinanceConfig,
+  pullFamilyFinanceConfig,
+  readLocalFinanceConfig,
+  RecurringFinanceRule,
+  resolveActivePocketObjects,
+} from '@/lib/finance/familyFinanceSync';
 import {
   Wallet,
   TrendingUp,
@@ -99,12 +103,12 @@ export default function KeuanganPage() {
   const [sourceFilter, setSourceFilter] = useState<'all' | 'shopping' | 'manual'>('all');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Konfigurasi Pos Anggaran & Pintasan Rutin (dikelola di /pengaturan)
+  // Konfigurasi Pos Anggaran & Jadwal Rutin dari Cloud (selaras dengan /pengaturan)
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
     DEFAULT_BUDGET_POCKETS
   );
   const [pocketLimits, setPocketLimits] = useState<Record<string, number>>({});
-  const [selectedRoutines, setSelectedRoutines] = useState<RoutinePresetItem[]>([]);
+  const [recurringRules, setRecurringRules] = useState<RecurringFinanceRule[]>([]);
   const [filterPocket, setFilterPocket] = useState<string>('all');
 
   // Form transaksi baru
@@ -128,48 +132,36 @@ export default function KeuanganPage() {
     [monthOffset]
   );
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
-  };
+  }, []);
 
-  // Memuat konfigurasi yang diatur dari /pengaturan
-  const loadFamilyFinanceConfig = useCallback((famId: string) => {
-    if (!famId) return;
-
-    const rawCustom = localStorage.getItem(`sakeena_custom_pockets_${famId}`);
-    const parsedCustom: BudgetPocketConfig[] = rawCustom ? JSON.parse(rawCustom) : [];
-
-    const resolvedPockets = getFamilyActivePockets(famId);
+  // Terapkan konfigurasi keuangan keluarga ke state
+  const applyFinanceConfig = useCallback((cfg: FamilyFinanceConfig) => {
+    const resolvedPockets = resolveActivePocketObjects(cfg.activePocketKeys);
     setActivePockets(resolvedPockets);
+    setPocketLimits(cfg.pocketLimits);
+    setRecurringRules(cfg.recurringRules);
     setBudgetPocket((prev) =>
       resolvedPockets.some((p) => p.key === prev)
         ? prev
         : resolvedPockets[0]?.key || 'dapur'
     );
-
-    const savedLimits = localStorage.getItem(`sakeena_pocket_limits_${famId}`);
-    if (savedLimits) {
-      setPocketLimits(JSON.parse(savedLimits));
-    } else {
-      const defaults: Record<string, number> = {};
-      [...DEFAULT_BUDGET_POCKETS, ...parsedCustom].forEach((p) => {
-        defaults[p.key] = p.defaultLimit;
-      });
-      setPocketLimits(defaults);
-    }
-
-    const savedRoutines = localStorage.getItem(`sakeena_routines_${famId}`);
-    if (savedRoutines) {
-      setSelectedRoutines(JSON.parse(savedRoutines));
-    } else {
-      setSelectedRoutines(
-        SYSTEM_ROUTINE_PRESETS.filter((r) =>
-          ['inc-gaji', 'exp-pln', 'exp-pdam', 'exp-wifi', 'exp-darurat'].includes(r.id)
-        )
-      );
-    }
   }, []);
+
+  // Memuat dari cache lokal lalu menyinkronkan konfigurasi terbaru dari Supabase
+  const loadFamilyFinanceConfig = useCallback(
+    async (famId: string) => {
+      if (!famId) return;
+      const localCfg = readLocalFinanceConfig(famId);
+      applyFinanceConfig(localCfg);
+
+      const cloudCfg = await pullFamilyFinanceConfig(famId);
+      applyFinanceConfig(cloudCfg);
+    },
+    [applyFinanceConfig]
+  );
 
   useEffect(() => {
     const raw = localStorage.getItem('sakeena_member_profile');
@@ -212,7 +204,7 @@ export default function KeuanganPage() {
     []
   );
 
-  // Sinkronisasi Push & Pull dengan Supabase
+  // Sinkronisasi Push & Pull Transaksi dengan Supabase
   const syncTransactionsWithCloud = useCallback(
     async (targetFamilyId: string, showFeedback = false) => {
       if (!targetFamilyId) return;
@@ -292,16 +284,17 @@ export default function KeuanganPage() {
         setIsSyncingTx(false);
       }
     },
-    []
+    [showToast]
   );
 
+  // Realtime listener untuk transaksi & konfigurasi keuangan keluarga (pagu + rutinitas)
   useEffect(() => {
     if (!profile?.familyId) return;
 
     syncTransactionsWithCloud(profile.familyId, false);
     syncEngine.syncAll(profile.familyId);
 
-    const channel = supabase
+    const txChannel = supabase
       .channel(`keuangan-tx-${profile.familyId}`)
       .on(
         'postgres_changes',
@@ -317,10 +310,32 @@ export default function KeuanganPage() {
       )
       .subscribe();
 
+    const settingsChannel = supabase
+      .channel(`keuangan-settings-${profile.familyId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'family_finance_settings',
+          filter: `family_id=eq.${profile.familyId}`,
+        },
+        async () => {
+          const latest = await pullFamilyFinanceConfig(profile.familyId);
+          applyFinanceConfig(latest);
+        }
+      )
+      .subscribe();
+
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(txChannel);
+      supabase.removeChannel(settingsChannel);
     };
-  }, [profile?.familyId, syncTransactionsWithCloud]);
+  }, [
+    profile?.familyId,
+    syncTransactionsWithCloud,
+    applyFinanceConfig,
+  ]);
 
   // Query Katalog Master untuk Autocomplete
   const allCatalog = useLiveQuery(
@@ -402,15 +417,16 @@ export default function KeuanganPage() {
     });
   }, [monthlyTransactions, filterPocket, sourceFilter, searchTxQuery]);
 
+  // Chip pintasan cepat diambil langsung dari jadwal rutinitas aktif di /pengaturan
   const visibleRoutineChips = useMemo(
-    () => selectedRoutines.filter((r) => r.type === txType),
-    [selectedRoutines, txType]
+    () => recurringRules.filter((r) => r.isActive && r.type === txType),
+    [recurringRules, txType]
   );
 
-  const handleApplyRoutineChip = (routine: RoutinePresetItem) => {
+  const handleApplyRoutineChip = (routine: RecurringFinanceRule) => {
     setTxType(routine.type);
     setTitle(routine.title);
-    setAmount(Number(routine.defaultAmount || 0));
+    setAmount(Number(routine.amount || 0));
     if (routine.type === 'expense') {
       const validPocket = activePockets.some((p) => p.key === routine.pocketKey)
         ? routine.pocketKey
@@ -754,7 +770,7 @@ export default function KeuanganPage() {
                 </Link>
               </div>
 
-              {/* Bar Pintasan Rutin */}
+              {/* Bar Pintasan Rutin (Tersinkron dari /pengaturan) */}
               {visibleRoutineChips.length > 0 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                   <span className="text-[11px] font-normal text-stone-400 inline-flex items-center gap-1 shrink-0">
@@ -784,7 +800,7 @@ export default function KeuanganPage() {
                     autoComplete="off"
                     placeholder={
                       txType === 'expense'
-                        ? 'Misal: Token Listrik / Belanja Dapur'
+                        ? 'Misal: Token Listrik / Cicilan / Belanja Dapur'
                         : 'Misal: Gaji bulanan / Rezeki tambahan'
                     }
                     value={title}

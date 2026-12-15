@@ -96,6 +96,151 @@ export function StoryIllustration({
 function renderFallbackVectorScene(sceneKey: string) {
   switch (sceneKey) {
     // =========================================================================
+    // ADEGAN PETUALANGAN DINO KECIL DI LEMBAH HIJAU (FALLBACK VECTOR)
+    // =========================================================================
+    case 'dino-kecil-1':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="dinoSky1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#7DD3FC" />
+              <stop offset="60%" stopColor="#E0F2FE" />
+              <stop offset="100%" stopColor="#FEF9C3" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#dinoSky1)" />
+          {/* Air terjun di lembah hijau */}
+          <path d="M295,120 L335,120 L345,235 L285,235 Z" fill="#BAE6FD" opacity="0.85" />
+          {/* Perbukitan & padang lembah */}
+          <path d="M0,235 Q220,175 460,235 T800,220 L800,360 L0,360 Z" fill="#4ADE80" />
+          <path d="M0,275 Q400,245 800,278 L800,360 L0,360 Z" fill="#16A34A" />
+          {/* Ibu Brachiosaurus (faceless) */}
+          <g transform="translate(470,95)">
+            <path d="M40,95 Q48,18 66,18 Q80,18 78,36 Q66,42 62,95 Z" fill="#D4B46A" />
+            <ellipse cx="95" cy="112" rx="68" ry="38" fill="#C8A85B" />
+            <path d="M155,105 Q195,112 220,126" stroke="#C8A85B" strokeWidth="14" strokeLinecap="round" fill="none" />
+            <rect x="48" y="138" width="16" height="46" rx="6" fill="#B8974B" />
+            <rect x="76" y="140" width="16" height="44" rx="6" fill="#B8974B" />
+            <rect x="116" y="138" width="16" height="46" rx="6" fill="#B8974B" />
+            <rect x="140" y="136" width="16" height="44" rx="6" fill="#B8974B" />
+          </g>
+          {/* Bino si bayi Brachiosaurus hijau (faceless) */}
+          <g transform="translate(275,185)">
+            <path d="M36,52 Q42,6 54,6 Q64,6 62,20 Q53,24 50,52 Z" fill="#86EFAC" />
+            <ellipse cx="68" cy="64" rx="38" ry="22" fill="#4ADE80" />
+            <path d="M102,60 Q126,64 140,72" stroke="#4ADE80" strokeWidth="9" strokeLinecap="round" fill="none" />
+            <rect x="42" y="80" width="10" height="26" rx="4" fill="#22C55E" />
+            <rect x="58" y="81" width="10" height="25" rx="4" fill="#22C55E" />
+            <rect x="80" y="80" width="10" height="26" rx="4" fill="#22C55E" />
+            <rect x="94" y="79" width="10" height="25" rx="4" fill="#22C55E" />
+          </g>
+        </svg>
+      );
+
+    case 'dino-kecil-2':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#ECFCCB" />
+          <path d="M0,255 Q400,220 800,255 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Batang pohon tinggi & kanopi daun segar */}
+          <rect x="125" y="40" width="38" height="230" rx="8" fill="#78350F" />
+          <circle cx="144" cy="65" r="78" fill="#15803D" />
+          <circle cx="215" cy="95" r="56" fill="#16A34A" />
+          <circle cx="80" cy="95" r="56" fill="#22C55E" />
+          {/* Ibu Dino meraih daun tinggi */}
+          <path d="M465,195 Q425,105 275,92" stroke="#C8A85B" strokeWidth="22" strokeLinecap="round" fill="none" />
+          <ellipse cx="515" cy="215" rx="68" ry="38" fill="#C8A85B" />
+          {/* Bino kecil di bawah */}
+          <ellipse cx="345" cy="268" rx="36" ry="20" fill="#4ADE80" />
+          <path d="M322,256 Q312,215 325,212" stroke="#4ADE80" strokeWidth="11" strokeLinecap="round" fill="none" />
+        </svg>
+      );
+
+    case 'dino-kecil-3':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#FEF9C3" />
+          <path d="M0,248 Q400,215 800,248 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Tumpukan daun segar di tengah */}
+          <ellipse cx="400" cy="285" rx="54" ry="18" fill="#15803D" />
+          <circle cx="382" cy="276" r="14" fill="#22C55E" />
+          <circle cx="404" cy="273" r="16" fill="#4ADE80" />
+          <circle cx="422" cy="278" r="13" fill="#16A34A" />
+          {/* Bino kecil (kiri) */}
+          <ellipse cx="290" cy="265" rx="38" ry="22" fill="#4ADE80" />
+          <path d="M318,255 Q348,225 362,235" stroke="#4ADE80" strokeWidth="11" strokeLinecap="round" fill="none" />
+          {/* Tiko si bayi Triceratops (kanan, faceless) */}
+          <g transform="translate(465,225)">
+            <ellipse cx="42" cy="42" rx="38" ry="24" fill="#EA8C55" />
+            <circle cx="14" cy="34" r="22" fill="#E07A3E" />
+            <polygon points="4,18 12,4 20,18" fill="#FEF3C7" />
+            <polygon points="18,16 28,2 34,18" fill="#FEF3C7" />
+          </g>
+        </svg>
+      );
+
+    case 'dino-kecil-4':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#E0F2FE" />
+          <path d="M0,245 Q400,215 800,245 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Aliran sungai jernih di bagian bawah */}
+          <path d="M0,305 Q250,282 500,308 T800,295 L800,360 L0,360 Z" fill="#38BDF8" />
+          {/* Batu besar berlumut di tengah */}
+          <circle cx="400" cy="272" r="38" fill="#64748B" />
+          <path d="M372,250 Q400,235 428,252" stroke="#22C55E" strokeWidth="8" strokeLinecap="round" fill="none" />
+          {/* Bino & Tiko mendorong batu */}
+          <ellipse cx="315" cy="274" rx="34" ry="20" fill="#4ADE80" />
+          <ellipse cx="485" cy="276" rx="35" ry="22" fill="#EA8C55" />
+        </svg>
+      );
+
+    case 'dino-kecil-5':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#94A3B8" />
+          {/* Langit hujan & garis rintik */}
+          <line x1="520" y1="30" x2="495" y2="120" stroke="#E0F2FE" strokeWidth="2.5" opacity="0.7" />
+          <line x1="610" y1="20" x2="585" y2="115" stroke="#E0F2FE" strokeWidth="2.5" opacity="0.7" />
+          <line x1="700" y1="40" x2="675" y2="130" stroke="#E0F2FE" strokeWidth="2.5" opacity="0.7" />
+          <path d="M0,255 Q400,225 800,255 L800,360 L0,360 Z" fill="#16A34A" />
+          {/* Gua batu pelindung di sisi kiri */}
+          <path d="M0,0 L430,0 Q340,130 370,275 L0,275 Z" fill="#57534E" />
+          <path d="M0,30 L345,30 Q275,140 295,275 L0,275 Z" fill="#44403C" />
+          {/* Ibu Dino, Bino & Tiko berteduh */}
+          <ellipse cx="175" cy="235" rx="58" ry="34" fill="#C8A85B" />
+          <path d="M135,215 Q125,135 145,130" stroke="#C8A85B" strokeWidth="16" strokeLinecap="round" fill="none" />
+          <ellipse cx="140" cy="258" rx="32" ry="18" fill="#4ADE80" />
+          <ellipse cx="215" cy="260" rx="32" ry="20" fill="#EA8C55" />
+        </svg>
+      );
+
+    case 'dino-kecil-6':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="dinoSunset6" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FDBA74" />
+              <stop offset="55%" stopColor="#FDE68A" />
+              <stop offset="100%" stopColor="#FEF9C3" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#dinoSunset6)" />
+          {/* Pelangi lembut senja */}
+          <path d="M240,245 A170,130 0 0,1 580,245" fill="none" stroke="#F87171" strokeWidth="8" opacity="0.55" />
+          <path d="M248,245 A162,122 0 0,1 572,245" fill="none" stroke="#FBBF24" strokeWidth="8" opacity="0.55" />
+          <path d="M256,245 A154,114 0 0,1 564,245" fill="none" stroke="#34D399" strokeWidth="8" opacity="0.55" />
+          <path d="M264,245 A146,106 0 0,1 556,245" fill="none" stroke="#60A5FA" strokeWidth="8" opacity="0.55" />
+          <path d="M0,250 Q400,215 800,250 L800,360 L0,360 Z" fill="#22C55E" />
+          {/* Ibu Dino, Bino & Tiko berpelukan penuh syukur */}
+          <ellipse cx="255" cy="225" rx="62" ry="36" fill="#C8A85B" />
+          <path d="M215,205 Q205,120 225,115" stroke="#C8A85B" strokeWidth="16" strokeLinecap="round" fill="none" />
+          <ellipse cx="385" cy="258" rx="34" ry="20" fill="#4ADE80" />
+          <ellipse cx="445" cy="260" rx="34" ry="21" fill="#EA8C55" />
+        </svg>
+      );
+
+    // =========================================================================
     // ADEGAN NABI ADAM & HAWA (FALLBACK VECTOR BERLAPIS)
     // =========================================================================
     case 'nabi-adam-1':

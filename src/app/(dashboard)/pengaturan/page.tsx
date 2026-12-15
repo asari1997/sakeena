@@ -9,8 +9,14 @@ import { syncEngine } from '@/lib/db/syncEngine';
 import {
   BudgetPocketConfig,
   DEFAULT_BUDGET_POCKETS,
-  getFamilyActivePockets,
 } from '@/config/budgetPockets';
+import {
+  FamilyFinanceConfig,
+  pullFamilyFinanceConfig,
+  pushFamilyFinanceConfig,
+  readLocalFinanceConfig,
+  RecurringFinanceRule,
+} from '@/lib/finance/familyFinanceSync';
 import {
   ArrowDownCircle,
   ArrowLeft,
@@ -51,17 +57,6 @@ interface CachedMember {
   id: string;
   full_name: string;
   role: string;
-}
-
-export interface RecurringFinanceRule {
-  id: string;
-  title: string;
-  type: 'income' | 'expense';
-  pocketKey: string;
-  amount: number;
-  dayOfMonth: number;
-  isActive: boolean;
-  lastAppliedMonth?: string;
 }
 
 const INCOME_CATEGORIES = [
@@ -117,6 +112,7 @@ export default function PengaturanPage() {
   const [allPockets] = useState<BudgetPocketConfig[]>(DEFAULT_BUDGET_POCKETS);
   const [activePocketKeys, setActivePocketKeys] = useState<string[]>([]);
   const [pocketLimits, setPocketLimits] = useState<Record<string, number>>({});
+  const [savingBudget, setSavingBudget] = useState(false);
 
   // Rutinitas Pemasukan & Pengeluaran Bulanan
   const [recurringRules, setRecurringRules] = useState<RecurringFinanceRule[]>(
@@ -139,7 +135,7 @@ export default function PengaturanPage() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [lastSyncText, setLastSyncText] = useState<string>('Tersimpan lokal');
+  const [lastSyncText, setLastSyncText] = useState<string>('Tersinkron cloud');
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -147,10 +143,10 @@ export default function PengaturanPage() {
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Helper mencatat transaksi rutinitas ke Dexie localDB
+  // Helper mencatat transaksi rutinitas ke Dexie localDB (selaras dengan skema KeuanganPage)
   const recordRuleTransaction = useCallback(
     async (
       rule: RecurringFinanceRule,
@@ -160,23 +156,39 @@ export default function PengaturanPage() {
       const safeDay = Math.min(28, Math.max(1, rule.dayOfMonth || 1));
       const txDate = `${yearMonth}-${String(safeDay).padStart(2, '0')}`;
       const nowIso = new Date().toISOString();
+      const resolvedPocket =
+        rule.type === 'income' ? 'pemasukan' : rule.pocketKey;
 
       await localDB.transactions.put({
         id: crypto.randomUUID(),
         family_id: targetProfile.familyId,
         recorded_by: targetProfile.memberId,
         title: `${rule.title} (Rutin)`,
-        description: `${rule.title} (Rutin)`,
         amount: rule.amount,
         type: rule.type,
-        category: rule.pocketKey,
-        pocket: rule.pocketKey,
+        category: resolvedPocket,
+        budget_pocket: resolvedPocket,
         transaction_date: txDate,
-        created_at: nowIso,
         updated_at: nowIso,
         deleted_at: null,
         sync_status: 'pending',
-      } as never);
+      });
+    },
+    []
+  );
+
+  // Terapkan konfigurasi keuangan ke state komponen
+  const applyFinanceConfigToState = useCallback(
+    (cfg: FamilyFinanceConfig) => {
+      setActivePocketKeys(cfg.activePocketKeys);
+      setPocketLimits(cfg.pocketLimits);
+      setRecurringRules(cfg.recurringRules);
+      setAutoApplyRecurring(cfg.autoApplyRecurring);
+      if (cfg.activePocketKeys.length > 0) {
+        setRecPocket((prev) =>
+          cfg.activePocketKeys.includes(prev) ? prev : cfg.activePocketKeys[0]
+        );
+      }
     },
     []
   );
@@ -191,7 +203,7 @@ export default function PengaturanPage() {
     setRoleInput(parsed.role || '');
     setFamilyNameInput(parsed.familyName || '');
 
-    // Muat anggota keluarga dari cache lokal lebih dulu
+    // 1. Muat cache lokal segera agar UI responsif
     const cachedMembers = localStorage.getItem(
       `sakeena_members_${parsed.familyId}`
     );
@@ -203,7 +215,16 @@ export default function PengaturanPage() {
       }
     }
 
-    // Sinkronkan data profil, role, & daftar anggota langsung dari Supabase family_members
+    const initialLocalCfg = readLocalFinanceConfig(parsed.familyId);
+    applyFinanceConfigToState(initialLocalCfg);
+
+    // Muat Kunci E2EE Obrolan Keluarga
+    const storedSecret =
+      localStorage.getItem(`${E2EE_KEY_PREFIX}${parsed.familyId}`) ||
+      `sakeena-e2ee-v1-${parsed.familyId}`;
+    setE2eeSecret(storedSecret);
+
+    // 2. Sinkronkan profil & daftar anggota dari Supabase
     const syncMemberFromSupabase = async () => {
       try {
         const {
@@ -261,85 +282,77 @@ export default function PengaturanPage() {
       }
     };
 
-    syncMemberFromSupabase();
+    // 3. Tarik pagu anggaran & rutinitas terbaru dari cloud + jalankan auto-catat bulanan
+    const syncFinanceSettingsAndAutoApply = async () => {
+      const cloudCfg = await pullFamilyFinanceConfig(parsed.familyId);
+      applyFinanceConfigToState(cloudCfg);
 
-    // Muat pos anggaran aktif & limit nominalnya
-    const currentActive = getFamilyActivePockets(parsed.familyId);
-    const activeKeys = currentActive.map((p) => p.key);
-    setActivePocketKeys(activeKeys);
-    if (activeKeys.length > 0) {
-      setRecPocket(activeKeys[0]);
-    }
+      const currentYM = getCurrentYearMonth();
+      const todayDay = new Date().getDate();
 
-    const savedLimits = localStorage.getItem(
-      `sakeena_pocket_limits_${parsed.familyId}`
-    );
-    const parsedLimits: Record<string, number> = savedLimits
-      ? JSON.parse(savedLimits)
-      : {};
-    const mergedLimits: Record<string, number> = {};
-    for (const p of DEFAULT_BUDGET_POCKETS) {
-      mergedLimits[p.key] = parsedLimits[p.key] ?? p.defaultLimit;
-    }
-    setPocketLimits(mergedLimits);
-
-    // Muat Kunci E2EE Obrolan Keluarga
-    const storedSecret =
-      localStorage.getItem(`${E2EE_KEY_PREFIX}${parsed.familyId}`) ||
-      `sakeena-e2ee-v1-${parsed.familyId}`;
-    setE2eeSecret(storedSecret);
-
-    // Muat Rutinitas Pemasukan & Pengeluaran Bulanan
-    const autoFlagRaw = localStorage.getItem(
-      `sakeena_recurring_auto_${parsed.familyId}`
-    );
-    const isAutoOn = autoFlagRaw !== 'false';
-    setAutoApplyRecurring(isAutoOn);
-
-    const savedRulesRaw = localStorage.getItem(
-      `sakeena_recurring_finance_${parsed.familyId}`
-    );
-    if (savedRulesRaw) {
-      try {
-        const loadedRules: RecurringFinanceRule[] = JSON.parse(savedRulesRaw);
-        const currentYM = getCurrentYearMonth();
-        const todayDay = new Date().getDate();
-
-        if (isAutoOn && parsed.role !== 'kid') {
-          let autoExecutedCount = 0;
-          const updatedRules = loadedRules.map((rule) => {
-            if (
-              rule.isActive &&
-              rule.lastAppliedMonth !== currentYM &&
-              todayDay >= rule.dayOfMonth
-            ) {
-              recordRuleTransaction(rule, parsed, currentYM).catch(() => {});
-              autoExecutedCount += 1;
-              return { ...rule, lastAppliedMonth: currentYM };
-            }
-            return rule;
-          });
-
-          if (autoExecutedCount > 0) {
-            localStorage.setItem(
-              `sakeena_recurring_finance_${parsed.familyId}`,
-              JSON.stringify(updatedRules)
-            );
-            setRecurringRules(updatedRules);
-            showToast(
-              `${autoExecutedCount} rutinitas keuangan bulan ini otomatis dicatat`
-            );
-          } else {
-            setRecurringRules(loadedRules);
+      if (
+        cloudCfg.autoApplyRecurring &&
+        parsed.role.toLowerCase() !== 'kid' &&
+        cloudCfg.recurringRules.length > 0
+      ) {
+        let autoExecutedCount = 0;
+        const updatedRules = cloudCfg.recurringRules.map((rule) => {
+          if (
+            rule.isActive &&
+            rule.lastAppliedMonth !== currentYM &&
+            todayDay >= rule.dayOfMonth
+          ) {
+            recordRuleTransaction(rule, parsed, currentYM).catch(() => {});
+            autoExecutedCount += 1;
+            return { ...rule, lastAppliedMonth: currentYM };
           }
-        } else {
-          setRecurringRules(loadedRules);
+          return rule;
+        });
+
+        if (autoExecutedCount > 0) {
+          const nextCfg: FamilyFinanceConfig = {
+            ...cloudCfg,
+            recurringRules: updatedRules,
+          };
+          setRecurringRules(updatedRules);
+          await pushFamilyFinanceConfig(
+            parsed.familyId,
+            nextCfg,
+            parsed.memberId
+          );
+          syncEngine.syncAll(parsed.familyId);
+          showToast(
+            `${autoExecutedCount} rutinitas keuangan bulan ini otomatis dicatat`
+          );
         }
-      } catch {
-        // Abaikan jika JSON tidak valid
       }
-    }
-  }, [recordRuleTransaction, showToast]);
+    };
+
+    syncMemberFromSupabase();
+    syncFinanceSettingsAndAutoApply();
+
+    // 4. Dengarkan perubahan real-time dari perangkat pasangan
+    const channel = supabase
+      .channel(`pengaturan-finance-${parsed.familyId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'family_finance_settings',
+          filter: `family_id=eq.${parsed.familyId}`,
+        },
+        async () => {
+          const latest = await pullFamilyFinanceConfig(parsed.familyId);
+          applyFinanceConfigToState(latest);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [applyFinanceConfigToState, recordRuleTransaction, showToast]);
 
   const totalMonthlyBudget = useMemo(() => {
     return allPockets
@@ -358,17 +371,18 @@ export default function PengaturanPage() {
     return { totalIncome, totalExpense, net: totalIncome - totalExpense };
   }, [recurringRules]);
 
-  // Pastikan opsi select peran selalu mencakup nilai asli dari family_members.role
   const availableRoleOptions = useMemo(() => {
     if (!roleInput) return ROLE_OPTIONS;
     const exists = ROLE_OPTIONS.some(
       (opt) => opt.value.toLowerCase() === roleInput.toLowerCase()
     );
     if (exists) return ROLE_OPTIONS;
-    return [{ value: roleInput, label: formatRoleLabel(roleInput) }, ...ROLE_OPTIONS];
+    return [
+      { value: roleInput, label: formatRoleLabel(roleInput) },
+      ...ROLE_OPTIONS,
+    ];
   }, [roleInput]);
 
-  // Sinkronkan opsi kategori saat user berganti antara Pemasukan Rutin vs Pengeluaran Rutin
   const handleRecTypeChange = (nextType: 'expense' | 'income') => {
     setRecType(nextType);
     if (nextType === 'income') {
@@ -497,33 +511,51 @@ export default function PengaturanPage() {
     setPocketLimits((prev) => ({ ...prev, [key]: numeric }));
   };
 
-  const handleSaveBudgetConfig = (e: React.FormEvent) => {
+  // Simpan Pos & Pagu Anggaran ke lokal + Cloud Supabase
+  const handleSaveBudgetConfig = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || savingBudget) return;
 
-    localStorage.setItem(
-      `sakeena_active_pockets_${profile.familyId}`,
-      JSON.stringify(activePocketKeys)
-    );
-    localStorage.setItem(
-      `sakeena_pocket_limits_${profile.familyId}`,
-      JSON.stringify(pocketLimits)
-    );
+    setSavingBudget(true);
+    const nextCfg: FamilyFinanceConfig = {
+      activePocketKeys,
+      pocketLimits,
+      recurringRules,
+      autoApplyRecurring,
+    };
 
-    showToast('Konfigurasi pagu & pos anggaran disimpan');
+    const ok = await pushFamilyFinanceConfig(
+      profile.familyId,
+      nextCfg,
+      profile.memberId
+    );
+    setSavingBudget(false);
+    showToast(
+      ok
+        ? 'Konfigurasi pagu disimpan & disinkronkan ke keluarga'
+        : 'Pagu tersimpan lokal (akan disinkronkan saat online)'
+    );
   };
 
-  // Simpan daftar rutinitas ke localStorage
-  const saveRecurringList = (nextList: RecurringFinanceRule[]) => {
+  // Simpan daftar rutinitas ke lokal + Cloud Supabase
+  const saveRecurringList = async (
+    nextList: RecurringFinanceRule[],
+    nextAutoFlag = autoApplyRecurring
+  ) => {
     if (!profile) return;
     setRecurringRules(nextList);
-    localStorage.setItem(
-      `sakeena_recurring_finance_${profile.familyId}`,
-      JSON.stringify(nextList)
-    );
+
+    const nextCfg: FamilyFinanceConfig = {
+      activePocketKeys,
+      pocketLimits,
+      recurringRules: nextList,
+      autoApplyRecurring: nextAutoFlag,
+    };
+
+    await pushFamilyFinanceConfig(profile.familyId, nextCfg, profile.memberId);
   };
 
-  const handleAddRecurringRule = (e: React.FormEvent) => {
+  const handleAddRecurringRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !recTitle.trim()) return;
 
@@ -544,26 +576,26 @@ export default function PengaturanPage() {
       isActive: true,
     };
 
-    saveRecurringList([newRule, ...recurringRules]);
+    await saveRecurringList([newRule, ...recurringRules]);
     setRecTitle('');
     setRecAmountNum(0);
     setRecDay(1);
     showToast(
       `Rutinitas ${
         recType === 'income' ? 'pemasukan' : 'pengeluaran'
-      } ditambahkan`
+      } disimpan ke cloud`
     );
   };
 
-  const handleToggleRecurringActive = (id: string) => {
+  const handleToggleRecurringActive = async (id: string) => {
     const nextList = recurringRules.map((r) =>
       r.id === id ? { ...r, isActive: !r.isActive } : r
     );
-    saveRecurringList(nextList);
+    await saveRecurringList(nextList);
   };
 
-  const handleDeleteRecurringRule = (id: string) => {
-    saveRecurringList(recurringRules.filter((r) => r.id !== id));
+  const handleDeleteRecurringRule = async (id: string) => {
+    await saveRecurringList(recurringRules.filter((r) => r.id !== id));
     showToast('Jadwal rutinitas dihapus');
   };
 
@@ -575,18 +607,15 @@ export default function PengaturanPage() {
     const nextList = recurringRules.map((r) =>
       r.id === rule.id ? { ...r, lastAppliedMonth: currentYM } : r
     );
-    saveRecurringList(nextList);
+    await saveRecurringList(nextList);
     syncEngine.syncAll(profile.familyId);
     showToast(`"${rule.title}" dicatat ke transaksi bulan ini`);
   };
 
-  const handleToggleAutoApply = (checked: boolean) => {
+  const handleToggleAutoApply = async (checked: boolean) => {
     if (!profile) return;
     setAutoApplyRecurring(checked);
-    localStorage.setItem(
-      `sakeena_recurring_auto_${profile.familyId}`,
-      String(checked)
-    );
+    await saveRecurringList(recurringRules, checked);
     showToast(
       checked
         ? 'Auto-catat bulanan diaktifkan'
@@ -599,12 +628,15 @@ export default function PengaturanPage() {
     setIsSyncing(true);
     try {
       await syncEngine.syncAll(profile.familyId);
+      const latestFinance = await pullFamilyFinanceConfig(profile.familyId);
+      applyFinanceConfigToState(latestFinance);
+
       const nowTime = new Date().toLocaleTimeString('id-ID', {
         hour: '2-digit',
         minute: '2-digit',
       });
       setLastSyncText(`Tersinkron pukul ${nowTime}`);
-      showToast('Sinkronisasi data selesai');
+      showToast('Sinkronisasi data & pengaturan selesai');
     } catch {
       setLastSyncText('Mode offline aktif');
       showToast('Data aman tersimpan di perangkat');
@@ -641,6 +673,7 @@ export default function PengaturanPage() {
           pocketLimits,
           activePocketKeys,
           recurringRules,
+          autoApplyRecurring,
           dreams: JSON.parse(
             localStorage.getItem('sakeena_family_dreams_cache_v1') || '[]'
           ),
@@ -677,7 +710,7 @@ export default function PengaturanPage() {
     }
   };
 
-  // Pulihkan data dari file JSON cadangan
+  // Pulihkan data dari file JSON cadangan & dorong ke cloud
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !profile) return;
@@ -722,9 +755,35 @@ export default function PengaturanPage() {
           );
         }
 
-        if (Array.isArray(parsed.localSettings?.recurringRules)) {
-          saveRecurringList(parsed.localSettings.recurringRules);
-        }
+        const nextActiveKeys = Array.isArray(
+          parsed.localSettings?.activePocketKeys
+        )
+          ? parsed.localSettings.activePocketKeys
+          : activePocketKeys;
+        const nextLimits = parsed.localSettings?.pocketLimits
+          ? { ...pocketLimits, ...parsed.localSettings.pocketLimits }
+          : pocketLimits;
+        const nextRules = Array.isArray(parsed.localSettings?.recurringRules)
+          ? parsed.localSettings.recurringRules
+          : recurringRules;
+        const nextAuto =
+          typeof parsed.localSettings?.autoApplyRecurring === 'boolean'
+            ? parsed.localSettings.autoApplyRecurring
+            : autoApplyRecurring;
+
+        const restoredCfg: FamilyFinanceConfig = {
+          activePocketKeys: nextActiveKeys,
+          pocketLimits: nextLimits,
+          recurringRules: nextRules,
+          autoApplyRecurring: nextAuto,
+        };
+        applyFinanceConfigToState(restoredCfg);
+        await pushFamilyFinanceConfig(
+          profile.familyId,
+          restoredCfg,
+          profile.memberId
+        );
+
         if (Array.isArray(parsed.localSettings?.dreams)) {
           localStorage.setItem(
             'sakeena_family_dreams_cache_v1',
@@ -744,7 +803,8 @@ export default function PengaturanPage() {
           );
         }
 
-        showToast('Data berhasil dipulihkan');
+        syncEngine.syncAll(profile.familyId);
+        showToast('Data berhasil dipulihkan & disinkronkan');
       } catch {
         showToast('Gagal membaca file cadangan');
       }
@@ -1090,7 +1150,7 @@ export default function PengaturanPage() {
                       Rutinitas Pemasukan & Pengeluaran
                     </h2>
                     <p className="text-xs font-normal text-stone-500">
-                      Jadwal gaji, tagihan rutin, SPP & alokasi tetap setiap tanggal tertentu
+                      Jadwal gaji, tagihan rutin, SPP & cicilan setiap tanggal tertentu
                     </p>
                   </div>
                 </div>
@@ -1173,7 +1233,6 @@ export default function PengaturanPage() {
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
-                  {/* Dropdown Kategori Otomatis: Sumber Pemasukan vs Pos Pengeluaran */}
                   <div className="col-span-2 sm:col-span-4">
                     <label className="block text-[11px] font-medium text-stone-500 mb-1">
                       {recType === 'income'
@@ -1199,7 +1258,6 @@ export default function PengaturanPage() {
                     </select>
                   </div>
 
-                  {/* Input Nominal Numeric Terformat Ribuan */}
                   <div className="col-span-1 sm:col-span-4">
                     <label className="block text-[11px] font-medium text-stone-500 mb-1">
                       Nominal (Rp)
@@ -1224,7 +1282,6 @@ export default function PengaturanPage() {
                     </div>
                   </div>
 
-                  {/* Pemilih Tanggal Rutinitas Setiap Bulan */}
                   <div className="col-span-1 sm:col-span-2">
                     <label className="block text-[11px] font-medium text-stone-500 mb-1">
                       Tanggal Rutin
@@ -1374,7 +1431,7 @@ export default function PengaturanPage() {
                       Pos & Pagu Anggaran Bulanan
                     </h2>
                     <p className="text-xs font-normal text-stone-500">
-                      Pilih pos yang digunakan dan tentukan batas pagu bulanan
+                      Tersinkron otomatis antara perangkat suami & istri
                     </p>
                   </div>
                 </div>
@@ -1442,10 +1499,13 @@ export default function PengaturanPage() {
               <div className="flex justify-end pt-1">
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer"
+                  disabled={savingBudget}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
-                  <span>Simpan Pagu Anggaran</span>
+                  <span>
+                    {savingBudget ? 'Menyimpan...' : 'Simpan Pagu Anggaran'}
+                  </span>
                 </button>
               </div>
             </form>
