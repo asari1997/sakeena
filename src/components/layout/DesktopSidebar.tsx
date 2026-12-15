@@ -1,16 +1,22 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { SAKEENA_NAV_ITEMS } from '@/config/navigation';
 import { SyncStatusBadge } from './SyncStatusBadge';
 import {
+  BookMarked,
+  BookOpen,
+  CalendarHeart,
   ChevronsUpDown,
+  Home,
   LogOut,
+  MessageSquareHeart,
   Settings,
   Users,
+  type LucideIcon,
 } from 'lucide-react';
 
 interface DesktopSidebarProps {
@@ -22,6 +28,20 @@ interface DesktopSidebarProps {
   onManualSync: () => void;
   onSignOut?: () => Promise<void> | void;
 }
+
+interface SidebarNavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+const KID_DESKTOP_NAV_ITEMS: SidebarNavItem[] = [
+  { href: '/beranda', label: 'Beranda', icon: Home },
+  { href: '/buku', label: 'Buku & Cerita', icon: BookOpen },
+  { href: '/obrolan', label: 'Obrolan Keluarga', icon: MessageSquareHeart },
+  { href: '/ngaji', label: 'Ngaji & Hafalan', icon: BookMarked },
+  { href: '/keluarga', label: 'Jadwal & Keluarga', icon: CalendarHeart },
+];
 
 export function DesktopSidebar({
   familyName,
@@ -39,6 +59,18 @@ export function DesktopSidebar({
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  const isKidRole = useMemo(() => {
+    const normalized = (memberRole || '').trim().toLowerCase();
+    return normalized === 'kid' || normalized === 'anak';
+  }, [memberRole]);
+
+  const navItems = useMemo<SidebarNavItem[]>(() => {
+    if (isKidRole) {
+      return KID_DESKTOP_NAV_ITEMS;
+    }
+    return SAKEENA_NAV_ITEMS;
+  }, [isKidRole]);
 
   // Tutup popover saat klik di luar area profil
   useEffect(() => {
@@ -78,6 +110,15 @@ export function DesktopSidebar({
       setConfirmLogout(false);
     }
   };
+
+  const formattedRoleLabel = useMemo(() => {
+    const normalized = (memberRole || '').trim().toLowerCase();
+    if (normalized === 'admin') return 'Orang Tua (Admin)';
+    if (normalized === 'kid' || normalized === 'anak') return 'Anak';
+    if (normalized === 'husband' || normalized === 'suami') return 'Suami';
+    if (normalized === 'wife' || normalized === 'istri') return 'Istri';
+    return memberRole;
+  }, [memberRole]);
 
   return (
     <aside className="hidden md:flex md:w-64 lg:w-72 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-stone-200/75 z-30 antialiased">
@@ -127,7 +168,7 @@ export function DesktopSidebar({
         aria-label="Navigasi Utama Desktop"
         className="flex-1 space-y-1 px-4 py-5 overflow-y-auto"
       >
-        {SAKEENA_NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const isActive =
             item.href === '/'
@@ -237,11 +278,7 @@ export function DesktopSidebar({
               {memberName}
             </p>
             <p className="truncate text-[11px] font-normal text-stone-500 capitalize mt-0.5">
-              {memberRole === 'admin'
-                ? 'Orang Tua (Admin)'
-                : memberRole === 'kid'
-                ? 'Anak'
-                : memberRole}
+              {formattedRoleLabel}
             </p>
           </div>
           <ChevronsUpDown className="h-4 w-4 text-stone-400 shrink-0" />

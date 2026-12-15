@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
+import { supabase } from '@/lib/supabase/client';
 import { localDB, LocalCatalogItem, LocalFamilyActivity } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
 import { useAutoWeather } from '@/hooks/useAutoWeather';
@@ -26,7 +27,7 @@ import {
   BookMarked,
   BookOpen,
   BarChart3,
-  Settings,
+  CalendarHeart,
   Sun,
   Heart,
   Cloud,
@@ -44,6 +45,7 @@ import {
   CalendarPlus,
   PenLine,
   RefreshCw,
+  RotateCcw,
   Clock,
   BookOpenCheck,
   MessageCircleHeart,
@@ -100,14 +102,16 @@ interface ShortcutDefinition {
   bg: string;
   comingSoon?: boolean;
   adaptiveBook?: boolean;
+  parentOnly?: boolean;
 }
 
+// Kumpulan fitur pelengkap di luar menu utama BottomNav & Sidebar
 const ALL_SHORTCUTS: ShortcutDefinition[] = [
   {
     id: 'sholat',
-    label: 'Sholat',
+    label: 'Sholat & Kiblat',
     shortMobile: 'Sholat',
-    desc: 'Adzan & arah kiblat',
+    desc: 'Jadwal adzan & kompas kiblat',
     href: '/sholat',
     icon: Clock,
     bg: 'bg-[#3B665A]',
@@ -116,7 +120,7 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'zikir',
     label: 'Zikir Pagi Petang',
     shortMobile: 'Zikir',
-    desc: 'Bacaan & tasbih',
+    desc: 'Bacaan harian & tasbih digital',
     href: '/zikir',
     icon: BookOpenCheck,
     bg: 'bg-[#4E7A6D]',
@@ -125,25 +129,25 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'tracker',
     label: 'Jejak Sakinah',
     shortMobile: 'Tracker',
-    desc: 'Ibadah, syukur & lencana',
+    desc: 'Ibadah, syukur & lencana keluarga',
     href: '/tracker',
     icon: Sprout,
     bg: 'bg-[#2E594E]',
   },
   {
     id: 'ngaji',
-    label: 'Ngaji',
+    label: 'Ngaji & Iqro',
     shortMobile: 'Ngaji',
-    desc: 'Hijaiyah & Iqro',
+    desc: 'Latihan hijaiyah & bacaan Al-Qur’an',
     href: '/ngaji',
     icon: BookMarked,
     bg: 'bg-[#2F574D]',
   },
   {
     id: 'buku',
-    label: 'Buku',
+    label: 'Buku & Audio',
     shortMobile: 'Buku',
-    desc: 'Buku & cerita audio',
+    desc: 'Buku bacaan & cerita audio',
     href: '/buku',
     icon: BookOpen,
     bg: 'bg-[#4D7482]',
@@ -153,7 +157,7 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'obrolan',
     label: 'Obrolan Keluarga',
     shortMobile: 'Obrolan',
-    desc: 'Diskusi terenkripsi',
+    desc: 'Diskusi terenkripsi end-to-end',
     href: '/obrolan',
     icon: MessageCircleHeart,
     bg: 'bg-[#5A7D8A]',
@@ -162,70 +166,90 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'impian',
     label: 'Target & Impian',
     shortMobile: 'Impian',
-    desc: 'Progres harapan',
+    desc: 'Tabungan & progres harapan',
     href: '/impian',
     icon: Target,
     bg: 'bg-[#B08358]',
   },
   {
     id: 'berdua',
-    label: 'Berdua',
+    label: 'Ruang Berdua',
     shortMobile: 'Berdua',
-    desc: 'Ruang pasangan',
+    desc: 'Catatan & apresiasi pasangan',
     href: '/berdua',
     icon: Heart,
     bg: 'bg-[#B57B82]',
+    parentOnly: true,
   },
   {
     id: 'jurnal',
     label: 'Jurnal Keluarga',
     shortMobile: 'Jurnal',
-    desc: 'Catatan & momen',
+    desc: 'Catatan syukur & momen berharga',
     href: '/jurnal',
     icon: BookHeart,
     bg: 'bg-[#5B8275]',
   },
   {
+    id: 'keluarga',
+    label: 'Jadwal & Keluarga',
+    shortMobile: 'Keluarga',
+    desc: 'Kalender, tugas anak & anggota',
+    href: '/keluarga',
+    icon: CalendarHeart,
+    bg: 'bg-[#467367]',
+    parentOnly: true,
+  },
+  {
     id: 'laporan',
-    label: 'Laporan',
+    label: 'Laporan Keuangan',
     shortMobile: 'Laporan',
-    desc: 'Grafik pos dana',
+    desc: 'Grafik arus kas & evaluasi pos',
     href: '/keuangan/laporan',
     icon: BarChart3,
     bg: 'bg-[#7A9478]',
-  },
-  {
-    id: 'pengaturan',
-    label: 'Pengaturan',
-    shortMobile: 'Pengaturan',
-    desc: 'Profil & preferensi',
-    href: '/pengaturan',
-    icon: Settings,
-    bg: 'bg-[#647D82]',
+    parentOnly: true,
   },
   {
     id: 'game',
-    label: 'Game',
+    label: 'Game Edukasi',
     shortMobile: 'Game',
-    desc: 'Permainan interaktif',
+    desc: 'Permainan interaktif keluarga',
     href: '/game',
     icon: Gamepad2,
     bg: 'bg-[#8F6F9E]',
   },
 ];
 
-// Default 7 shortcut tersemat di Beranda (slot ke-8 otomatis tombol "Lainnya")
-const DEFAULT_PINNED_SHORTCUT_IDS = [
+// Default 7 shortcut tersemat untuk Orang Tua (slot ke-8 otomatis "Lainnya")
+const DEFAULT_PARENT_SHORTCUT_IDS = [
   'sholat',
   'zikir',
-  'ngaji',
-  'buku',
   'obrolan',
+  'keluarga',
   'impian',
   'berdua',
+  'jurnal',
+];
+
+// Default 7 shortcut tersemat untuk Anak (pelengkap di luar BottomNav/Sidebar Anak)
+const DEFAULT_KID_SHORTCUT_IDS = [
+  'sholat',
+  'zikir',
+  'tracker',
+  'ngaji',
+  'buku',
+  'impian',
+  'game',
 ];
 
 const MAX_HOME_SHORTCUTS = 7;
+
+function getShortcutStorageKey(memberId?: string): string {
+  return memberId
+    ? `sakeena_home_shortcuts_${memberId}`
+    : 'sakeena_home_shortcuts_default';
+}
 
 function getIndonesianTimezoneAbbr(date: Date): string {
   const offsetMinutes = -date.getTimezoneOffset();
@@ -377,7 +401,7 @@ export default function BerandaPage() {
 
   // Kustomisasi Shortcut Beranda (maksimal 7 item + 1 tombol Lainnya)
   const [pinnedShortcutIds, setPinnedShortcutIds] = useState<string[]>(
-    DEFAULT_PINNED_SHORTCUT_IDS
+    DEFAULT_PARENT_SHORTCUT_IDS
   );
   const [showAllShortcutsModal, setShowAllShortcutsModal] = useState(false);
 
@@ -410,64 +434,144 @@ export default function BerandaPage() {
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   useEffect(() => {
+    let activeMemberId = '';
+    let isKid = false;
+
     const raw = localStorage.getItem('sakeena_member_profile');
-    if (!raw) return;
+    if (raw) {
+      try {
+        const parsed: MemberProfile = JSON.parse(raw);
+        setProfile(parsed);
+        activeMemberId = parsed.memberId || '';
+        const normalizedRole = (parsed.role || '').trim().toLowerCase();
+        isKid = normalizedRole === 'kid' || normalizedRole === 'anak';
 
-    const parsed: MemberProfile = JSON.parse(raw);
-    setProfile(parsed);
+        const pockets = getFamilyActivePockets(parsed.familyId);
+        setActivePockets(pockets);
+        if (pockets.length > 0) setQuickCategory(pockets[0].key);
 
-    const pockets = getFamilyActivePockets(parsed.familyId);
-    setActivePockets(pockets);
-    if (pockets.length > 0) setQuickCategory(pockets[0].key);
+        const savedLimits = localStorage.getItem(
+          `sakeena_pocket_limits_${parsed.familyId}`
+        );
+        const limitsMap: Record<string, number> = savedLimits
+          ? JSON.parse(savedLimits)
+          : {};
+        const totalLimit = pockets.reduce(
+          (sum, p) => sum + (limitsMap[p.key] ?? p.defaultLimit),
+          0
+        );
+        setTotalMonthlyLimit(totalLimit);
+      } catch {
+        // Abaikan jika JSON rusak
+      }
+    }
 
-    const savedLimits = localStorage.getItem(
-      `sakeena_pocket_limits_${parsed.familyId}`
-    );
-    const limitsMap: Record<string, number> = savedLimits
-      ? JSON.parse(savedLimits)
-      : {};
-    const totalLimit = pockets.reduce(
-      (sum, p) => sum + (limitsMap[p.key] ?? p.defaultLimit),
-      0
-    );
-    setTotalMonthlyLimit(totalLimit);
+    const defaultForRole = isKid
+      ? DEFAULT_KID_SHORTCUT_IDS
+      : DEFAULT_PARENT_SHORTCUT_IDS;
 
-    const savedShortcuts = localStorage.getItem(
-      `sakeena_home_shortcuts_${parsed.memberId}`
-    );
+    const primaryKey = getShortcutStorageKey(activeMemberId);
+    const fallbackKey = getShortcutStorageKey();
+    const savedShortcuts =
+      localStorage.getItem(primaryKey) || localStorage.getItem(fallbackKey);
+
     if (savedShortcuts) {
       try {
         const parsedIds: string[] = JSON.parse(savedShortcuts);
         const validIds = parsedIds
-          .filter((id) => ALL_SHORTCUTS.some((s) => s.id === id))
+          .filter((id) => {
+            const found = ALL_SHORTCUTS.find((s) => s.id === id);
+            if (!found) return false;
+            if (isKid && found.parentOnly) return false;
+            return true;
+          })
           .slice(0, MAX_HOME_SHORTCUTS);
+
         if (validIds.length > 0) {
           setPinnedShortcutIds(validIds);
+          return;
         }
       } catch {
         // Gunakan default jika JSON rusak
       }
     }
+
+    setPinnedShortcutIds(defaultForRole);
   }, []);
 
-  const showToast = (msg: string) => {
+  // Muat & sinkronkan preferensi shortcut dari user_metadata Supabase (lintas perangkat)
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCloudShortcutPrefs = async () => {
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user || cancelled) return;
+
+        const cloudShortcuts = user.user_metadata?.home_shortcuts;
+        if (Array.isArray(cloudShortcuts) && cloudShortcuts.length > 0) {
+          const normalizedRole = (profile?.role || '').trim().toLowerCase();
+          const isKid = normalizedRole === 'kid' || normalizedRole === 'anak';
+
+          const validIds = cloudShortcuts
+            .filter((id: unknown): id is string => {
+              if (typeof id !== 'string') return false;
+              const found = ALL_SHORTCUTS.find((s) => s.id === id);
+              if (!found) return false;
+              if (isKid && found.parentOnly) return false;
+              return true;
+            })
+            .slice(0, MAX_HOME_SHORTCUTS);
+
+          if (validIds.length > 0 && !cancelled) {
+            setPinnedShortcutIds(validIds);
+            const storageKey = getShortcutStorageKey(
+              profile?.memberId || user.id
+            );
+            localStorage.setItem(storageKey, JSON.stringify(validIds));
+            localStorage.setItem(
+              getShortcutStorageKey(),
+              JSON.stringify(validIds)
+            );
+          }
+        }
+      } catch {
+        // Tetap gunakan localStorage jika offline
+      }
+    };
+
+    loadCloudShortcutPrefs();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.memberId, profile?.role]);
+
+  const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
-  };
+  }, []);
+
+  const isKidRole = useMemo(() => {
+    const normalized = (profile?.role || '').trim().toLowerCase();
+    return normalized === 'kid' || normalized === 'anak';
+  }, [profile?.role]);
 
   const resolvedShortcuts = useMemo(() => {
-    const isKid = profile?.role === 'kid';
-    return ALL_SHORTCUTS.map((item) => {
-      if (!item.adaptiveBook) return item;
-      return {
-        ...item,
-        label: isKid ? 'Cerita' : 'Buku',
-        shortMobile: isKid ? 'Cerita' : 'Buku',
-        desc: isKid ? 'Cerita & dongeng' : 'Buku bacaan',
-        icon: isKid ? Headphones : BookOpen,
-      };
-    });
-  }, [profile?.role]);
+    return ALL_SHORTCUTS.filter((item) => !(isKidRole && item.parentOnly)).map(
+      (item) => {
+        if (!item.adaptiveBook) return item;
+        return {
+          ...item,
+          label: isKidRole ? 'Cerita & Audio' : 'Buku & Audio',
+          shortMobile: isKidRole ? 'Cerita' : 'Buku',
+          desc: isKidRole ? 'Cerita & dongeng anak' : 'Buku bacaan & cerita',
+          icon: isKidRole ? Headphones : BookOpen,
+        };
+      }
+    );
+  }, [isKidRole]);
 
   const homeShortcuts = useMemo(() => {
     return pinnedShortcutIds
@@ -476,8 +580,29 @@ export default function BerandaPage() {
       .slice(0, MAX_HOME_SHORTCUTS);
   }, [pinnedShortcutIds, resolvedShortcuts]);
 
-  const handleTogglePinShortcut = (shortcutId: string) => {
-    if (!profile) return;
+  const persistShortcutPreferences = useCallback(
+    async (nextIds: string[]) => {
+      setPinnedShortcutIds(nextIds);
+
+      const primaryKey = getShortcutStorageKey(profile?.memberId);
+      localStorage.setItem(primaryKey, JSON.stringify(nextIds));
+      localStorage.setItem(getShortcutStorageKey(), JSON.stringify(nextIds));
+
+      // Simpan juga ke Supabase Auth user_metadata agar persisten lintas sesi & perangkat
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        try {
+          await supabase.auth.updateUser({
+            data: { home_shortcuts: nextIds },
+          });
+        } catch {
+          // Cache lokal sudah tersimpan aman
+        }
+      }
+    },
+    [profile?.memberId]
+  );
+
+  const handleTogglePinShortcut = async (shortcutId: string) => {
     const exists = pinnedShortcutIds.includes(shortcutId);
     let nextIds: string[];
 
@@ -496,14 +621,18 @@ export default function BerandaPage() {
         return;
       }
       nextIds = [...pinnedShortcutIds, shortcutId];
-      showToast('Pintasan ditambahkan ke beranda');
+      showToast('Pintasan disimpan ke beranda');
     }
 
-    setPinnedShortcutIds(nextIds);
-    localStorage.setItem(
-      `sakeena_home_shortcuts_${profile.memberId}`,
-      JSON.stringify(nextIds)
-    );
+    await persistShortcutPreferences(nextIds);
+  };
+
+  const handleResetDefaultShortcuts = async () => {
+    const defaults = isKidRole
+      ? DEFAULT_KID_SHORTCUT_IDS
+      : DEFAULT_PARENT_SHORTCUT_IDS;
+    await persistShortcutPreferences(defaults);
+    showToast('Pintasan beranda dikembalikan ke bawaan');
   };
 
   const loadExtendedWeather = async () => {
@@ -602,7 +731,9 @@ export default function BerandaPage() {
     }
   };
 
-  const handleOpenWeatherDetail = (initialTab: 'hourly' | 'tomorrow' = 'hourly') => {
+  const handleOpenWeatherDetail = (
+    initialTab: 'hourly' | 'tomorrow' = 'hourly'
+  ) => {
     setWeatherTab(initialTab);
     setShowWeatherModal(true);
     if (!extendedWeather) {
@@ -716,7 +847,7 @@ export default function BerandaPage() {
       quantity: 1,
       unit: quickUnit,
       estimated_price: quickPrice,
-      status: profile.role === 'kid' ? 'requested' : 'approved',
+      status: isKidRole ? 'requested' : 'approved',
       marketplace_keyword: sanitizeShopeeKeyword(cleanName),
       affiliate_url: quickAffiliateUrl,
       is_restock_routine: false,
@@ -763,7 +894,9 @@ export default function BerandaPage() {
 
   if (!profile) return null;
 
-  const completedTodayCount = todayActivities.filter((a) => a.is_completed).length;
+  const completedTodayCount = todayActivities.filter(
+    (a) => a.is_completed
+  ).length;
   const budgetUsagePct =
     totalMonthlyLimit > 0
       ? Math.min(
@@ -838,7 +971,9 @@ export default function BerandaPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2 text-xs font-medium shadow-2xs transition-colors cursor-pointer"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span>Catat Kebutuhan Belanja</span>
+                <span>
+                  {isKidRole ? 'Titip Kebutuhan' : 'Catat Kebutuhan Belanja'}
+                </span>
               </button>
 
               <Link
@@ -919,7 +1054,9 @@ export default function BerandaPage() {
                   key={item.id}
                   type="button"
                   onClick={() =>
-                    showToast(`${item.label} sedang disiapkan untuk rilis berikutnya`)
+                    showToast(
+                      `${item.label} sedang disiapkan untuk rilis berikutnya`
+                    )
                   }
                   className="group flex flex-col items-center gap-1.5 text-center cursor-pointer"
                 >
@@ -981,7 +1118,9 @@ export default function BerandaPage() {
                   key={item.id}
                   type="button"
                   onClick={() =>
-                    showToast(`${item.label} sedang disiapkan untuk rilis berikutnya`)
+                    showToast(
+                      `${item.label} sedang disiapkan untuk rilis berikutnya`
+                    )
                   }
                   className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/75 hover:border-[#6B9080] text-left transition-all cursor-pointer"
                 >
@@ -1044,7 +1183,7 @@ export default function BerandaPage() {
                 Lainnya ({resolvedShortcuts.length})
               </p>
               <p className="text-xs font-normal text-stone-500 truncate">
-                Semua fitur
+                Atur pintasan beranda
               </p>
             </div>
           </button>
@@ -1085,12 +1224,14 @@ export default function BerandaPage() {
                   Belum ada agenda atau menu masakan yang dijadwalkan hari ini.
                 </p>
                 <div className="mt-3 flex items-center justify-center gap-2">
-                  <Link
-                    href="/dapur"
-                    className="rounded-xl bg-white border border-stone-200/80 px-3.5 py-1.5 text-xs font-medium text-[#3B665A] hover:bg-[#F1F5F3]"
-                  >
-                    Susun Menu Dapur
-                  </Link>
+                  {!isKidRole && (
+                    <Link
+                      href="/dapur"
+                      className="rounded-xl bg-white border border-stone-200/80 px-3.5 py-1.5 text-xs font-medium text-[#3B665A] hover:bg-[#F1F5F3]"
+                    >
+                      Susun Menu Dapur
+                    </Link>
+                  )}
                   <Link
                     href="/jurnal"
                     className="rounded-xl bg-white border border-stone-200/80 px-3.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
@@ -1153,18 +1294,20 @@ export default function BerandaPage() {
             <div className="flex items-center justify-between mb-3.5">
               <div>
                 <h2 className="text-base font-semibold text-stone-800">
-                  Kebutuhan Belanja Terbaru
+                  {isKidRole ? 'Titipan Belanja' : 'Kebutuhan Belanja Terbaru'}
                 </h2>
                 <p className="hidden sm:block text-xs font-normal text-stone-500 mt-0.5">
                   Daftar titipan dan kebutuhan rumah yang menunggu dibeli
                 </p>
               </div>
-              <Link
-                href="/belanja"
-                className="text-xs font-medium text-[#3B665A] hover:underline"
-              >
-                Semua ({activeShoppingItems.length})
-              </Link>
+              {!isKidRole && (
+                <Link
+                  href="/belanja"
+                  className="text-xs font-medium text-[#3B665A] hover:underline"
+                >
+                  Semua ({activeShoppingItems.length})
+                </Link>
+              )}
             </div>
 
             {activeShoppingItems.length === 0 ? (
@@ -1196,15 +1339,17 @@ export default function BerandaPage() {
                         </p>
                       </div>
 
-                      <a
-                        href={shopeeUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200/90 hover:border-[#4D7C72] px-3 py-1.5 text-xs font-medium text-[#3B665A] transition-colors shrink-0"
-                      >
-                        <span>Shopee</span>
-                        <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
-                      </a>
+                      {!isKidRole && (
+                        <a
+                          href={shopeeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200/90 hover:border-[#4D7C72] px-3 py-1.5 text-xs font-medium text-[#3B665A] transition-colors shrink-0"
+                        >
+                          <span>Shopee</span>
+                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                        </a>
+                      )}
                     </div>
                   );
                 })}
@@ -1218,58 +1363,61 @@ export default function BerandaPage() {
           {/* Posisi Utama Widget Sakeena Tracker */}
           <SakeenaTrackerWidget />
 
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-3.5">
-            <Link
-              href="/keuangan"
-              className="rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors"
-            >
-              <div className="flex items-center justify-between text-xs text-stone-500">
-                <span>Pengeluaran Bulan Ini</span>
-                <span className="rounded-full bg-[#EBF3EF] px-2.5 py-0.5 text-[11px] font-medium text-[#3B665A]">
-                  {budgetUsagePct}% pagu
-                </span>
-              </div>
-              <p className="mt-2 text-lg sm:text-xl font-semibold text-stone-800">
-                Rp {monthlyFinance.expense.toLocaleString('id-ID')}
-              </p>
-              <div className="mt-3 h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[#4F7D70] transition-all"
-                  style={{ width: `${budgetUsagePct}%` }}
-                />
-              </div>
-              {totalMonthlyLimit > 0 && (
-                <p className="hidden sm:block mt-2 text-[11px] font-normal text-stone-400">
-                  Dari total pagu Rp {totalMonthlyLimit.toLocaleString('id-ID')}
-                </p>
-              )}
-            </Link>
-
-            <Link
-              href="/belanja"
-              className="rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors flex flex-col justify-between"
-            >
-              <div className="flex items-center justify-between text-xs text-stone-500">
-                <span>Antrean Belanja</span>
-                <ArrowUpRight className="h-4 w-4 text-stone-400" />
-              </div>
-              <div className="mt-2">
-                <p className="text-lg sm:text-xl font-semibold text-stone-800">
-                  {activeShoppingItems.length}{' '}
-                  <span className="text-xs font-normal text-stone-500">
-                    kebutuhan
+          {!isKidRole && (
+            <div className="grid grid-cols-2 lg:grid-cols-1 gap-3.5">
+              <Link
+                href="/keuangan"
+                className="rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors"
+              >
+                <div className="flex items-center justify-between text-xs text-stone-500">
+                  <span>Pengeluaran Bulan Ini</span>
+                  <span className="rounded-full bg-[#EBF3EF] px-2.5 py-0.5 text-[11px] font-medium text-[#3B665A]">
+                    {budgetUsagePct}% pagu
                   </span>
+                </div>
+                <p className="mt-2 text-lg sm:text-xl font-semibold text-stone-800">
+                  Rp {monthlyFinance.expense.toLocaleString('id-ID')}
                 </p>
-                <p className="text-[11px] font-normal text-stone-400 mt-1">
-                  Ketuk untuk kelola daftar & checkout
-                </p>
-              </div>
-            </Link>
-          </div>
+                <div className="mt-3 h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#4F7D70] transition-all"
+                    style={{ width: `${budgetUsagePct}%` }}
+                  />
+                </div>
+                {totalMonthlyLimit > 0 && (
+                  <p className="hidden sm:block mt-2 text-[11px] font-normal text-stone-400">
+                    Dari total pagu Rp{' '}
+                    {totalMonthlyLimit.toLocaleString('id-ID')}
+                  </p>
+                )}
+              </Link>
+
+              <Link
+                href="/belanja"
+                className="rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors flex flex-col justify-between"
+              >
+                <div className="flex items-center justify-between text-xs text-stone-500">
+                  <span>Antrean Belanja</span>
+                  <ArrowUpRight className="h-4 w-4 text-stone-400" />
+                </div>
+                <div className="mt-2">
+                  <p className="text-lg sm:text-xl font-semibold text-stone-800">
+                    {activeShoppingItems.length}{' '}
+                    <span className="text-xs font-normal text-stone-500">
+                      kebutuhan
+                    </span>
+                  </p>
+                  <p className="text-[11px] font-normal text-stone-400 mt-1">
+                    Ketuk untuk kelola daftar & checkout
+                  </p>
+                </div>
+              </Link>
+            </div>
+          )}
 
           <div className="hidden lg:block rounded-[26px] bg-white p-6 border border-stone-200/75">
             <h2 className="text-base font-semibold text-stone-800">
-              Catat Cepat Kebutuhan
+              {isKidRole ? 'Titip Kebutuhan ke Ayah & Ibu' : 'Catat Cepat Kebutuhan'}
             </h2>
             <p className="text-xs font-normal text-stone-500 mt-0.5">
               Langsung masuk ke keranjang keluarga & pos anggaran
@@ -1281,7 +1429,11 @@ export default function BerandaPage() {
                   type="text"
                   required
                   autoComplete="off"
-                  placeholder="Misal: Beras 5kg, Telur Ayam, Popok..."
+                  placeholder={
+                    isKidRole
+                      ? 'Misal: Buku tulis, Pensil warna, Susu...'
+                      : 'Misal: Beras 5kg, Telur Ayam, Popok...'
+                  }
                   value={quickItem}
                   onFocus={() => setShowSuggestions(true)}
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
@@ -1311,9 +1463,12 @@ export default function BerandaPage() {
                             Pos {sug.category} • {sug.default_unit}
                           </p>
                         </div>
-                        <span className="text-xs font-medium text-[#3B665A]">
-                          ~Rp {Number(sug.estimated_price).toLocaleString('id-ID')}
-                        </span>
+                        {!isKidRole && (
+                          <span className="text-xs font-medium text-[#3B665A]">
+                            ~Rp{' '}
+                            {Number(sug.estimated_price).toLocaleString('id-ID')}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1338,7 +1493,7 @@ export default function BerandaPage() {
                   className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  <span>{profile.role === 'kid' ? 'Titip Beli' : 'Tambah'}</span>
+                  <span>{isKidRole ? 'Titip Beli' : 'Tambah'}</span>
                 </button>
               </div>
             </form>
@@ -1365,7 +1520,9 @@ export default function BerandaPage() {
               }}
               className="inline-flex items-center gap-2.5 rounded-2xl bg-white border border-stone-200/90 px-4 py-2.5 text-xs font-medium text-stone-800 shadow-lg hover:bg-stone-50 cursor-pointer"
             >
-              <span>Catat Kebutuhan Belanja</span>
+              <span>
+                {isKidRole ? 'Titip Kebutuhan Belanja' : 'Catat Kebutuhan Belanja'}
+              </span>
               <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
                 <ShoppingBag className="h-3.5 w-3.5" />
               </span>
@@ -1523,11 +1680,22 @@ export default function BerandaPage() {
               })}
             </div>
 
-            <div className="rounded-2xl bg-[#FAF8F5] border border-stone-200/75 p-3 flex items-center gap-2.5 text-[11px] text-stone-600">
-              <Sparkles className="h-4 w-4 text-[#3B665A] shrink-0" />
-              <span>
-                Pilih maksimal 7 item untuk ditampilkan di Beranda.
-              </span>
+            <div className="rounded-2xl bg-[#FAF8F5] border border-stone-200/75 p-3 flex items-center justify-between gap-2.5 text-[11px] text-stone-600">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="h-4 w-4 text-[#3B665A] shrink-0" />
+                <span>
+                  Pilihan pintasan otomatis tersimpan ke akun Anda.
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleResetDefaultShortcuts}
+                className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200 px-2.5 py-1.5 text-[11px] font-medium text-stone-700 hover:bg-stone-50 cursor-pointer shrink-0"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1689,7 +1857,7 @@ export default function BerandaPage() {
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div>
                 <h3 className="text-base font-semibold text-stone-800">
-                  Catat Kebutuhan Rumah
+                  {isKidRole ? 'Titip Kebutuhan Belanja' : 'Catat Kebutuhan Rumah'}
                 </h3>
                 <p className="text-xs font-normal text-stone-500">
                   Otomatis terhubung ke katalog & pos anggaran
@@ -1714,7 +1882,11 @@ export default function BerandaPage() {
                   required
                   autoFocus
                   autoComplete="off"
-                  placeholder="Misal: Beras 5kg, Telur Ayam, Popok..."
+                  placeholder={
+                    isKidRole
+                      ? 'Misal: Buku tulis, Pensil warna, Susu...'
+                      : 'Misal: Beras 5kg, Telur Ayam, Popok...'
+                  }
                   value={quickItem}
                   onFocus={() => setShowSuggestions(true)}
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
@@ -1744,9 +1916,12 @@ export default function BerandaPage() {
                             Pos {sug.category} • {sug.default_unit}
                           </p>
                         </div>
-                        <span className="text-xs font-medium text-[#3B665A]">
-                          ~Rp {Number(sug.estimated_price).toLocaleString('id-ID')}
-                        </span>
+                        {!isKidRole && (
+                          <span className="text-xs font-medium text-[#3B665A]">
+                            ~Rp{' '}
+                            {Number(sug.estimated_price).toLocaleString('id-ID')}
+                          </span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1782,7 +1957,7 @@ export default function BerandaPage() {
                   type="submit"
                   className="rounded-xl bg-[#3B665A] px-5 py-2.5 text-xs font-medium text-white hover:bg-[#31554B] transition-colors cursor-pointer"
                 >
-                  {profile.role === 'kid' ? 'Titip Beli' : 'Simpan ke Daftar'}
+                  {isKidRole ? 'Titip Beli' : 'Simpan ke Daftar'}
                 </button>
               </div>
             </form>

@@ -1,37 +1,90 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { SAKEENA_NAV_ITEMS } from '@/config/navigation';
+import {
+  BookOpen,
+  CalendarHeart,
+  Home,
+  MessageSquareHeart,
+  Settings,
+  ShoppingBag,
+  UtensilsCrossed,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import { localDB } from '@/lib/db/dexie';
+
+interface BottomNavItem {
+  href: string;
+  shortLabel: string;
+  icon: LucideIcon;
+}
+
+const PARENT_NAV_ITEMS: BottomNavItem[] = [
+  { href: '/beranda', shortLabel: 'Beranda', icon: Home },
+  { href: '/belanja', shortLabel: 'Belanja', icon: ShoppingBag },
+  { href: '/keuangan', shortLabel: 'Keuangan', icon: Wallet },
+  { href: '/dapur', shortLabel: 'Dapur', icon: UtensilsCrossed },
+  { href: '/pengaturan', shortLabel: 'Akun', icon: Settings },
+];
+
+const KID_NAV_ITEMS: BottomNavItem[] = [
+  { href: '/beranda', shortLabel: 'Beranda', icon: Home },
+  { href: '/buku', shortLabel: 'Buku', icon: BookOpen },
+  { href: '/obrolan', shortLabel: 'Obrolan', icon: MessageSquareHeart },
+  { href: '/keluarga', shortLabel: 'Keluarga', icon: CalendarHeart },
+  { href: '/pengaturan', shortLabel: 'Akun', icon: Settings },
+];
 
 export function MobileBottomNav() {
   const pathname = usePathname();
   const [familyId, setFamilyId] = useState<string>('');
+  const [memberRole, setMemberRole] = useState<string>('');
 
   useEffect(() => {
-    const raw = localStorage.getItem('sakeena_member_profile');
-    if (!raw) return;
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed?.familyId) setFamilyId(parsed.familyId);
-    } catch {
-      // Abaikan jika JSON tidak valid
-    }
+    const syncMemberProfile = () => {
+      const raw = localStorage.getItem('sakeena_member_profile');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed?.familyId) setFamilyId(parsed.familyId);
+        if (parsed?.role) setMemberRole(String(parsed.role).toLowerCase());
+      } catch {
+        // Abaikan jika JSON tidak valid
+      }
+    };
+
+    syncMemberProfile();
+
+    // Pantau jika pengguna berganti anggota/role di perangkat yang sama
+    window.addEventListener('storage', syncMemberProfile);
+    window.addEventListener('focus', syncMemberProfile);
+    return () => {
+      window.removeEventListener('storage', syncMemberProfile);
+      window.removeEventListener('focus', syncMemberProfile);
+    };
   }, []);
+
+  const isKidRole = memberRole === 'kid' || memberRole === 'anak';
+
+  const navItems = useMemo(
+    () => (isKidRole ? KID_NAV_ITEMS : PARENT_NAV_ITEMS),
+    [isKidRole]
+  );
 
   const pendingCartCount = useLiveQuery(
     async () => {
-      if (!familyId) return 0;
+      if (!familyId || isKidRole) return 0;
       return await localDB.shopping_items
         .where('family_id')
         .equals(familyId)
         .filter((item) => !item.deleted_at && item.status !== 'purchased')
         .count();
     },
-    [familyId],
+    [familyId, isKidRole],
     0
   );
 
@@ -42,7 +95,7 @@ export function MobileBottomNav() {
         className="pointer-events-auto mx-auto max-w-md rounded-[26px] bg-white/92 backdrop-blur-xl border border-stone-200/80 shadow-[0_10px_28px_-10px_rgba(45,82,72,0.14)] px-1.5 py-1.5"
       >
         <div className="grid grid-cols-5 items-center gap-0.5">
-          {SAKEENA_NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const isActive =
               item.href === '/'

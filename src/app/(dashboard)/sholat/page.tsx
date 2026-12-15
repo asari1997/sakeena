@@ -2,13 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import {
-  Coordinates,
-  CalculationMethod,
-  PrayerTimes,
-} from 'adhan';
+import { Coordinates, CalculationMethod, PrayerTimes } from 'adhan';
 import { supabase } from '@/lib/supabase/client';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bell,
   BellOff,
@@ -16,14 +13,17 @@ import {
   Check,
   Clock,
   Compass,
+  Gauge,
   MapPin,
   Moon,
   Navigation,
   RefreshCw,
+  RotateCcw,
   Sun,
   Sunrise,
   Sunset,
   Volume2,
+  X,
 } from 'lucide-react';
 
 interface LocationInfo {
@@ -54,6 +54,15 @@ interface PrayerScheduleItem {
 interface DeviceOrientationEventWithWebkit extends DeviceOrientationEvent {
   webkitCompassHeading?: number;
   webkitCompassAccuracy?: number;
+}
+
+type AccuracyLevel = 'high' | 'medium' | 'low' | 'unknown';
+
+interface CompassAccuracyInfo {
+  level: AccuracyLevel;
+  label: string;
+  errorDeg: number | null;
+  sourceLabel: string;
 }
 
 const LOCATION_CACHE_KEY = 'sakeena_prayer_location_v1';
@@ -270,14 +279,24 @@ export default function JadwalSholatPage() {
   const [pushSynced, setPushSynced] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Kompas otomatis aktif menyatu di busur utama
+  // State Kompas Kiblat & Akurasi
   const [compassActive, setCompassActive] = useState<boolean>(true);
+  const [compassEpoch, setCompassEpoch] = useState<number>(0);
   const [needsIosGesture, setNeedsIosGesture] = useState<boolean>(false);
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
+  const [compassAccuracy, setCompassAccuracy] = useState<CompassAccuracyInfo>({
+    level: 'unknown',
+    label: 'Mendeteksi sensor...',
+    errorDeg: null,
+    sourceLabel: 'Magnetometer',
+  });
+  const [showCalibrateModal, setShowCalibrateModal] = useState<boolean>(false);
 
   const smoothedHeadingRef = useRef<number | null>(null);
   const hasAbsoluteSourceRef = useRef<boolean>(false);
   const lastSampleTsRef = useRef<number>(0);
+  const recentRawSamplesRef = useRef<number[]>([]);
+  const wasFacingQiblaRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -345,14 +364,102 @@ export default function JadwalSholatPage() {
     }
   }, []);
 
-  // Listener magnetometer absolut + low-pass filter
+  // Listener magnetometer absolut + kalkulasi akurasi kompas real-time
   useEffect(() => {
     if (!compassActive || typeof window === 'undefined') return;
 
     smoothedHeadingRef.current = null;
     hasAbsoluteSourceRef.current = false;
+    recentRawSamplesRef.current = [];
 
-    const processReading = (rawHeading: number, isAbsolute: boolean) => {
+    const evaluateAccuracy = (
+      compensatedDeg: number,
+      isAbsolute: boolean,
+      webkitAccuracy?: number
+    ): CompassAccuracyInfo => {
+      // 1. Jika iOS menyediakan webkitCompassAccuracy (derajat deviasi)
+      if (
+        typeof webkitAccuracy === 'number' &&
+        !Number.isNaN(webkitAccuracy) &&
+        webkitAccuracy >= 0
+      ) {
+        const roundedErr = Math.round(webkitAccuracy);
+        if (roundedErr <= 15) {
+          return {
+            level: 'high',
+            label: `Tinggi (±${roundedErr}°)`,
+            errorDeg: roundedErr,
+            sourceLabel: 'True North iOS',
+          };
+        }
+        if (roundedErr <= 30) {
+          return {
+            level: 'medium',
+            label: `Sedang (±${roundedErr}°)`,
+            errorDeg: roundedErr,
+            sourceLabel: 'True North iOS',
+          };
+        }
+        return {
+          level: 'low',
+          label: `Rendah (±${roundedErr}°)`,
+          errorDeg: roundedErr,
+          sourceLabel: 'Perlu Kalibrasi',
+        };
+      }
+
+      // 2. Untuk Android / Browser standar: hitung jitter/spread dari 12 sampel terakhir + status absolute
+      const samples = recentRawSamplesRef.current;
+      samples.push(compensatedDeg);
+      if (samples.length > 12) samples.shift();
+
+      if (samples.length < 4) {
+        return {
+          level: isAbsolute ? 'medium' : 'low',
+          label: isAbsolute ? 'Menstabilkan...' : 'Sensor Relatif',
+          errorDeg: null,
+          sourceLabel: isAbsolute ? 'Magnetometer Absolut' : 'Orientasi Relatif',
+        };
+      }
+
+      // Hitung deviasi sudut melingkar terhadap rata-rata
+      const ref = samples[samples.length - 1];
+      const diffs = samples.map((s) => Math.abs(((s - ref + 540) % 360) - 180));
+      const avgJitter = diffs.reduce((acc, d) => acc + d, 0) / diffs.length;
+      const estimatedError = Math.max(
+        isAbsolute ? 4 : 18,
+        Math.round(avgJitter * 1.5 + (isAbsolute ? 3 : 16))
+      );
+
+      if (isAbsolute && estimatedError <= 12) {
+        return {
+          level: 'high',
+          label: `Tinggi (±${estimatedError}°)`,
+          errorDeg: estimatedError,
+          sourceLabel: 'Magnetometer Absolut',
+        };
+      }
+      if (estimatedError <= 24) {
+        return {
+          level: 'medium',
+          label: `Sedang (±${estimatedError}°)`,
+          errorDeg: estimatedError,
+          sourceLabel: isAbsolute ? 'Magnetometer Absolut' : 'Sensor Relatif',
+        };
+      }
+      return {
+        level: 'low',
+        label: `Rendah (±${estimatedError}°)`,
+        errorDeg: estimatedError,
+        sourceLabel: 'Gangguan Magnetik',
+      };
+    };
+
+    const processReading = (
+      rawHeading: number,
+      isAbsolute: boolean,
+      webkitAccuracy?: number
+    ) => {
       if (!isAbsolute && hasAbsoluteSourceRef.current) return;
       if (isAbsolute) hasAbsoluteSourceRef.current = true;
 
@@ -365,31 +472,38 @@ export default function JadwalSholatPage() {
       const filtered = smoothAngle(smoothedHeadingRef.current, compensated, 0.24);
       smoothedHeadingRef.current = filtered;
       setDeviceHeading(Math.round(filtered));
+
+      const accInfo = evaluateAccuracy(compensated, isAbsolute, webkitAccuracy);
+      setCompassAccuracy(accInfo);
     };
 
     const handleAbsoluteOrientation = (event: Event) => {
       const e = event as DeviceOrientationEventWithWebkit;
       if (typeof e.alpha === 'number' && !Number.isNaN(e.alpha)) {
-        processReading((360 - e.alpha) % 360, true);
+        processReading((360 - e.alpha) % 360, true, e.webkitCompassAccuracy);
       }
     };
 
     const handleStandardOrientation = (event: Event) => {
       const e = event as DeviceOrientationEventWithWebkit;
       if (typeof e.webkitCompassHeading === 'number') {
-        processReading(e.webkitCompassHeading, true);
+        processReading(
+          e.webkitCompassHeading,
+          true,
+          e.webkitCompassAccuracy
+        );
       } else if (
         e.absolute === true &&
         typeof e.alpha === 'number' &&
         !Number.isNaN(e.alpha)
       ) {
-        processReading((360 - e.alpha) % 360, true);
+        processReading((360 - e.alpha) % 360, true, e.webkitCompassAccuracy);
       } else if (
         typeof e.alpha === 'number' &&
         !Number.isNaN(e.alpha) &&
         !hasAbsoluteSourceRef.current
       ) {
-        processReading((360 - e.alpha) % 360, false);
+        processReading((360 - e.alpha) % 360, false, e.webkitCompassAccuracy);
       }
     };
 
@@ -416,7 +530,7 @@ export default function JadwalSholatPage() {
         true
       );
     };
-  }, [compassActive]);
+  }, [compassActive, compassEpoch]);
 
   const handleEnableIosCompass = async () => {
     if (typeof window === 'undefined') return;
@@ -437,6 +551,42 @@ export default function JadwalSholatPage() {
         showToast('Gagal mengakses sensor kompas.');
       }
     }
+  };
+
+  const handleResetCompassCalibration = async () => {
+    smoothedHeadingRef.current = null;
+    hasAbsoluteSourceRef.current = false;
+    recentRawSamplesRef.current = [];
+    setDeviceHeading(null);
+    setCompassAccuracy({
+      level: 'unknown',
+      label: 'Mengkalibrasi ulang...',
+      errorDeg: null,
+      sourceLabel: 'Reset Sensor',
+    });
+
+    if (typeof window !== 'undefined') {
+      const DeviceOrientationConstructor =
+        window.DeviceOrientationEvent as unknown as {
+          requestPermission?: () => Promise<'granted' | 'denied'>;
+        };
+      if (
+        typeof DeviceOrientationConstructor?.requestPermission === 'function'
+      ) {
+        try {
+          const perm = await DeviceOrientationConstructor.requestPermission();
+          if (perm === 'granted') {
+            setNeedsIosGesture(false);
+            setCompassActive(true);
+          }
+        } catch {
+          // Abaikan jika sudah diizinkan sebelumnya
+        }
+      }
+    }
+
+    setCompassEpoch((prev) => prev + 1);
+    showToast('Baseline sensor kompas direset. Gerakkan ponsel membentuk angka 8.');
   };
 
   const detectLocation = useCallback((forceFresh = false) => {
@@ -645,6 +795,16 @@ export default function JadwalSholatPage() {
 
   const isFacingQibla = qiblaDelta !== null && Math.abs(qiblaDelta) <= 5;
 
+  // Getaran lembut saat arah kompas oranye tepat sejajar dengan Ka'bah di puncak busur
+  useEffect(() => {
+    if (isFacingQibla && !wasFacingQiblaRef.current) {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(45);
+      }
+    }
+    wasFacingQiblaRef.current = isFacingQibla;
+  }, [isFacingQibla]);
+
   // Trigger notifikasi saat tab/aplikasi terbuka
   useEffect(() => {
     if (notifPermission !== 'granted') return;
@@ -779,7 +939,9 @@ export default function JadwalSholatPage() {
     return { masehi, hijri };
   }, [now]);
 
-  // Geometri busur terpadu: progres waktu sholat + posisi 1 ikon Ka'bah yang bergerak mengikuti kompas
+  // Geometri busur terpadu:
+  // 1. Ikon Ka'bah (🕋) TETAP di tengah atas puncak busur (90°)
+  // 2. Penunjuk oranye bergerak mengikuti arah kompas aktif di sepanjang busur
   const arcGeometry = useMemo(() => {
     const cx = 150;
     const cy = 136;
@@ -797,14 +959,21 @@ export default function JadwalSholatPage() {
     const dotX = cx + r * Math.cos(toRad(currentDeg));
     const dotY = cy - r * Math.sin(toRad(currentDeg));
 
-    // Posisi ikon Ka'bah di sepanjang busur:
-    // Jika kompas aktif, Ka'bah bergeser dari puncak (90°) sesuai selisih sudut kompas (dibatasi di rentang busur)
-    // Jika HP sudah menghadap kiblat (qiblaDelta ≈ 0), Ka'bah tepat terkunci di puncak busur (90°)
-    const clampedDelta =
-      qiblaDelta === null ? 0 : Math.max(-95, Math.min(95, qiblaDelta));
-    const kaabaDeg = 90 - clampedDelta;
+    // Ikon Ka'bah tetap terkunci di tengah atas busur (90°)
+    const kaabaDeg = 90;
     const kaabaX = cx + r * Math.cos(toRad(kaabaDeg));
     const kaabaY = cy - r * Math.sin(toRad(kaabaDeg));
+
+    // Tombol/penunjuk kompas oranye bergerak di sepanjang busur sesuai selisih sudut kompas
+    // Saat qiblaDelta === 0 (lurus kiblat), penunjuk oranye tepat bertemu Ka'bah di 90°
+    const clampedDelta =
+      qiblaDelta === null ? 0 : Math.max(-105, Math.min(105, qiblaDelta));
+    const compassDeg = 90 - clampedDelta;
+    const compassX = cx + r * Math.cos(toRad(compassDeg));
+    const compassY = cy - r * Math.sin(toRad(compassDeg));
+
+    // Sudut rotasi panah penunjuk arah keluar busur (0° = mengarah lurus ke atas menuju Ka'bah)
+    const pointerRotationDeg = clampedDelta;
 
     const trackPath = `M ${startX.toFixed(2)} ${startY.toFixed(
       2
@@ -814,8 +983,46 @@ export default function JadwalSholatPage() {
       2
     )} A ${r} ${r} 0 ${activeLargeArc} 1 ${dotX.toFixed(2)} ${dotY.toFixed(2)}`;
 
-    return { trackPath, activePath, dotX, dotY, kaabaX, kaabaY, cx, cy, r };
+    return {
+      trackPath,
+      activePath,
+      dotX,
+      dotY,
+      kaabaX,
+      kaabaY,
+      compassX,
+      compassY,
+      pointerRotationDeg,
+      cx,
+      cy,
+      r,
+    };
   }, [arcProgress, qiblaDelta]);
+
+  const accuracyBadgeStyle = useMemo(() => {
+    switch (compassAccuracy.level) {
+      case 'high':
+        return {
+          wrapper: 'bg-emerald-400/20 border-emerald-200/35 text-emerald-100',
+          dot: 'bg-emerald-300',
+        };
+      case 'medium':
+        return {
+          wrapper: 'bg-amber-400/20 border-amber-200/35 text-amber-100',
+          dot: 'bg-amber-300',
+        };
+      case 'low':
+        return {
+          wrapper: 'bg-rose-500/25 border-rose-200/40 text-rose-100',
+          dot: 'bg-rose-300 animate-pulse',
+        };
+      default:
+        return {
+          wrapper: 'bg-white/10 border-white/15 text-white/80',
+          dot: 'bg-white/60',
+        };
+    }
+  }, [compassAccuracy.level]);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-28 md:pb-10 antialiased">
@@ -858,7 +1065,7 @@ export default function JadwalSholatPage() {
         </button>
       </div>
 
-      {/* HERO BUSUR TERPADU: HITUNG MUNDUR SHOLAT + 1 KA'BAH KOMPAS AKTIF */}
+      {/* HERO BUSUR TERPADU: KA'BAH TETAP DI TENGAH ATAS + PENUNJUK ORANYE KOMPAS AKTIF */}
       <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#2A4C43] via-[#3B665A] to-[#568174] text-white px-5 pt-5 pb-6 sm:px-8 sm:pt-6 sm:pb-7 shadow-[0_14px_32px_-12px_rgba(37,69,60,0.3)]">
         {/* Bar Atas: Lokasi & Status Push Latar Belakang */}
         <div className="flex items-center justify-between gap-2">
@@ -893,24 +1100,13 @@ export default function JadwalSholatPage() {
           </span>
         </div>
 
-        {/* Busur Waktu Sholat & Kompas Kiblat Terpadu (1 Ikon Ka'bah) */}
+        {/* Busur Waktu Sholat & Kompas Kiblat Terpadu */}
         <div className="relative mx-auto mt-3 flex flex-col items-center justify-center max-w-xs">
           <svg
             viewBox="0 0 300 175"
             className="w-full max-w-[300px] overflow-visible"
             aria-hidden="true"
           >
-            {/* Takik Patokan Tengah Atas (Arah Hadap Ponsel) */}
-            <line
-              x1="150"
-              y1="10"
-              x2="150"
-              y2="18"
-              stroke={isFacingQibla ? '#6EE7B7' : 'rgba(255,255,255,0.55)'}
-              strokeWidth="2.5"
-              strokeLinecap="round"
-            />
-
             {/* Jalur Busur Latar */}
             <path
               d={arcGeometry.trackPath}
@@ -929,35 +1125,60 @@ export default function JadwalSholatPage() {
               strokeLinecap="round"
             />
 
-            {/* Titik Penanda Waktu Berjalan */}
+            {/* Titik Kecil Progres Waktu Sholat Berjalan */}
             <circle
               cx={arcGeometry.dotX}
               cy={arcGeometry.dotY}
-              r="7"
-              fill="#F59E0B"
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
+              r="4.5"
+              fill="#FFFFFF"
+              stroke="#2A4C43"
+              strokeWidth="1.5"
             />
 
-            {/* 1 Ikon Ka'bah Tunggal (Bergeser mengikuti kompas aktif; terkunci hijau di puncak saat lurus kiblat) */}
+            {/* 1. IKON KA'BAH TETAP DI TENGAH ATAS PUNCAK BUSUR (90°) */}
             <g
               transform={`translate(${arcGeometry.kaabaX.toFixed(
                 2
               )}, ${arcGeometry.kaabaY.toFixed(2)})`}
             >
               {isFacingQibla && (
-                <circle r="22" fill="rgba(110, 231, 183, 0.28)" />
+                <circle r="24" fill="rgba(110, 231, 183, 0.30)" />
               )}
               <circle
-                r="16.5"
+                r="17"
                 fill={isFacingQibla ? '#10B981' : '#FFFFFF'}
-                stroke={isFacingQibla ? '#ECFDF5' : 'rgba(255,255,255,0.4)'}
+                stroke={isFacingQibla ? '#ECFDF5' : 'rgba(255,255,255,0.45)'}
                 strokeWidth="2"
               />
-              <text x="0" y="5.5" textAnchor="middle" fontSize="15">
+              <text x="0" y="5.5" textAnchor="middle" fontSize="15.5">
                 🕋
               </text>
             </g>
+
+            {/* 2. TOMBOL / PENUNJUK ORANYE SEBAGAI ARAH KOMPAS AKTIF */}
+            {deviceHeading !== null && (
+              <g
+                transform={`translate(${arcGeometry.compassX.toFixed(
+                  2
+                )}, ${arcGeometry.compassY.toFixed(2)}) rotate(${arcGeometry.pointerRotationDeg.toFixed(
+                  1
+                )})`}
+              >
+                {/* Segitiga jarum arah keluar */}
+                <polygon
+                  points="0,-16 -5.5,-7 5.5,-7"
+                  fill={isFacingQibla ? '#34D399' : '#F59E0B'}
+                />
+                {/* Lingkaran utama tombol kompas oranye */}
+                <circle
+                  r="8.5"
+                  fill={isFacingQibla ? '#10B981' : '#F59E0B'}
+                  stroke="#FFFFFF"
+                  strokeWidth="2.5"
+                />
+                <circle r="2.5" fill="#FFFFFF" />
+              </g>
+            )}
           </svg>
 
           {/* Info Waktu Sholat Berikutnya di Tengah Busur */}
@@ -973,8 +1194,9 @@ export default function JadwalSholatPage() {
             </p>
           </div>
 
-          {/* Keterangan Arah Kiblat Ringkas di Bawah Busur */}
-          <div className="mt-4 flex flex-col items-center gap-1.5">
+          {/* Keterangan Arah Kiblat, Akurasi Kompas & Tombol Kalibrasi */}
+          <div className="mt-4 flex flex-col items-center gap-2">
+            {/* Baris 1: Sudut Kiblat & Arah Kompas */}
             <div
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
                 isFacingQibla
@@ -982,14 +1204,37 @@ export default function JadwalSholatPage() {
                   : 'bg-white/12 border-white/15 text-white/90'
               }`}
             >
-              <Compass className="h-3.5 w-3.5" />
+              <Compass className="h-3.5 w-3.5 text-amber-300" />
               <span>
                 {deviceHeading !== null
                   ? isFacingQibla
-                    ? `Menghadap Kiblat (${qiblaDirection}°)`
+                    ? `Lurus Kiblat (${qiblaDirection}°)`
                     : `Kiblat ${qiblaDirection}° • Arah HP ${deviceHeading}°`
                   : `Arah Kiblat ${qiblaDirection}° Barat Laut`}
               </span>
+            </div>
+
+            {/* Baris 2: Indikator Akurasi Kompas + Tombol Kalibrasi */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span
+                title={`Sumber sensor: ${compassAccuracy.sourceLabel}`}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${accuracyBadgeStyle.wrapper}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${accuracyBadgeStyle.dot}`}
+                />
+                <Gauge className="h-3 w-3 opacity-85" />
+                <span>Akurasi: {compassAccuracy.label}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setShowCalibrateModal(true)}
+                className="inline-flex items-center gap-1 rounded-full bg-white/14 hover:bg-white/24 border border-white/20 px-2.5 py-1 text-[11px] font-medium text-white transition-colors cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3 text-amber-200" />
+                <span>Kalibrasi</span>
+              </button>
             </div>
 
             {needsIosGesture && (
@@ -1127,6 +1372,120 @@ export default function JadwalSholatPage() {
           Buka →
         </span>
       </Link>
+
+      {/* MODAL KALIBRASI KOMPAS KIBLAT */}
+      {showCalibrateModal && (
+        <div
+          onClick={() => setShowCalibrateModal(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
+              <div>
+                <h3 className="text-base font-semibold text-stone-800">
+                  Kalibrasi Sensor Kompas
+                </h3>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Tingkatkan akurasi penunjuk oranye menuju arah Ka&apos;bah
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCalibrateModal(false)}
+                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Status Akurasi Saat Ini */}
+            <div className="rounded-2xl bg-[#F8F7F4] border border-stone-200/80 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] text-stone-500">Status Sensor Saat Ini</p>
+                <p className="text-sm font-semibold text-stone-800 mt-0.5">
+                  Akurasi {compassAccuracy.label}
+                </p>
+                <p className="text-[11px] text-stone-500 mt-0.5">
+                  Sumber: {compassAccuracy.sourceLabel}
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                  compassAccuracy.level === 'high'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : compassAccuracy.level === 'medium'
+                    ? 'bg-amber-100 text-amber-800'
+                    : 'bg-rose-100 text-rose-800'
+                }`}
+              >
+                {compassAccuracy.level === 'high'
+                  ? 'Optimal'
+                  : compassAccuracy.level === 'medium'
+                  ? 'Cukup Baik'
+                  : 'Perlu Kalibrasi'}
+              </span>
+            </div>
+
+            {/* Ilustrasi Gerakan Angka 8 */}
+            <div className="rounded-2xl bg-[#EBF3EF]/65 border border-[#3B665A]/15 p-4 flex flex-col items-center text-center space-y-2.5">
+              <svg
+                viewBox="0 0 180 76"
+                className="w-40 h-16 text-[#3B665A]"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M 45 38 C 45 14, 78 14, 90 38 C 102 62, 135 62, 135 38 C 135 14, 102 14, 90 38 C 78 62, 45 62, 45 38 Z"
+                  stroke="currentColor"
+                  strokeWidth="3.5"
+                  strokeDasharray="6 4"
+                  strokeLinecap="round"
+                />
+                <circle cx="90" cy="38" r="5" fill="#F59E0B" />
+              </svg>
+              <p className="text-xs font-medium text-stone-800">
+                Gerakkan ponsel membentuk pola angka 8 di udara
+              </p>
+              <p className="text-[11px] text-stone-600 leading-relaxed">
+                Putar pergelangan tangan secara perlahan 3–4 kali hingga
+                indikator akurasi berubah menjadi <strong>Tinggi</strong>.
+              </p>
+            </div>
+
+            {compassAccuracy.level === 'low' && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3 flex items-start gap-2 text-[11px] text-amber-900">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  Jauhkan ponsel sementara dari casing bermagnet, laptop,
+                  speaker, atau rangka besi yang dapat mengganggu magnetometer.
+                </span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleResetCompassCalibration}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-3.5 py-2.5 text-xs font-medium text-stone-700 cursor-pointer"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset Sensor</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCalibrateModal(false)}
+                className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white cursor-pointer"
+              >
+                Selesai
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

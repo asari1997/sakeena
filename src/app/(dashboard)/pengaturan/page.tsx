@@ -12,12 +12,14 @@ import {
 } from '@/config/budgetPockets';
 import {
   FamilyFinanceConfig,
+  getLastCloudFinanceSyncError,
   pullFamilyFinanceConfig,
   pushFamilyFinanceConfig,
   readLocalFinanceConfig,
   RecurringFinanceRule,
 } from '@/lib/finance/familyFinanceSync';
 import {
+  AlertCircle,
   ArrowDownCircle,
   ArrowLeft,
   ArrowUpCircle,
@@ -81,9 +83,15 @@ const ROLE_LABELS: Record<string, string> = {
   husband: 'Suami',
   wife: 'Istri',
   kid: 'Anak',
+  anak: 'Anak',
 };
 
 const E2EE_KEY_PREFIX = 'sakeena_family_e2ee_key_';
+
+function isKidRole(role?: string): boolean {
+  const normalized = (role || '').trim().toLowerCase();
+  return normalized === 'kid' || normalized === 'anak';
+}
 
 function formatRoleLabel(role: string): string {
   if (!role) return 'Anggota';
@@ -136,6 +144,7 @@ export default function PengaturanPage() {
   const [copiedKey, setCopiedKey] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncText, setLastSyncText] = useState<string>('Tersinkron cloud');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -143,7 +152,7 @@ export default function PengaturanPage() {
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2600);
+    setTimeout(() => setToastMsg(null), 2800);
   }, []);
 
   // Helper mencatat transaksi rutinitas ke Dexie localDB (selaras dengan skema KeuanganPage)
@@ -177,18 +186,54 @@ export default function PengaturanPage() {
     []
   );
 
-  // Terapkan konfigurasi keuangan ke state komponen
+  // Terapkan konfigurasi keuangan ke state komponen (dijamin array aman)
   const applyFinanceConfigToState = useCallback(
     (cfg: FamilyFinanceConfig) => {
-      setActivePocketKeys(cfg.activePocketKeys);
-      setPocketLimits(cfg.pocketLimits);
-      setRecurringRules(cfg.recurringRules);
-      setAutoApplyRecurring(cfg.autoApplyRecurring);
-      if (cfg.activePocketKeys.length > 0) {
+      const safeActiveKeys = Array.isArray(cfg.activePocketKeys)
+        ? cfg.activePocketKeys
+        : DEFAULT_BUDGET_POCKETS.map((p) => p.key);
+      const safeRules = Array.isArray(cfg.recurringRules)
+        ? cfg.recurringRules
+        : [];
+
+      setActivePocketKeys(safeActiveKeys);
+      setPocketLimits(cfg.pocketLimits || {});
+      setRecurringRules(safeRules);
+      setAutoApplyRecurring(
+        typeof cfg.autoApplyRecurring === 'boolean'
+          ? cfg.autoApplyRecurring
+          : true
+      );
+
+      if (safeActiveKeys.length > 0) {
         setRecPocket((prev) =>
-          cfg.activePocketKeys.includes(prev) ? prev : cfg.activePocketKeys[0]
+          safeActiveKeys.includes(prev) ? prev : safeActiveKeys[0]
         );
       }
+    },
+    []
+  );
+
+  const syncConfigToCloudWithStatus = useCallback(
+    async (
+      familyId: string,
+      cfg: FamilyFinanceConfig,
+      memberId?: string
+    ): Promise<boolean> => {
+      const ok = await pushFamilyFinanceConfig(familyId, cfg, memberId);
+      const errDetail = getLastCloudFinanceSyncError();
+      setCloudSyncError(errDetail);
+
+      if (ok) {
+        const nowTime = new Date().toLocaleTimeString('id-ID', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        setLastSyncText(`Tersinkron cloud pukul ${nowTime}`);
+      } else {
+        setLastSyncText('Gagal unggah ke cloud');
+      }
+      return ok;
     },
     []
   );
@@ -230,7 +275,7 @@ export default function PengaturanPage() {
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        const targetMemberId = user?.id || parsed.memberId;
+        const targetMemberId = parsed.memberId || user?.id;
         if (!targetMemberId) return;
 
         const { data: currentMember } = await supabase
@@ -285,18 +330,22 @@ export default function PengaturanPage() {
     // 3. Tarik pagu anggaran & rutinitas terbaru dari cloud + jalankan auto-catat bulanan
     const syncFinanceSettingsAndAutoApply = async () => {
       const cloudCfg = await pullFamilyFinanceConfig(parsed.familyId);
+      setCloudSyncError(getLastCloudFinanceSyncError());
       applyFinanceConfigToState(cloudCfg);
 
       const currentYM = getCurrentYearMonth();
       const todayDay = new Date().getDate();
+      const safeRules = Array.isArray(cloudCfg.recurringRules)
+        ? cloudCfg.recurringRules
+        : [];
 
       if (
         cloudCfg.autoApplyRecurring &&
-        parsed.role.toLowerCase() !== 'kid' &&
-        cloudCfg.recurringRules.length > 0
+        !isKidRole(parsed.role) &&
+        safeRules.length > 0
       ) {
         let autoExecutedCount = 0;
-        const updatedRules = cloudCfg.recurringRules.map((rule) => {
+        const updatedRules = safeRules.map((rule) => {
           if (
             rule.isActive &&
             rule.lastAppliedMonth !== currentYM &&
@@ -315,7 +364,7 @@ export default function PengaturanPage() {
             recurringRules: updatedRules,
           };
           setRecurringRules(updatedRules);
-          await pushFamilyFinanceConfig(
+          await syncConfigToCloudWithStatus(
             parsed.familyId,
             nextCfg,
             parsed.memberId
@@ -352,7 +401,12 @@ export default function PengaturanPage() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [applyFinanceConfigToState, recordRuleTransaction, showToast]);
+  }, [
+    applyFinanceConfigToState,
+    recordRuleTransaction,
+    showToast,
+    syncConfigToCloudWithStatus,
+  ]);
 
   const totalMonthlyBudget = useMemo(() => {
     return allPockets
@@ -361,7 +415,8 @@ export default function PengaturanPage() {
   }, [allPockets, activePocketKeys, pocketLimits]);
 
   const recurringSummary = useMemo(() => {
-    const activeRules = recurringRules.filter((r) => r.isActive);
+    const safeList = Array.isArray(recurringRules) ? recurringRules : [];
+    const activeRules = safeList.filter((r) => r.isActive);
     const totalIncome = activeRules
       .filter((r) => r.type === 'income')
       .reduce((acc, r) => acc + r.amount, 0);
@@ -479,7 +534,7 @@ export default function PengaturanPage() {
         .update({ full_name: nextFullName, role: nextRole })
         .eq('id', profile.memberId);
 
-      if (nextFamilyName !== profile.familyName && profile.role !== 'kid') {
+      if (nextFamilyName !== profile.familyName && !isKidRole(profile.role)) {
         await supabase
           .from('families')
           .update({ name: nextFamilyName })
@@ -524,7 +579,7 @@ export default function PengaturanPage() {
       autoApplyRecurring,
     };
 
-    const ok = await pushFamilyFinanceConfig(
+    const ok = await syncConfigToCloudWithStatus(
       profile.familyId,
       nextCfg,
       profile.memberId
@@ -532,8 +587,8 @@ export default function PengaturanPage() {
     setSavingBudget(false);
     showToast(
       ok
-        ? 'Konfigurasi pagu disimpan & disinkronkan ke keluarga'
-        : 'Pagu tersimpan lokal (akan disinkronkan saat online)'
+        ? 'Konfigurasi pagu disimpan & disinkronkan ke cloud'
+        : 'Pagu tersimpan lokal, gagal unggah ke cloud'
     );
   };
 
@@ -541,8 +596,8 @@ export default function PengaturanPage() {
   const saveRecurringList = async (
     nextList: RecurringFinanceRule[],
     nextAutoFlag = autoApplyRecurring
-  ) => {
-    if (!profile) return;
+  ): Promise<boolean> => {
+    if (!profile) return false;
     setRecurringRules(nextList);
 
     const nextCfg: FamilyFinanceConfig = {
@@ -552,7 +607,11 @@ export default function PengaturanPage() {
       autoApplyRecurring: nextAutoFlag,
     };
 
-    await pushFamilyFinanceConfig(profile.familyId, nextCfg, profile.memberId);
+    return await syncConfigToCloudWithStatus(
+      profile.familyId,
+      nextCfg,
+      profile.memberId
+    );
   };
 
   const handleAddRecurringRule = async (e: React.FormEvent) => {
@@ -576,14 +635,16 @@ export default function PengaturanPage() {
       isActive: true,
     };
 
-    await saveRecurringList([newRule, ...recurringRules]);
+    const synced = await saveRecurringList([newRule, ...recurringRules]);
     setRecTitle('');
     setRecAmountNum(0);
     setRecDay(1);
     showToast(
-      `Rutinitas ${
-        recType === 'income' ? 'pemasukan' : 'pengeluaran'
-      } disimpan ke cloud`
+      synced
+        ? `Rutinitas ${
+            recType === 'income' ? 'pemasukan' : 'pengeluaran'
+          } disimpan ke cloud`
+        : 'Tersimpan lokal, gagal unggah ke cloud'
     );
   };
 
@@ -595,8 +656,14 @@ export default function PengaturanPage() {
   };
 
   const handleDeleteRecurringRule = async (id: string) => {
-    await saveRecurringList(recurringRules.filter((r) => r.id !== id));
-    showToast('Jadwal rutinitas dihapus');
+    const synced = await saveRecurringList(
+      recurringRules.filter((r) => r.id !== id)
+    );
+    showToast(
+      synced
+        ? 'Jadwal rutinitas dihapus dari cloud'
+        : 'Jadwal dihapus secara lokal'
+    );
   };
 
   const handleApplyRuleNow = async (rule: RecurringFinanceRule) => {
@@ -628,15 +695,25 @@ export default function PengaturanPage() {
     setIsSyncing(true);
     try {
       await syncEngine.syncAll(profile.familyId);
-      const latestFinance = await pullFamilyFinanceConfig(profile.familyId);
-      applyFinanceConfigToState(latestFinance);
+      const currentCfg: FamilyFinanceConfig = {
+        activePocketKeys,
+        pocketLimits,
+        recurringRules,
+        autoApplyRecurring,
+      };
+      const pushed = await syncConfigToCloudWithStatus(
+        profile.familyId,
+        currentCfg,
+        profile.memberId
+      );
 
-      const nowTime = new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-      setLastSyncText(`Tersinkron pukul ${nowTime}`);
-      showToast('Sinkronisasi data & pengaturan selesai');
+      if (pushed) {
+        const latestFinance = await pullFamilyFinanceConfig(profile.familyId);
+        applyFinanceConfigToState(latestFinance);
+        showToast('Sinkronisasi data & pengaturan selesai');
+      } else {
+        showToast('Gagal mengunggah ke cloud — cek info di bawah');
+      }
     } catch {
       setLastSyncText('Mode offline aktif');
       showToast('Data aman tersimpan di perangkat');
@@ -778,7 +855,7 @@ export default function PengaturanPage() {
           autoApplyRecurring: nextAuto,
         };
         applyFinanceConfigToState(restoredCfg);
-        await pushFamilyFinanceConfig(
+        await syncConfigToCloudWithStatus(
           profile.familyId,
           restoredCfg,
           profile.memberId
@@ -820,8 +897,11 @@ export default function PengaturanPage() {
 
   if (!profile) return null;
 
-  const isKid = profile.role.toLowerCase() === 'kid';
+  const isKid = isKidRole(profile.role);
   const currentYearMonth = getCurrentYearMonth();
+  const safeRecurringRules = Array.isArray(recurringRules)
+    ? recurringRules
+    : [];
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
@@ -1020,6 +1100,16 @@ export default function PengaturanPage() {
                 <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
               </button>
             </div>
+
+            {cloudSyncError && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3 flex items-start gap-2 text-[11px] text-amber-900">
+                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="font-semibold">Info Sinkronisasi Cloud:</p>
+                  <p className="break-words mt-0.5">{cloudSyncError}</p>
+                </div>
+              </div>
+            )}
 
             <div className="pt-3 border-t border-stone-100">
               {!confirmLogout ? (
@@ -1313,13 +1403,13 @@ export default function PengaturanPage() {
               </form>
 
               {/* Daftar Rutinitas Terjadwal */}
-              {recurringRules.length === 0 ? (
+              {safeRecurringRules.length === 0 ? (
                 <p className="text-center text-xs text-stone-400 py-3">
                   Belum ada jadwal pemasukan atau pengeluaran rutin bulanan.
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {recurringRules.map((rule) => {
+                  {safeRecurringRules.map((rule) => {
                     const categoryLabel = resolveRecurringCategoryLabel(rule);
                     const appliedThisMonth =
                       rule.lastAppliedMonth === currentYearMonth;

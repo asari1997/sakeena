@@ -293,6 +293,31 @@ function buildReplyReference(msg: FamilyMessage): ReplyReference {
   };
 }
 
+function saveCompactLocalCache(list: FamilyMessage[]) {
+  if (typeof window === 'undefined') return;
+  const recent = list.slice(-40);
+  try {
+    localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(recent));
+  } catch {
+    // Jika masih melebihi kuota (misal banyak foto Base64), simpan versi tanpa data foto besar di cache lokal
+    try {
+      const lightweight = recent.map((m) => {
+        const parsed = parseChatContent(m.content);
+        if (!parsed.isPhoto) return m;
+        return {
+          ...m,
+          content: parsed.caption
+            ? `📷 ${parsed.caption}`
+            : '📷 Foto terenkripsi',
+        };
+      });
+      localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(lightweight));
+    } catch {
+      localStorage.removeItem(LOCAL_MESSAGES_KEY);
+    }
+  }
+}
+
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -325,7 +350,6 @@ async function syncPushSubscriptionToSupabase(params: {
   }
 
   try {
-    // Pastikan service worker terdaftar & aktif
     let reg = await navigator.serviceWorker.getRegistration();
     if (!reg) {
       reg = await navigator.serviceWorker.register('/sw.js');
@@ -334,7 +358,6 @@ async function syncPushSubscriptionToSupabase(params: {
 
     let subscription = await reg.pushManager.getSubscription();
 
-    // Jika forceRefresh diminta dan subscription lama ada, perbarui agar endpoint segar
     if (subscription && params.forceRefresh) {
       try {
         await subscription.unsubscribe();
@@ -387,7 +410,6 @@ async function notifyIncomingFamilyChat(params: {
     navigator.vibrate([80, 40, 80]);
   }
 
-  // Jika pengguna sedang aktif membuka tab obrolan, hindari notifikasi ganda
   if (document.visibilityState === 'visible' && document.hasFocus()) {
     return;
   }
@@ -434,7 +456,7 @@ async function triggerFamilyChatPush(msg: {
     const res = await fetch('/api/cron/push-reminders', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      keepalive: true, // Tetap dikirim meski pengguna langsung menutup browser/mengunci HP
+      keepalive: true,
       body: JSON.stringify({
         familyId: msg.family_id,
         senderId: msg.sender_id,
@@ -457,6 +479,11 @@ export default function ObrolanKeluargaPage() {
     name: 'Ayah Hasan',
     role: 'Suami',
   });
+
+  const profileRef = useRef<CurrentProfile>(profile);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   const [aesKey, setAesKey] = useState<CryptoKey | null>(null);
   const [messages, setMessages] = useState<FamilyMessage[]>([]);
@@ -615,37 +642,27 @@ export default function ObrolanKeluargaPage() {
 
   const persistMessages = useCallback((nextList: FamilyMessage[]) => {
     setMessages(nextList);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(nextList));
-      } catch {
-        try {
-          localStorage.setItem(
-            LOCAL_MESSAGES_KEY,
-            JSON.stringify(nextList.slice(-40))
-          );
-        } catch {
-          // Abaikan
-        }
-      }
-    }
+    saveCompactLocalCache(nextList);
   }, []);
 
   useEffect(() => {
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let isCancelled = false;
 
     const initChat = async () => {
       try {
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        if (!user) return;
+        if (!user || isCancelled) return;
 
         const { data: member, error: memberErr } = await supabase
           .from('family_members')
           .select('family_id, full_name, role')
           .eq('id', user.id)
           .maybeSingle();
+
+        if (isCancelled) return;
 
         if (memberErr || !member?.family_id) {
           showToast(
@@ -676,14 +693,14 @@ export default function ObrolanKeluargaPage() {
               // Sebagian browser butuh klik tombol manual
             }
           }
-          setNotifPermission(perm);
+          if (!isCancelled) setNotifPermission(perm);
 
           if (perm === 'granted') {
             const ok = await syncPushSubscriptionToSupabase({
               familyId: resolvedProfile.familyId,
               memberId: resolvedProfile.userId,
             });
-            setPushReady(ok);
+            if (!isCancelled) setPushReady(ok);
           }
         }
 
@@ -694,7 +711,7 @@ export default function ObrolanKeluargaPage() {
             secret,
             resolvedProfile.familyId
           );
-          setAesKey(derivedKey);
+          if (!isCancelled) setAesKey(derivedKey);
         }
 
         const decryptRow = async (row: FamilyMessage): Promise<FamilyMessage> => {
@@ -703,56 +720,80 @@ export default function ObrolanKeluargaPage() {
           return { ...row, content: plain };
         };
 
+        // Flush pesan offline yang belum terkirim
         if (navigator.onLine) {
           const cachedRaw = localStorage.getItem(LOCAL_MESSAGES_KEY);
           if (cachedRaw) {
-            const parsed: FamilyMessage[] = JSON.parse(cachedRaw);
-            const unsynced = parsed.filter((m) => m.pendingSync);
-            for (const item of unsynced) {
-              const payloadContent = derivedKey
-                ? await encryptMessageContent(item.content, derivedKey)
-                : item.content;
+            try {
+              const parsed: FamilyMessage[] = JSON.parse(cachedRaw);
+              const unsynced = parsed.filter((m) => m.pendingSync);
+              for (const item of unsynced) {
+                const payloadContent = derivedKey
+                  ? await encryptMessageContent(item.content, derivedKey)
+                  : item.content;
 
-              const { error: flushErr } = await supabase
-                .from('family_messages')
-                .insert({
-                  id: item.id,
-                  family_id: resolvedProfile.familyId,
-                  sender_id: resolvedProfile.userId,
-                  sender_name: resolvedProfile.name,
-                  sender_role: resolvedProfile.role,
-                  topic: item.topic,
-                  content: payloadContent,
-                  is_pinned: item.is_pinned,
-                  created_at: item.created_at,
-                });
+                const { error: flushErr } = await supabase
+                  .from('family_messages')
+                  .upsert(
+                    {
+                      id: item.id,
+                      family_id: resolvedProfile.familyId,
+                      sender_id: resolvedProfile.userId,
+                      sender_name: resolvedProfile.name,
+                      sender_role: resolvedProfile.role,
+                      topic: item.topic,
+                      content: payloadContent,
+                      is_pinned: item.is_pinned,
+                      created_at: item.created_at,
+                    },
+                    { onConflict: 'id' }
+                  );
 
-              if (!flushErr) {
-                await triggerFamilyChatPush({
-                  family_id: resolvedProfile.familyId,
-                  sender_id: resolvedProfile.userId,
-                  sender_name: resolvedProfile.name,
-                  topic: item.topic,
-                  content: item.content,
-                });
+                if (!flushErr) {
+                  await triggerFamilyChatPush({
+                    family_id: resolvedProfile.familyId,
+                    sender_id: resolvedProfile.userId,
+                    sender_name: resolvedProfile.name,
+                    topic: item.topic,
+                    content: item.content,
+                  });
+                }
               }
+            } catch {
+              // Abaikan cache korup
             }
           }
         }
 
+        // Ambil 100 pesan TERBARU (descending lalu dibalik) agar pesan ke-101+ tidak terpotong
         const { data: remoteMsgs } = await supabase
           .from('family_messages')
           .select('*')
           .eq('family_id', resolvedProfile.familyId)
-          .order('created_at', { ascending: true })
+          .order('created_at', { ascending: false })
           .limit(100);
 
-        if (remoteMsgs) {
+        if (remoteMsgs && !isCancelled) {
+          const orderedRemote = (remoteMsgs as FamilyMessage[]).reverse();
           const decryptedList = await Promise.all(
-            (remoteMsgs as FamilyMessage[]).map(decryptRow)
+            orderedRemote.map(decryptRow)
           );
-          persistMessages(decryptedList);
+
+          // Gabungkan dengan pesan baru yang masuk/dikirim selama proses fetch agar tidak tertimpa
+          setMessages((prev) => {
+            const remoteIds = new Set(decryptedList.map((m) => m.id));
+            const preservedNewer = prev.filter((m) => !remoteIds.has(m.id));
+            const merged = [...decryptedList, ...preservedNewer].sort(
+              (a, b) =>
+                new Date(a.created_at).getTime() -
+                new Date(b.created_at).getTime()
+            );
+            saveCompactLocalCache(merged);
+            return merged;
+          });
         }
+
+        if (isCancelled) return;
 
         channel = supabase
           .channel(`family-chat-${resolvedProfile.familyId}`)
@@ -778,14 +819,7 @@ export default function ObrolanKeluargaPage() {
                           : m
                       )
                     : [...prev, { ...incoming, pendingSync: false }];
-                  try {
-                    localStorage.setItem(
-                      LOCAL_MESSAGES_KEY,
-                      JSON.stringify(next.slice(-50))
-                    );
-                  } catch {
-                    // Abaikan
-                  }
+                  saveCompactLocalCache(next);
                   return next;
                 });
 
@@ -804,14 +838,7 @@ export default function ObrolanKeluargaPage() {
                   const next = prev.map((m) =>
                     m.id === updated.id ? { ...updated, pendingSync: false } : m
                   );
-                  try {
-                    localStorage.setItem(
-                      LOCAL_MESSAGES_KEY,
-                      JSON.stringify(next.slice(-50))
-                    );
-                  } catch {
-                    // Abaikan
-                  }
+                  saveCompactLocalCache(next);
                   return next;
                 });
               } else if (payload.eventType === 'DELETE') {
@@ -819,14 +846,7 @@ export default function ObrolanKeluargaPage() {
                 if (deletedId) {
                   setMessages((prev) => {
                     const next = prev.filter((m) => m.id !== deletedId);
-                    try {
-                      localStorage.setItem(
-                        LOCAL_MESSAGES_KEY,
-                        JSON.stringify(next.slice(-50))
-                      );
-                    } catch {
-                      // Abaikan
-                    }
+                    saveCompactLocalCache(next);
                     return next;
                   });
                 }
@@ -843,16 +863,17 @@ export default function ObrolanKeluargaPage() {
 
     // Sinkronkan ulang subscription saat halaman kembali aktif dari latar belakang
     const handleVisibilityChange = () => {
+      const currentProf = profileRef.current;
       if (
         document.visibilityState === 'visible' &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
         Notification.permission === 'granted' &&
-        profile.familyId !== 'local-family'
+        currentProf.familyId !== 'local-family'
       ) {
         syncPushSubscriptionToSupabase({
-          familyId: profile.familyId,
-          memberId: profile.userId,
+          familyId: currentProf.familyId,
+          memberId: currentProf.userId,
         }).then(setPushReady);
       }
     };
@@ -860,12 +881,13 @@ export default function ObrolanKeluargaPage() {
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
+      isCancelled = true;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (channel) {
         supabase.removeChannel(channel);
       }
     };
-  }, [persistMessages, isOnline, showToast, profile.familyId, profile.userId]);
+  }, [showToast]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1020,21 +1042,24 @@ export default function ObrolanKeluargaPage() {
 
       if (error) {
         showToast(`Gagal kirim ke server: ${error.message}`);
-        persistMessages(
-          optimisticList.map((m) =>
+        setMessages((prev) => {
+          const next = prev.map((m) =>
             m.id === newMsg.id ? { ...m, pendingSync: true } : m
-          )
-        );
+          );
+          saveCompactLocalCache(next);
+          return next;
+        });
       } else {
-        persistMessages(
-          optimisticList.map((m) =>
+        setMessages((prev) => {
+          const next = prev.map((m) =>
             m.id === newMsg.id ? { ...m, pendingSync: false } : m
-          )
-        );
+          );
+          saveCompactLocalCache(next);
+          return next;
+        });
         if (rawPayloadOverride) {
           showToast('Foto terenkripsi terkirim');
         }
-        // Tunggu pengiriman push ke perangkat pasangan/keluarga selesai (dengan keepalive)
         await triggerFamilyChatPush(newMsg);
       }
     }
@@ -1336,7 +1361,7 @@ export default function ObrolanKeluargaPage() {
           : `bottom-[calc(86px+env(safe-area-inset-bottom))] ${
               hasActiveModal ? 'z-[950]' : 'z-30'
             }`
-      } md:static md:z-auto md:max-w-4xl md:mx-auto md:h-[calc(100dvh-4.5rem)] md:rounded-[26px] md:border md:border-stone-200/80 md:shadow-sm`}
+      } md:fixed md:top-4 md:bottom-4 md:left-[268px] md:right-6 md:z-20 md:max-w-4xl md:mx-auto md:h-auto md:rounded-[26px] md:border md:border-stone-200/80 md:shadow-sm`}
     >
       {/* Toast Feedback */}
       {toastMsg && (
@@ -1347,12 +1372,12 @@ export default function ObrolanKeluargaPage() {
       )}
 
       {/* 1. APP BAR MODERN ALA WHATSAPP */}
-      <header className="shrink-0 bg-[#3B665A] text-white shadow-xs z-10 pt-[env(safe-area-inset-top)]">
+      <header className="shrink-0 bg-[#3B665A] text-white shadow-xs z-10 pt-[env(safe-area-inset-top)] md:pt-0">
         <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/beranda"
-              className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors shrink-0"
+              className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors shrink-0 md:hidden"
               aria-label="Kembali ke Beranda"
             >
               <ArrowLeft className="h-5 w-5" />
