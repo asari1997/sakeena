@@ -170,6 +170,22 @@ function formatChatDayLabel(iso: string): string {
   });
 }
 
+function formatFullChatDateTime(iso: string): string {
+  const d = new Date(iso);
+  const datePart = d.toLocaleDateString('id-ID', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return `${datePart} • ${timePart}`;
+}
+
 function getOrCreateFamilySecret(familyId: string): string {
   if (typeof window === 'undefined') return `sakeena-default-${familyId}`;
   const storageKey = `${E2EE_KEY_PREFIX}${familyId}`;
@@ -519,7 +535,7 @@ export default function ObrolanKeluargaPage() {
     imageUrl: string;
     caption: string;
     senderName: string;
-    time: string;
+    dateTime: string;
   } | null>(null);
 
   // State Long-Press Action Menu, Edit Pesan, & Sorot Pesan
@@ -651,46 +667,68 @@ export default function ObrolanKeluargaPage() {
 
     const initChat = async () => {
       try {
+        // 1. Ambil profil aktif dari localStorage (mendukung login PIN lokal maupun Supabase Auth)
+        let resolvedProfile: CurrentProfile = { ...profileRef.current };
+        const memberRaw = localStorage.getItem('sakeena_member_profile');
+        if (memberRaw) {
+          try {
+            const m = JSON.parse(memberRaw);
+            resolvedProfile = {
+              userId: m.memberId || resolvedProfile.userId,
+              familyId: m.familyId || resolvedProfile.familyId,
+              familyName: m.familyName || resolvedProfile.familyName,
+              name: m.fullName || resolvedProfile.name,
+              role: m.role || resolvedProfile.role,
+            };
+          } catch {
+            // Abaikan jika JSON rusak
+          }
+        }
+
+        // 2. Cocokkan dengan Supabase Auth jika tersedia
         const {
           data: { user },
         } = await supabase.auth.getUser();
-        if (!user || isCancelled) return;
 
-        const { data: member, error: memberErr } = await supabase
-          .from('family_members')
-          .select('family_id, full_name, role')
-          .eq('id', user.id)
-          .maybeSingle();
+        if (user && !isCancelled) {
+          const { data: member } = await supabase
+            .from('family_members')
+            .select('id, family_id, full_name, role')
+            .eq('id', user.id)
+            .maybeSingle();
 
-        if (isCancelled) return;
+          if (member?.family_id) {
+            resolvedProfile = {
+              userId: member.id,
+              familyId: member.family_id,
+              name: member.full_name || resolvedProfile.name,
+              role: member.role || resolvedProfile.role,
+            };
+          }
+        }
 
-        if (memberErr || !member?.family_id) {
-          showToast(
-            `Profil keluarga gagal dimuat: ${memberErr?.message || 'family_id kosong'}`
-          );
+        if (
+          isCancelled ||
+          !resolvedProfile.familyId ||
+          resolvedProfile.familyId === 'local-family'
+        ) {
           return;
         }
 
-        const resolvedProfile: CurrentProfile = {
-          userId: user.id,
-          familyId: member.family_id,
-          name: member.full_name || user.email?.split('@')[0] || 'Keluarga',
-          role: member.role || 'Anggota',
-        };
         setProfile((prev) => {
           const merged = { ...prev, ...resolvedProfile };
           localStorage.setItem(LOCAL_PROFILE_KEY, JSON.stringify(merged));
           return merged;
         });
 
-        // Otomatis minta izin & daftarkan Background Push Subscription ke Supabase
+        // 3. Daftarkan Background Push Subscription jika izin notifikasi aktif
         if (typeof window !== 'undefined' && 'Notification' in window) {
           let perm = Notification.permission;
           if (perm === 'default') {
             try {
               perm = await Notification.requestPermission();
             } catch {
-              // Sebagian browser butuh klik tombol manual
+              // Butuh interaksi tombol
             }
           }
           if (!isCancelled) setNotifPermission(perm);
@@ -704,6 +742,7 @@ export default function ObrolanKeluargaPage() {
           }
         }
 
+        // 4. Siapkan kunci enkripsi E2EE berdasarkan family_id yang sama
         let derivedKey: CryptoKey | null = null;
         if (typeof window !== 'undefined' && window.crypto?.subtle) {
           const secret = getOrCreateFamilySecret(resolvedProfile.familyId);
@@ -720,7 +759,7 @@ export default function ObrolanKeluargaPage() {
           return { ...row, content: plain };
         };
 
-        // Flush pesan offline yang belum terkirim
+        // 5. Flush pesan offline yang belum terkirim
         if (navigator.onLine) {
           const cachedRaw = localStorage.getItem(LOCAL_MESSAGES_KEY);
           if (cachedRaw) {
@@ -765,21 +804,22 @@ export default function ObrolanKeluargaPage() {
           }
         }
 
-        // Ambil 100 pesan TERBARU (descending lalu dibalik) agar pesan ke-101+ tidak terpotong
-        const { data: remoteMsgs } = await supabase
+        // 6. Ambil 100 pesan TERBARU dari Supabase
+        const { data: remoteMsgs, error: fetchErr } = await supabase
           .from('family_messages')
           .select('*')
           .eq('family_id', resolvedProfile.familyId)
           .order('created_at', { ascending: false })
           .limit(100);
 
-        if (remoteMsgs && !isCancelled) {
+        if (fetchErr) {
+          showToast(`Gagal memuat obrolan: ${fetchErr.message}`);
+        } else if (remoteMsgs && !isCancelled) {
           const orderedRemote = (remoteMsgs as FamilyMessage[]).reverse();
           const decryptedList = await Promise.all(
             orderedRemote.map(decryptRow)
           );
 
-          // Gabungkan dengan pesan baru yang masuk/dikirim selama proses fetch agar tidak tertimpa
           setMessages((prev) => {
             const remoteIds = new Set(decryptedList.map((m) => m.id));
             const preservedNewer = prev.filter((m) => !remoteIds.has(m.id));
@@ -795,6 +835,7 @@ export default function ObrolanKeluargaPage() {
 
         if (isCancelled) return;
 
+        // 7. Langganan Realtime untuk semua pesan baru, edit, dan hapus
         channel = supabase
           .channel(`family-chat-${resolvedProfile.familyId}`)
           .on(
@@ -1361,7 +1402,7 @@ export default function ObrolanKeluargaPage() {
           : `bottom-[calc(86px+env(safe-area-inset-bottom))] ${
               hasActiveModal ? 'z-[950]' : 'z-30'
             }`
-      } md:fixed md:top-4 md:bottom-4 md:left-[268px] md:right-6 md:z-20 md:max-w-4xl md:mx-auto md:h-auto md:rounded-[26px] md:border md:border-stone-200/80 md:shadow-sm`}
+      } md:top-4 md:bottom-4 md:left-[272px] md:right-6 lg:left-[304px] lg:right-8 md:z-20 md:rounded-[26px] md:border md:border-stone-200/80 md:shadow-sm`}
     >
       {/* Toast Feedback */}
       {toastMsg && (
@@ -1762,7 +1803,7 @@ export default function ObrolanKeluargaPage() {
                               imageUrl: parsedContent.imageUrl!,
                               caption: parsedContent.caption,
                               senderName: msg.sender_name,
-                              time: formatChatTime(msg.created_at),
+                              dateTime: formatFullChatDateTime(msg.created_at),
                             })
                           }
                           className="group/photo relative block w-full max-w-[240px] sm:max-w-[270px] overflow-hidden rounded-xl bg-stone-200/70 cursor-pointer"
@@ -1991,7 +2032,7 @@ export default function ObrolanKeluargaPage() {
             paddingBottom:
               keyboardOffset > 0 ? `${keyboardOffset + 8}px` : undefined,
           }}
-          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-950/65 backdrop-blur-xs p-2.5 sm:p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] transition-[padding] duration-150"
+          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-950/65 backdrop-blur-xs p-2.5 sm:p-4 md:pl-[264px] lg:pl-[296px] pb-[calc(1rem+env(safe-area-inset-bottom))] transition-[padding] duration-150"
         >
           <form
             onSubmit={handleConfirmSendPhoto}
@@ -2059,7 +2100,7 @@ export default function ObrolanKeluargaPage() {
       {lightboxPhoto && (
         <div
           onClick={() => setLightboxPhoto(null)}
-          className="fixed inset-0 z-[999] flex items-center justify-center bg-stone-950/85 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-stone-950/85 backdrop-blur-xs p-4 md:pl-[264px] lg:pl-[296px]"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -2082,7 +2123,7 @@ export default function ObrolanKeluargaPage() {
             <div className="p-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#2F5249]">
-                  {lightboxPhoto.senderName} • {lightboxPhoto.time}
+                  {lightboxPhoto.senderName} • {lightboxPhoto.dateTime}
                 </p>
                 {lightboxPhoto.caption && (
                   <p className="text-xs text-stone-700 mt-0.5">
@@ -2103,7 +2144,7 @@ export default function ObrolanKeluargaPage() {
       {selectedMessage && (
         <div
           onClick={() => setSelectedMessage(null)}
-          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-4"
+          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4 md:pl-[264px] lg:pl-[296px] pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}

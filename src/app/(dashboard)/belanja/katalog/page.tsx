@@ -6,6 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { localDB, LocalCatalogItem } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
+import { MASTER_CATALOG_SEED } from '@/config/masterCatalogSeed';
 import {
   buildShopeeAffiliateUrl,
   sanitizeShopeeKeyword,
@@ -106,6 +107,36 @@ export default function KatalogBelanjaPage() {
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
+  };
+
+  const handleLoadMasterSeed = async () => {
+    const existingNames = new Set(
+      catalogProducts.map((item) => item.name.trim().toLowerCase())
+    );
+    const now = new Date().toISOString();
+
+    const toInsert = MASTER_CATALOG_SEED.filter(
+      (seed) => !existingNames.has(seed.name.trim().toLowerCase())
+    ).map((seed) => ({
+      id: uuidv4(),
+      item_type: 'product' as const,
+      name: seed.name,
+      category: seed.category,
+      default_unit: seed.default_unit,
+      estimated_price: seed.estimated_price,
+      shopee_keyword: sanitizeShopeeKeyword(seed.shopee_keyword || seed.name),
+      shopee_affiliate_url: undefined,
+      is_featured: seed.is_featured,
+      updated_at: now,
+    }));
+
+    if (toInsert.length === 0) {
+      showToast('Semua paket katalog lengkap sudah ada');
+      return;
+    }
+
+    await localDB.catalog_items.bulkAdd(toInsert);
+    showToast(`${toInsert.length} barang baru ditambahkan ke katalog`);
   };
 
   const getPocketInfo = (key: string) => {
@@ -369,14 +400,25 @@ export default function KatalogBelanjaPage() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2.5 text-xs font-medium shadow-2xs transition-colors self-start sm:self-auto cursor-pointer"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Tambah Referensi Baru</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={handleLoadMasterSeed}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white px-3.5 py-2.5 text-xs font-medium transition-colors cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>Muat Paket Lengkap</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2.5 text-xs font-medium shadow-2xs transition-colors cursor-pointer"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Tambah Referensi Baru</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -455,17 +497,27 @@ export default function KatalogBelanjaPage() {
             Belum ada item referensi yang cocok
           </p>
           <p className="text-xs text-stone-500 max-w-sm mx-auto">
-            Tambahkan barang kebutuhan rutin keluarga agar mudah dipilih ulang
-            saat belanja pekanan atau bulanan.
+            Tambahkan barang kebutuhan rutin keluarga atau klik Muat Paket Lengkap
+            untuk mengisi katalog otomatis.
           </p>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] px-4 py-2 text-xs font-medium text-white cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Tambah Referensi</span>
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={handleLoadMasterSeed}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#EBF3EF] text-[#2F5249] px-4 py-2 text-xs font-medium cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Muat Paket Lengkap</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Tambah Referensi</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">

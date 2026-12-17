@@ -58,6 +58,8 @@ import {
   Pin,
   Sparkles,
   Sprout,
+  Baby,
+  Compass,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -218,6 +220,25 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     href: '/game',
     icon: Gamepad2,
     bg: 'bg-[#8F6F9E]',
+  },
+  {
+    id: 'tumbuh-kembang',
+    label: 'Tumbuh Kembang',
+    shortMobile: 'Tumbuh',
+    desc: 'Grafik BB/TB/LK, milestone & imunisasi',
+    href: '/tumbuh-kembang',
+    icon: Baby,
+    bg: 'bg-[#3D6E61]',
+    parentOnly: true,
+  },
+  {
+    id: 'hobi',
+    label: 'Hobi & Aktivitas',
+    shortMobile: 'Hobi',
+    desc: 'Jejak lari, kebun & hobi keluarga',
+    href: '/hobi',
+    icon: Compass,
+    bg: 'bg-[#6A7F58]',
   },
 ];
 

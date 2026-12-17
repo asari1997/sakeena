@@ -6,6 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { localDB, LocalCatalogItem, LocalShoppingItem } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
+import { upsertPurchasedItemToPantry } from '@/lib/kitchen/pantrySync';
 import {
   buildShopeeAffiliateUrl,
   sanitizeShopeeKeyword,
@@ -399,6 +400,17 @@ export default function BelanjaPage() {
       sync_status: 'pending',
     });
 
+    // Integrasi otomatis ke Daftar Stok Dapur (/dapur) jika kategori dapur
+    const isKitchenItem = purchasingItem.category === 'dapur';
+    if (isKitchenItem) {
+      upsertPurchasedItemToPantry(
+        profile.familyId,
+        purchasingItem.item_name,
+        purchasingItem.quantity,
+        purchasingItem.unit
+      );
+    }
+
     if (finalAmount > 0) {
       await localDB.transactions.add({
         id: uuidv4(),
@@ -413,9 +425,17 @@ export default function BelanjaPage() {
         deleted_at: null,
         sync_status: 'pending',
       });
-      showToast('Terbeli & otomatis tercatat ke Pos Keuangan');
+      showToast(
+        isKitchenItem
+          ? 'Terbeli, tercatat di Keuangan & masuk Stok Dapur'
+          : 'Terbeli & otomatis tercatat ke Pos Keuangan'
+      );
     } else {
-      showToast('Item ditandai sudah dibeli');
+      showToast(
+        isKitchenItem
+          ? 'Item ditandai terbeli & masuk Stok Dapur'
+          : 'Item ditandai sudah dibeli'
+      );
     }
 
     setPurchasingItem(null);

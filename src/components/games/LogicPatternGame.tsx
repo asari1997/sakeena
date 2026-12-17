@@ -140,19 +140,13 @@ const SHADOW_POOL: ShadowSubject[] = [
   },
 ];
 
-export const LOGIC_MODE_LABELS: Record<
-  LogicPatternMode,
-  { label: string; desc: string }
-> = {
+export const LOGIC_MODE_LABELS: Record<LogicPatternMode, { label: string; desc: string }> = {
   sequence: { label: 'Urutan Pola', desc: 'Lengkapi deret gambar' },
   shadow: { label: 'Tebak Bayangan', desc: 'Cocokkan siluet bentuk' },
   mix: { label: 'Campur', desc: 'Pola & bayangan acak' },
 };
 
-export const LOGIC_DIFFICULTY_LABELS: Record<
-  LogicDifficultyLevel,
-  { label: string; ageDesc: string }
-> = {
+export const LOGIC_DIFFICULTY_LABELS: Record<LogicDifficultyLevel, { label: string; ageDesc: string }> = {
   junior: { label: 'Detektif Cilik', ageDesc: 'Usia 4–6 thn' },
   senior: { label: 'Detektif Ulung', ageDesc: 'Usia 7–9 thn' },
 };
@@ -161,9 +155,7 @@ interface LogicPuzzle {
   kind: 'sequence' | 'shadow';
   promptText: string;
   spokenText: string;
-  // Khusus sequence:
   sequence?: PatternToken[];
-  // Khusus shadow:
   shadowSymbol?: string;
   shadowTiltDeg?: number;
   answerId: string;
@@ -181,28 +173,19 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
-function createPuzzle(
-  mode: LogicPatternMode,
-  difficulty: LogicDifficultyLevel
-): LogicPuzzle {
+function createPuzzle(mode: LogicPatternMode, difficulty: LogicDifficultyLevel): LogicPuzzle {
   const actualKind: 'sequence' | 'shadow' =
     mode === 'mix' ? (Math.random() < 0.5 ? 'sequence' : 'shadow') : mode;
 
   if (actualKind === 'sequence') {
-    const group =
-      TOKEN_GROUPS[Math.floor(Math.random() * TOKEN_GROUPS.length)] ||
-      TOKEN_GROUPS[0];
+    const group = TOKEN_GROUPS[Math.floor(Math.random() * TOKEN_GROUPS.length)] || TOKEN_GROUPS[0];
     const [A, B, C] = shuffleArray(group);
 
-    // Junior: pola A-B-A-B-[A] atau A-A-B-A-A-[B]
-    // Senior: pola A-B-C-A-B-[C] atau A-B-B-A-B-[B]
     let fullPattern: PatternToken[] = [];
     if (difficulty === 'junior') {
-      fullPattern =
-        Math.random() < 0.65 ? [A, B, A, B, A] : [A, A, B, A, A, B];
+      fullPattern = Math.random() < 0.65 ? [A, B, A, B, A] : [A, A, B, A, A, B];
     } else {
-      fullPattern =
-        Math.random() < 0.6 ? [A, B, C, A, B, C] : [A, B, B, A, B, B];
+      fullPattern = Math.random() < 0.6 ? [A, B, C, A, B, C] : [A, B, B, A, B, B];
     }
 
     const answerToken = fullPattern[fullPattern.length - 1];
@@ -218,10 +201,7 @@ function createPuzzle(
     };
   }
 
-  // Mode Bayangan (Shadow Detective)
-  const subject =
-    SHADOW_POOL[Math.floor(Math.random() * SHADOW_POOL.length)] ||
-    SHADOW_POOL[0];
+  const subject = SHADOW_POOL[Math.floor(Math.random() * SHADOW_POOL.length)] || SHADOW_POOL[0];
   const answerToken: PatternToken = {
     id: subject.id,
     symbol: subject.symbol,
@@ -258,8 +238,7 @@ export function LogicPatternGame({
   onExitLobby,
 }: LogicPatternGameProps) {
   const [mode, setMode] = useState<LogicPatternMode>(initialMode);
-  const [difficulty, setDifficulty] =
-    useState<LogicDifficultyLevel>(initialDifficulty);
+  const [difficulty, setDifficulty] = useState<LogicDifficultyLevel>(initialDifficulty);
   const [puzzleIdx, setPuzzleIdx] = useState<number>(0);
   const [puzzle, setPuzzle] = useState<LogicPuzzle>(() =>
     createPuzzle(initialMode, initialDifficulty)
@@ -278,8 +257,8 @@ export function LogicPatternGame({
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = 'id-ID';
-        utterance.rate = 0.95;
-        utterance.pitch = 1.1;
+        utterance.rate = 0.96;
+        utterance.pitch = 1.08;
         window.speechSynthesis.speak(utterance);
       } catch {
         // Abaikan jika browser membatasi autoplay
@@ -355,20 +334,19 @@ export function LogicPatternGame({
   };
 
   return (
-    <section className="rounded-[30px] bg-white p-4 sm:p-7 border border-stone-200/80 shadow-sm space-y-5">
+    <section className="flex-1 min-h-0 h-full w-full rounded-[26px] bg-white p-3 sm:p-5 border border-stone-200/80 shadow-sm flex flex-col gap-3">
       {/* HUD Kontrol Mode & Level */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-[#FAF8F6] rounded-2xl p-3 border border-stone-200/70">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F6] rounded-2xl p-2 sm:p-2.5 border border-stone-200/70">
         <div className="flex flex-wrap items-center gap-1.5">
           {(Object.keys(LOGIC_MODE_LABELS) as LogicPatternMode[]).map((m) => {
             const active = mode === m;
-            const IconComp =
-              m === 'sequence' ? Shapes : m === 'shadow' ? Eye : Shuffle;
+            const IconComp = m === 'sequence' ? Shapes : m === 'shadow' ? Eye : Shuffle;
             return (
               <button
                 key={m}
                 type="button"
                 onClick={() => handleModeChange(m)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                   active
                     ? 'bg-indigo-600 text-white shadow-2xs'
                     : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-100'
@@ -380,34 +358,32 @@ export function LogicPatternGame({
             );
           })}
 
-          <span className="h-4 w-px bg-stone-200 mx-1 hidden sm:inline-block" />
+          <span className="h-4 w-px bg-stone-200 mx-0.5 hidden sm:inline-block" />
 
-          {(Object.keys(LOGIC_DIFFICULTY_LABELS) as LogicDifficultyLevel[]).map(
-            (lvl) => {
-              const active = difficulty === lvl;
-              return (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => handleDifficultyChange(lvl)}
-                  className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                    active
-                      ? 'bg-indigo-50 text-indigo-800 border border-indigo-300'
-                      : 'bg-white text-stone-500 border border-stone-200/70 hover:text-stone-800'
-                  }`}
-                >
-                  {LOGIC_DIFFICULTY_LABELS[lvl].label}
-                </button>
-              );
-            }
-          )}
+          {(Object.keys(LOGIC_DIFFICULTY_LABELS) as LogicDifficultyLevel[]).map((lvl) => {
+            const active = difficulty === lvl;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => handleDifficultyChange(lvl)}
+                className={`rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-indigo-50 text-indigo-800 border border-indigo-300'
+                    : 'bg-white text-stone-500 border border-stone-200/70 hover:text-stone-800'
+                }`}
+              >
+                {LOGIC_DIFFICULTY_LABELS[lvl].label}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center justify-between md:justify-end gap-2.5">
+        <div className="flex items-center gap-2">
           {streak >= 2 && (
-            <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-800 px-2.5 py-1 text-xs font-bold">
-              <Flame className="h-3.5 w-3.5 text-amber-600" />
-              <span>{streak}x Jitu</span>
+            <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-800 px-2 py-1 text-[11px] font-bold">
+              <Flame className="h-3 w-3 text-amber-600" />
+              <span>{streak}x</span>
             </span>
           )}
 
@@ -417,10 +393,10 @@ export function LogicPatternGame({
                 key={i}
                 className={`h-2 rounded-full transition-all duration-300 ${
                   i < puzzleIdx || completed
-                    ? 'w-4 bg-indigo-600'
+                    ? 'w-3.5 bg-indigo-600'
                     : i === puzzleIdx
-                    ? 'w-4 bg-amber-400'
-                    : 'w-2 bg-stone-200'
+                    ? 'w-3.5 bg-amber-400'
+                    : 'w-1.5 bg-stone-200'
                 }`}
               />
             ))}
@@ -438,46 +414,46 @@ export function LogicPatternGame({
       </div>
 
       {completed ? (
-        <div className="rounded-[28px] bg-gradient-to-b from-indigo-50/70 to-white border border-indigo-200/80 p-8 sm:p-10 text-center space-y-4 max-w-lg mx-auto">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-100 text-amber-500 shadow-inner">
-            <Trophy className="h-9 w-9" />
-          </div>
+        <div className="flex-1 flex items-center justify-center">
+          <div className="rounded-[26px] bg-gradient-to-b from-indigo-50/70 to-white border border-indigo-200/80 p-6 sm:p-8 text-center space-y-4 max-w-md w-full">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-amber-100 text-amber-500 shadow-inner">
+              <Trophy className="h-8 w-8" />
+            </div>
 
-          <div className="space-y-1.5">
-            <h3 className="text-xl font-bold text-indigo-950">
-              Misi Detektif Berhasil!
-            </h3>
-            <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-              Pengamatan yang sangat tajam! Semua{' '}
-              <strong>{TOTAL_PUZZLES} teka-teki logika</strong> berhasil
-              dipecahkan.
-            </p>
-          </div>
+            <div className="space-y-1">
+              <h3 className="text-lg sm:text-xl font-bold text-indigo-950">
+                Misi Detektif Berhasil!
+              </h3>
+              <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                Pengamatan yang sangat tajam! Semua <strong>{TOTAL_PUZZLES} teka-teki logika</strong> berhasil dipecahkan.
+              </p>
+            </div>
 
-          <div className="pt-2 flex flex-col sm:flex-row justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => startSession(mode, difficulty)}
-              className="rounded-2xl bg-indigo-600 text-white px-6 py-3 text-xs sm:text-sm font-semibold hover:bg-indigo-700 cursor-pointer"
-            >
-              Misi Baru
-            </button>
-            <button
-              type="button"
-              onClick={onExitLobby}
-              className="rounded-2xl bg-white border border-stone-200 text-stone-700 px-6 py-3 text-xs sm:text-sm font-semibold hover:bg-stone-50 cursor-pointer"
-            >
-              Pilih Game Lain
-            </button>
+            <div className="pt-1 flex flex-col sm:flex-row justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => startSession(mode, difficulty)}
+                className="rounded-2xl bg-indigo-600 text-white px-5 py-2.5 text-xs sm:text-sm font-semibold hover:bg-indigo-700 cursor-pointer"
+              >
+                Misi Baru
+              </button>
+              <button
+                type="button"
+                onClick={onExitLobby}
+                className="rounded-2xl bg-white border border-stone-200 text-stone-700 px-5 py-2.5 text-xs sm:text-sm font-semibold hover:bg-stone-50 cursor-pointer"
+              >
+                Pilih Game Lain
+              </button>
+            </div>
           </div>
         </div>
       ) : (
-        <div className="max-w-2xl mx-auto space-y-5">
+        <div className="flex-1 min-h-0 max-w-3xl w-full mx-auto flex flex-col justify-center gap-3 sm:gap-4">
           {/* Papan Petunjuk Detektif */}
-          <div className="rounded-[28px] bg-gradient-to-br from-indigo-50/80 via-[#F8F7F4] to-amber-50/50 border-2 border-indigo-200/80 p-5 sm:p-6 space-y-4">
+          <div className="shrink-0 rounded-[24px] bg-gradient-to-br from-indigo-50/80 via-[#F8F7F4] to-amber-50/50 border-2 border-indigo-200/80 p-3.5 sm:p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-800">
-                <Search className="h-4 w-4 text-indigo-600" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-indigo-800">
+                <Search className="h-3.5 w-3.5 text-indigo-600" />
                 <span>
                   Petunjuk {puzzleIdx + 1} dari {TOTAL_PUZZLES}
                 </span>
@@ -486,7 +462,7 @@ export function LogicPatternGame({
               <button
                 type="button"
                 onClick={() => speakIndonesian(puzzle.spokenText)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-indigo-50 border border-stone-200/80 px-3 py-1.5 text-xs font-semibold text-stone-700 shadow-2xs cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-indigo-50 border border-stone-200/80 px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-stone-700 shadow-2xs cursor-pointer"
               >
                 <Volume2 className="h-3.5 w-3.5 text-indigo-600" />
                 <span>Dengar Petunjuk</span>
@@ -497,44 +473,37 @@ export function LogicPatternGame({
               {puzzle.promptText}
             </p>
 
-            {/* Area Teka-Teki: Sequence vs Shadow */}
             {puzzle.kind === 'sequence' && puzzle.sequence ? (
-              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 py-2">
+              <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-2.5 py-1">
                 {puzzle.sequence.map((tok, i) => (
                   <div
                     key={`${tok.id}-${i}`}
-                    className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl bg-white border border-stone-200/90 shadow-xs flex items-center justify-center text-3xl sm:text-4xl select-none"
+                    className="h-12 w-12 sm:h-16 sm:w-16 rounded-2xl bg-white border border-stone-200/90 shadow-xs flex items-center justify-center text-2xl sm:text-4xl select-none"
                   >
                     {tok.symbol}
                   </div>
                 ))}
 
-                {/* Kotak Tanda Tanya / Jawaban Terbuka */}
                 <div
-                  className={`h-14 w-14 sm:h-16 sm:w-16 rounded-2xl border-2 border-dashed flex items-center justify-center text-3xl sm:text-4xl font-extrabold transition-all ${
+                  className={`h-12 w-12 sm:h-16 sm:w-16 rounded-2xl border-2 border-dashed flex items-center justify-center text-2xl sm:text-4xl font-extrabold transition-all ${
                     solvedId
                       ? 'bg-[#EBF3EF] border-[#3B665A] scale-105'
                       : 'bg-amber-100/70 border-amber-400 text-amber-700 animate-pulse'
                   }`}
                 >
-                  {solvedId
-                    ? puzzle.choices.find((c) => c.id === solvedId)?.symbol
-                    : '?'}
+                  {solvedId ? puzzle.choices.find((c) => c.id === solvedId)?.symbol : '?'}
                 </div>
               </div>
             ) : (
-              /* Siluet Bayangan Hitam */
-              <div className="flex flex-col items-center justify-center py-2">
-                <div className="h-28 w-28 sm:h-32 sm:w-32 rounded-3xl bg-white border border-indigo-200/80 shadow-inner flex items-center justify-center">
+              <div className="flex flex-col items-center justify-center py-1">
+                <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-3xl bg-white border border-indigo-200/80 shadow-inner flex items-center justify-center">
                   <span
                     style={{
-                      filter: solvedId
-                        ? 'none'
-                        : 'brightness(0) saturate(100%) opacity(0.84)',
+                      filter: solvedId ? 'none' : 'brightness(0) saturate(100%) opacity(0.84)',
                       transform: `rotate(${puzzle.shadowTiltDeg || 0}deg)`,
                       transition: 'filter 0.35s ease, transform 0.35s ease',
                     }}
-                    className="text-6xl sm:text-7xl select-none leading-none"
+                    className="text-5xl sm:text-6xl select-none leading-none"
                   >
                     {puzzle.shadowSymbol}
                   </span>
@@ -544,7 +513,7 @@ export function LogicPatternGame({
           </div>
 
           {/* 4 Pilihan Jawaban */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
             {puzzle.choices.map((item) => {
               const isSolved = solvedId === item.id;
               const isWrong = wrongId === item.id;
@@ -554,7 +523,7 @@ export function LogicPatternGame({
                   key={item.id}
                   type="button"
                   onClick={() => handleSelectChoice(item)}
-                  className={`relative rounded-[24px] border-3 p-4 flex flex-col items-center justify-center transition-all duration-200 cursor-pointer select-none shadow-sm active:scale-95 ${
+                  className={`relative rounded-[22px] border-3 p-3 sm:p-4 flex flex-col items-center justify-center transition-all duration-200 cursor-pointer select-none shadow-sm active:scale-95 ${
                     isSolved
                       ? 'bg-[#EBF3EF] border-[#3B665A] scale-[1.03]'
                       : isWrong
@@ -563,12 +532,10 @@ export function LogicPatternGame({
                   }`}
                 >
                   {isSolved && (
-                    <CheckCircle2 className="h-4 w-4 text-[#3B665A] absolute top-2.5 right-2.5" />
+                    <CheckCircle2 className="h-4 w-4 text-[#3B665A] absolute top-2 right-2" />
                   )}
-                  <span className="text-4xl sm:text-5xl leading-none">
-                    {item.symbol}
-                  </span>
-                  <span className="mt-2 text-xs font-bold text-stone-700 text-center">
+                  <span className="text-3xl sm:text-5xl leading-none">{item.symbol}</span>
+                  <span className="mt-1.5 text-[11px] sm:text-xs font-bold text-stone-700 text-center">
                     {item.label}
                   </span>
                 </button>

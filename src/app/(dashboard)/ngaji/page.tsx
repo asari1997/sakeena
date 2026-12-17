@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import MushafModule from '@/components/ngaji/MushafModule';
 import {
   ArrowLeft,
   BookOpen,
@@ -29,6 +30,7 @@ export interface MemberProfile {
 }
 
 export type NgajiModuleId =
+  | 'mushaf'
   | 'hijaiyah'
   | 'iqra'
   | 'makhraj'
@@ -104,6 +106,13 @@ export default function RuangNgajiPage() {
     progressLabel: string;
     icon: typeof Grid;
   }[] = [
+    {
+      id: 'mushaf',
+      title: 'Mushaf 30 Juz',
+      subtitle: 'Baca Al-Qur\'an halaman standar Madinah (Utsmani)',
+      progressLabel: '604 halaman • Bookmark',
+      icon: BookOpen,
+    },
     {
       id: 'hijaiyah',
       title: 'Huruf Hijaiyah',
@@ -267,6 +276,14 @@ export default function RuangNgajiPage() {
 
           {/* Konten Modul Aktif */}
           <main>
+            {activeModule === 'mushaf' && (
+              <MushafModule
+                familyId={profile.familyId}
+                onShowToast={showToast}
+                onClose={() => setActiveModule(null)}
+              />
+            )}
+            
             {activeModule === 'hijaiyah' && (
               <HijaiyahModule
                 familyId={profile.familyId}

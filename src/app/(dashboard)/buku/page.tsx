@@ -17,11 +17,13 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Settings,
   Sparkles,
   Sun,
   Trash2,
   Volume2,
 } from 'lucide-react';
+import { supabase } from '@/lib/supabase/client';
 import {
   STORY_CATEGORY_LABELS,
   STORYBOOK_LIBRARY,
@@ -50,12 +52,22 @@ type ShelfSection = 'storybook' | 'adult_library';
 
 const AUTO_ADVANCE_DELAY_SECONDS = 30;
 
+function normalizeCategory(raw: string | null | undefined): StoryCategory {
+  if (!raw) return 'adab';
+  const key = raw.toLowerCase();
+  if (key in STORY_CATEGORY_LABELS && key !== 'all') {
+    return key as StoryCategory;
+  }
+  return 'adab';
+}
+
 export default function RuangBukuPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [shelfSection, setShelfSection] = useState<ShelfSection>('storybook');
   const [selectedCategory, setSelectedCategory] = useState<
     StoryCategory | 'all'
   >('all');
+  const [books, setBooks] = useState<StorybookItem[]>(STORYBOOK_LIBRARY);
   const [activeBook, setActiveBook] = useState<StorybookItem | null>(null);
   const [pageIndex, setPageIndex] = useState<number>(0);
 
@@ -77,8 +89,8 @@ export default function RuangBukuPage() {
   const sessionTokenRef = useRef<number>(0);
   const autoDelayTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(0.70);
-  const playbackSpeedRef = useRef<number>(0.70);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(0.7);
+  const playbackSpeedRef = useRef<number>(0.7);
 
   useEffect(() => {
     playbackSpeedRef.current = playbackSpeed;
@@ -101,6 +113,7 @@ export default function RuangBukuPage() {
     setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
+  // Load profil lokal + jurnal baca
   useEffect(() => {
     const raw = localStorage.getItem('sakeena_member_profile');
     if (!raw) return;
@@ -117,6 +130,65 @@ export default function RuangBukuPage() {
         // Abaikan jika korup
       }
     }
+  }, []);
+
+  // Fetch cerita dinamis dari Supabase dan gabungkan dengan STORYBOOK_LIBRARY statis
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadRemoteStorybooks() {
+      const { data: remoteBooks, error } = await supabase
+        .from('storybooks')
+        .select('*, storybook_pages(*)')
+        .eq('is_published', true)
+        .order('created_at', { ascending: false });
+
+      if (error || !remoteBooks || !isMounted) return;
+
+      const mappedRemote: StorybookItem[] = remoteBooks
+        .filter((b: any) => Array.isArray(b.storybook_pages) && b.storybook_pages.length > 0)
+        .map((b: any) => {
+          const sortedPages = [...b.storybook_pages].sort(
+            (a: any, c: any) => Number(a.page_number) - Number(c.page_number)
+          );
+
+          return {
+            id: b.slug || b.id,
+            title: b.title,
+            subtitle: b.subtitle || 'Cerita Keluarga',
+            category: normalizeCategory(b.category),
+            ageRange: b.age_range || '2-6 tahun',
+            durationLabel: `${sortedPages.length} hlm`,
+            moralLesson:
+              b.moral_message ||
+              'Ambil hikmah yang baik dari setiap kisah dan biasakan berbuat kebaikan setiap hari.',
+            pages: sortedPages.map((p: any) => ({
+              pageNumber: Number(p.page_number),
+              narrationText: p.narration_text || '',
+              interactivePrompt: p.interactive_prompt || undefined,
+              imageUrl:
+                p.image_url ||
+                (Number(p.page_number) === 1 ? b.cover_image_url || undefined : undefined),
+              audioUrl: p.audio_url || b.audio_full_url || undefined,
+            })),
+          } as StorybookItem;
+        });
+
+      const remoteIds = new Set(mappedRemote.map((b) => b.id));
+      const merged = [
+        ...mappedRemote,
+        ...STORYBOOK_LIBRARY.filter((localBook) => !remoteIds.has(localBook.id)),
+      ];
+
+      if (isMounted) {
+        setBooks(merged);
+      }
+    }
+
+    loadRemoteStorybooks();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const clearAutoDelayTimer = useCallback(() => {
@@ -146,7 +218,6 @@ export default function RuangBukuPage() {
     utteranceRef.current = null;
   }, [clearAutoDelayTimer]);
 
-  // Mulai hitung mundur jeda 30 detik sebelum pindah ke halaman berikutnya
   const startAutoAdvanceCountdown = useCallback(
     (token: number, targetNextIndex: number) => {
       clearAutoDelayTimer();
@@ -184,7 +255,6 @@ export default function RuangBukuPage() {
       return;
     }
 
-    // Jika mode Baca Sendiri (isPlaying = false) tapi Auto aktif, beri jeda 30 detik mulai halaman 2
     if (!isPlaying) {
       haltAllAudio();
       const hasNextPage = pageIndex + 1 < activeBook.pages.length;
@@ -210,7 +280,6 @@ export default function RuangBukuPage() {
       if (sessionTokenRef.current !== currentToken) return;
       const hasNextPage = pageIndex + 1 < activeBook.pages.length;
       if (autoAdvanceRef.current && hasNextPage) {
-        // Beri jeda 30 detik setelah narasi selesai sebelum lanjut ke halaman berikutnya
         startAutoAdvanceCountdown(currentToken, pageIndex + 1);
       } else {
         setIsPlaying(false);
@@ -273,6 +342,7 @@ export default function RuangBukuPage() {
     audio.loop = false;
     audio.preload = 'auto';
     audio.src = resolvedAudioUrl;
+    audio.playbackRate = playbackSpeedRef.current;
 
     let finishedOnce = false;
     audio.onended = () => {
@@ -405,8 +475,8 @@ export default function RuangBukuPage() {
 
   const filteredBooks =
     selectedCategory === 'all'
-      ? STORYBOOK_LIBRARY
-      : STORYBOOK_LIBRARY.filter((b) => b.category === selectedCategory);
+      ? books
+      : books.filter((b) => b.category === selectedCategory);
 
   return (
     <div className="max-w-5xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
@@ -445,34 +515,44 @@ export default function RuangBukuPage() {
               </div>
             </div>
 
-            {/* Switcher Rak Khusus Dewasa (Anak otomatis terkunci ke Storybook) */}
+            {/* Switcher Rak & Tombol Admin Khusus Dewasa */}
             {!isKidRole && (
-              <div className="inline-flex rounded-2xl bg-white border border-stone-200/80 p-1">
-                <button
-                  type="button"
-                  onClick={() => setShelfSection('storybook')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                    shelfSection === 'storybook'
-                      ? 'bg-[#2F574D] text-white'
-                      : 'text-stone-600 hover:bg-stone-100'
-                  }`}
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href="/buku/admin"
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-white border border-stone-200/80 hover:border-[#2F574D] px-3 py-2 text-xs font-semibold text-[#2F574D] transition-colors"
                 >
-                  <Headphones className="h-3.5 w-3.5" />
-                  <span>Audio Storybook</span>
-                </button>
+                  <Settings className="h-3.5 w-3.5" />
+                  <span>Kelola Buku</span>
+                </Link>
 
-                <button
-                  type="button"
-                  onClick={() => setShelfSection('adult_library')}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                    shelfSection === 'adult_library'
-                      ? 'bg-[#2F574D] text-white'
-                      : 'text-stone-600 hover:bg-stone-100'
-                  }`}
-                >
-                  <Library className="h-3.5 w-3.5" />
-                  <span>Pustaka Umum</span>
-                </button>
+                <div className="inline-flex rounded-2xl bg-white border border-stone-200/80 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setShelfSection('storybook')}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      shelfSection === 'storybook'
+                        ? 'bg-[#2F574D] text-white'
+                        : 'text-stone-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Headphones className="h-3.5 w-3.5" />
+                    <span>Audio Storybook</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShelfSection('adult_library')}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      shelfSection === 'adult_library'
+                        ? 'bg-[#2F574D] text-white'
+                        : 'text-stone-600 hover:bg-stone-100'
+                    }`}
+                  >
+                    <Library className="h-3.5 w-3.5" />
+                    <span>Pustaka Umum</span>
+                  </button>
+                </div>
               </div>
             )}
           </header>
@@ -511,7 +591,6 @@ export default function RuangBukuPage() {
                     className="group rounded-[28px] bg-white border border-stone-200/80 hover:border-[#8AB0A2] overflow-hidden flex flex-col justify-between transition-all"
                   >
                     <div>
-                      {/* Klik Gambar Sampul Otomatis Buka Mode Baca Sendiri */}
                       <button
                         type="button"
                         onClick={() => handleOpenBook(book, false)}
@@ -519,7 +598,11 @@ export default function RuangBukuPage() {
                         className="relative block w-full text-left overflow-hidden cursor-pointer focus:outline-none"
                       >
                         <div className="transition-transform duration-300 group-hover:scale-[1.015]">
-                          <StoryIllustration storyId={book.id} pageNumber={1} />
+                          <StoryIllustration
+                            storyId={book.id}
+                            pageNumber={1}
+                            imageUrl={book.pages[0]?.imageUrl}
+                          />
                         </div>
                         <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                           <span className="rounded-full bg-[#23423A]/85 backdrop-blur-xs text-white px-2.5 py-0.5 text-[10px] font-semibold">
@@ -568,7 +651,7 @@ export default function RuangBukuPage() {
                 ))}
               </div>
 
-              {/* Jurnal Baca Keluarga (Khusus Orang Tua / Pendamping) */}
+              {/* Jurnal Baca Keluarga */}
               {!isKidRole && (
                 <section className="rounded-[26px] bg-white border border-stone-200/80 p-5 space-y-3">
                   <div className="flex items-center justify-between">
@@ -626,7 +709,7 @@ export default function RuangBukuPage() {
             </div>
           )}
 
-          {/* RAK B: PUSTAKA DEWASA (TERBUKA UNTUK ORANG TUA) */}
+          {/* RAK B: PUSTAKA DEWASA */}
           {!isKidRole && shelfSection === 'adult_library' && (
             <div className="rounded-[28px] bg-white border border-stone-200/80 p-6 sm:p-8 text-center space-y-3">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF5F1] text-[#2F574D]">
@@ -656,11 +739,10 @@ export default function RuangBukuPage() {
       )}
 
       {/* ================================================================= */}
-      {/* TAMPILAN 2: DISTRACTION-FREE READER (FOKUS MEMBACA & MENYIMAK)    */}
+      {/* TAMPILAN 2: DISTRACTION-FREE READER                               */}
       {/* ================================================================= */}
       {activeBook && (
         <section className="max-w-3xl mx-auto space-y-3.5">
-          {/* Top Bar Minimalis */}
           <div
             className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 transition-colors ${
               bedtimeMode
@@ -688,7 +770,6 @@ export default function RuangBukuPage() {
             </div>
 
             <div className="flex items-center gap-1.5">
-              {/* Putar / Jeda */}
               <button
                 type="button"
                 onClick={handleTogglePlay}
@@ -711,7 +792,6 @@ export default function RuangBukuPage() {
                 )}
               </button>
 
-              {/* Ulang Halaman 1 */}
               <button
                 type="button"
                 onClick={() => handleGoPage(0)}
@@ -725,7 +805,6 @@ export default function RuangBukuPage() {
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
 
-              {/* Auto-Advance (Jeda 30 Detik Per Halaman) */}
               <button
                 type="button"
                 onClick={() => setAutoAdvance((a) => !a)}
@@ -752,7 +831,7 @@ export default function RuangBukuPage() {
                 type="button"
                 onClick={() =>
                   setPlaybackSpeed((prev) =>
-                    prev === 1.0 ? 0.70 : prev === 0.70 ? 0.85 : 1.0
+                    prev === 1.0 ? 0.7 : prev === 0.7 ? 0.85 : 1.0
                   )
                 }
                 title="Ubah kecepatan suara narator"
@@ -765,7 +844,6 @@ export default function RuangBukuPage() {
                 <span>{playbackSpeed === 1 ? '1.0x' : `${playbackSpeed}x`}</span>
               </button>
 
-              {/* Mode Tidur */}
               <button
                 type="button"
                 onClick={() => setBedtimeMode((m) => !m)}
@@ -785,7 +863,6 @@ export default function RuangBukuPage() {
             </div>
           </div>
 
-          {/* Kartu Halaman Cerita */}
           {(() => {
             const currentPage = activeBook.pages[pageIndex];
             const isLastPage = pageIndex === activeBook.pages.length - 1;
@@ -798,7 +875,6 @@ export default function RuangBukuPage() {
                     : 'bg-white border-stone-200/80 text-stone-800'
                 }`}
               >
-                {/* Ilustrasi */}
                 <div className="relative">
                   <StoryIllustration
                     storyId={activeBook.id}
@@ -830,7 +906,6 @@ export default function RuangBukuPage() {
                   </div>
                 </div>
 
-                {/* Teks Narasi Fokus Baca */}
                 <div className="px-6 pt-5 pb-8 sm:px-12 sm:pb-10 max-w-2xl mx-auto text-center space-y-3">
                   <div className="flex items-center justify-center gap-2">
                     <span
@@ -901,7 +976,6 @@ export default function RuangBukuPage() {
                   )}
                 </div>
 
-                {/* Navigasi Halaman */}
                 <div
                   className={`px-5 py-3.5 border-t flex items-center justify-between gap-3 ${
                     bedtimeMode
@@ -943,7 +1017,6 @@ export default function RuangBukuPage() {
             );
           })()}
 
-          {/* Form Jurnal Baca saat Halaman Terakhir (Khusus Orang Tua) */}
           {!isKidRole && pageIndex === activeBook.pages.length - 1 && (
             <form
               onSubmit={handleSaveFinishedBook}

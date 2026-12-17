@@ -15,6 +15,7 @@ import {
   KidAgeGroup,
 } from '@/config/familyRoutineTemplates';
 import {
+  ArrowLeft,
   CalendarHeart,
   Star,
   Plus,
@@ -568,9 +569,19 @@ export default function KeluargaPage() {
       <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)]">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div className="space-y-2">
-            <p className="text-xs font-normal text-white/80">
-              Ruang Keluarga {profile.familyName}
-            </p>
+            <div className="flex items-center gap-2.5">
+              <Link
+                href="/beranda"
+                aria-label="Kembali ke Beranda"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors shrink-0 md:hidden"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+              <p className="text-xs font-normal text-white/80">
+                Ruang Keluarga {profile.familyName}
+              </p>
+            </div>
+
             <h1 className="text-xl sm:text-2xl font-medium text-white tracking-tight">
               Jadwal & Tugas Keluarga
             </h1>

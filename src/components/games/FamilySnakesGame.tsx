@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { RotateCcw, Trophy, Zap } from 'lucide-react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { RotateCcw, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { GameSfx } from './gameSound';
 
 export interface BoardPlayer {
@@ -100,7 +100,7 @@ function Dice3D({ value, rolling }: { value: number; rolling: boolean }) {
     };
     const cells = activeCells[num] || [4];
     return (
-      <div className="grid grid-cols-3 grid-rows-3 gap-1 w-9 h-9 p-1">
+      <div className="grid grid-cols-3 grid-rows-3 gap-0.5 sm:gap-1 w-8 h-8 sm:w-9 sm:h-9 p-1">
         {Array.from({ length: 9 }, (_, i) => (
           <span
             key={i}
@@ -118,7 +118,7 @@ function Dice3D({ value, rolling }: { value: number; rolling: boolean }) {
   };
 
   return (
-    <div style={{ perspective: '420px' }} className="w-14 h-14 select-none">
+    <div style={{ perspective: '420px' }} className="w-12 h-12 sm:w-14 sm:h-14 select-none shrink-0">
       <div
         style={{
           transformStyle: 'preserve-3d',
@@ -132,12 +132,12 @@ function Dice3D({ value, rolling }: { value: number; rolling: boolean }) {
         className="relative w-full h-full"
       >
         {[
-          { num: 1, tr: 'translateZ(28px)' },
-          { num: 6, tr: 'rotateY(180deg) translateZ(28px)' },
-          { num: 2, tr: 'rotateY(90deg) translateZ(28px)' },
-          { num: 5, tr: 'rotateY(-90deg) translateZ(28px)' },
-          { num: 3, tr: 'rotateX(90deg) translateZ(28px)' },
-          { num: 4, tr: 'rotateX(-90deg) translateZ(28px)' },
+          { num: 1, tr: 'translateZ(24px)' },
+          { num: 6, tr: 'rotateY(180deg) translateZ(24px)' },
+          { num: 2, tr: 'rotateY(90deg) translateZ(24px)' },
+          { num: 5, tr: 'rotateY(-90deg) translateZ(24px)' },
+          { num: 3, tr: 'rotateX(90deg) translateZ(24px)' },
+          { num: 4, tr: 'rotateX(-90deg) translateZ(24px)' },
         ].map((face) => (
           <div
             key={face.num}
@@ -172,7 +172,11 @@ export function FamilySnakesGame({
   const [turnIndex, setTurnIndex] = useState<number>(0);
   const [diceValue, setDiceValue] = useState<number>(1);
   const [isRolling, setIsRolling] = useState<boolean>(false);
+  const [isMoving, setIsMoving] = useState<boolean>(false);
   const [winner, setWinner] = useState<string | null>(null);
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
+  const moveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [promptCard, setPromptCard] = useState<{
     type: 'ladder' | 'slide' | 'prompt' | 'normal';
     title: string;
@@ -183,10 +187,34 @@ export function FamilySnakesGame({
     body: 'Lempar dadu dan ikuti petunjuk seru di setiap petak.',
   });
 
+  const speakText = useCallback(
+    (text: string, force = false) => {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      if (!voiceEnabled && !force) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'id-ID';
+        utter.rate = 0.98;
+        utter.pitch = 1.05;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Abaikan jika browser tidak mendukung TTS
+      }
+    },
+    [voiceEnabled]
+  );
+
   const resetGame = () => {
+    if (moveTimerRef.current) clearTimeout(moveTimerRef.current);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
     setPlayers((prev) => prev.map((p) => ({ ...p, pos: 1 })));
     setTurnIndex(0);
     setDiceValue(1);
+    setIsRolling(false);
+    setIsMoving(false);
     setWinner(null);
     setPromptCard({
       type: 'normal',
@@ -196,7 +224,7 @@ export function FamilySnakesGame({
   };
 
   const handleRollDice = () => {
-    if (isRolling || winner || paused || players.length === 0) return;
+    if (isRolling || isMoving || winner || paused || players.length === 0) return;
     setIsRolling(true);
 
     let ticks = 0;
@@ -210,63 +238,83 @@ export function FamilySnakesGame({
         const finalRoll = Math.floor(Math.random() * 6) + 1;
         setDiceValue(finalRoll);
         setIsRolling(false);
+        setIsMoving(true);
 
-        setPlayers((prev) => {
-          const currentPlayer = prev[turnIndex];
-          let landedPos = currentPlayer.pos + finalRoll;
-          if (landedPos > BOARD_SIZE) {
-            landedPos = BOARD_SIZE - (landedPos - BOARD_SIZE);
+        const activeIdx = turnIndex;
+        const currentPlayer = players[activeIdx];
+        const startPos = currentPlayer.pos;
+
+        // Susun urutan langkah pion (termasuk pantulan jika lewat 25)
+        const path: number[] = [];
+        let cursor = startPos;
+        let dir = 1;
+        for (let s = 0; s < finalRoll; s++) {
+          cursor += dir;
+          if (cursor > BOARD_SIZE) {
+            dir = -1;
+            cursor = BOARD_SIZE - 1;
+          }
+          path.push(cursor);
+        }
+
+        const stepThrough = (stepIdx: number) => {
+          if (stepIdx < path.length) {
+            const nextPos = path[stepIdx];
+            sfx.step();
+            setPlayers((prev) =>
+              prev.map((p, idx) => (idx === activeIdx ? { ...p, pos: nextPos } : p))
+            );
+            moveTimerRef.current = setTimeout(() => stepThrough(stepIdx + 1), 190);
+            return;
           }
 
+          // Selesai berjalan, cek tangga / perosotan / kartu obrolan
+          const landedPos = path[path.length - 1];
           let finalPos = landedPos;
+          let cardTitle = `${currentPlayer.name} Maju ${finalRoll} Langkah`;
+          let cardBody = `Berada di petak ${finalPos}. Giliran berikutnya!`;
+          let cardType: 'ladder' | 'slide' | 'prompt' | 'normal' = 'normal';
 
           if (LADDERS[landedPos]) {
             const ladder = LADDERS[landedPos];
             finalPos = ladder.to;
+            cardType = 'ladder';
+            cardTitle = `${currentPlayer.name} Naik ${ladder.title}! (${landedPos} → ${ladder.to})`;
+            cardBody = ladder.reason;
             sfx.ladder();
-            setPromptCard({
-              type: 'ladder',
-              title: `${currentPlayer.name} Naik ${ladder.title}! (Petak ${landedPos} → ${ladder.to})`,
-              body: ladder.reason,
-            });
+            speakText(`Hebat! ${currentPlayer.name} naik ${ladder.title}. ${ladder.reason}`);
           } else if (SLIDES[landedPos]) {
             const slide = SLIDES[landedPos];
             finalPos = slide.to;
+            cardType = 'slide';
+            cardTitle = `${currentPlayer.name} Kena ${slide.title} (${landedPos} → ${slide.to})`;
+            cardBody = slide.reason;
             sfx.slide();
-            setPromptCard({
-              type: 'slide',
-              title: `${currentPlayer.name} Kena ${slide.title} (Petak ${landedPos} → ${slide.to})`,
-              body: slide.reason,
-            });
+            speakText(`Yah, ${currentPlayer.name} turun di ${slide.title}. ${slide.reason}`);
           } else if (FAMILY_PROMPTS[landedPos]) {
-            sfx.step();
-            setPromptCard({
-              type: 'prompt',
-              title: `Kartu Cerita untuk ${currentPlayer.name} (Petak ${landedPos})`,
-              body: FAMILY_PROMPTS[landedPos],
-            });
-          } else {
-            sfx.step();
-            setPromptCard({
-              type: 'normal',
-              title: `${currentPlayer.name} Maju ${finalRoll} Langkah`,
-              body: `Berada di petak ${finalPos}. Lanjutkan ke pemain berikutnya!`,
-            });
+            cardType = 'prompt';
+            cardTitle = `Kartu Cerita: ${currentPlayer.name} (Petak ${landedPos})`;
+            cardBody = FAMILY_PROMPTS[landedPos];
+            speakText(FAMILY_PROMPTS[landedPos]);
           }
 
-          const updated = prev.map((p, idx) =>
-            idx === turnIndex ? { ...p, pos: finalPos } : p
+          setPromptCard({ type: cardType, title: cardTitle, body: cardBody });
+          setPlayers((prev) =>
+            prev.map((p, idx) => (idx === activeIdx ? { ...p, pos: finalPos } : p))
           );
 
           if (finalPos === BOARD_SIZE) {
             setWinner(currentPlayer.name);
             sfx.win();
+            speakText(`Selamat! ${currentPlayer.name} berhasil menang!`);
           } else {
-            setTurnIndex((turnIndex + 1) % prev.length);
+            setTurnIndex((activeIdx + 1) % players.length);
           }
 
-          return updated;
-        });
+          setIsMoving(false);
+        };
+
+        moveTimerRef.current = setTimeout(() => stepThrough(0), 120);
       }
     }, 75);
   };
@@ -284,14 +332,16 @@ export function FamilySnakesGame({
     return rows.flat();
   }, []);
 
+  const isBusy = isRolling || isMoving;
+
   return (
-    <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
-      {/* Kolom Kiri: Papan 5x5 + SVG Overlay */}
-      <div className="lg:col-span-7 rounded-[30px] bg-white p-3.5 sm:p-5 border border-stone-200/80 shadow-sm">
-        <div className="relative aspect-square w-full max-w-[540px] mx-auto rounded-3xl bg-[#F4F1EA] p-2 sm:p-3 border border-stone-200/90">
+    <section className="flex-1 min-h-0 h-full grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-5 items-center content-center">
+      {/* Kolom Kiri: Papan 5x5 Adaptif 1 Layar */}
+      <div className="lg:col-span-7 flex flex-col items-center justify-center rounded-[26px] bg-white p-2.5 sm:p-4 border border-stone-200/80 shadow-sm h-full max-h-full">
+        <div className="relative aspect-square w-full max-w-[min(520px,calc(100dvh-260px))] lg:max-w-[min(540px,calc(100dvh-135px))] mx-auto rounded-2xl sm:rounded-3xl bg-[#F4F1EA] p-1.5 sm:p-2.5 border border-stone-200/90">
           <svg
             viewBox="0 0 100 100"
-            className="pointer-events-none absolute inset-2 sm:inset-3 w-[calc(100%-1rem)] sm:w-[calc(100%-1.5rem)] h-[calc(100%-1rem)] sm:h-[calc(100%-1.5rem)] z-10 opacity-75"
+            className="pointer-events-none absolute inset-1.5 sm:inset-2.5 w-[calc(100%-0.75rem)] sm:w-[calc(100%-1.25rem)] h-[calc(100%-0.75rem)] sm:h-[calc(100%-1.25rem)] z-10 opacity-75"
           >
             {Object.entries(LADDERS).map(([fromStr, info]) => {
               const start = getTileCenterPercent(Number(fromStr));
@@ -333,7 +383,7 @@ export function FamilySnakesGame({
             })}
           </svg>
 
-          <div className="grid grid-cols-5 grid-rows-5 gap-1.5 sm:gap-2 w-full h-full">
+          <div className="grid grid-cols-5 grid-rows-5 gap-1 sm:gap-1.5 w-full h-full">
             {boardTiles.map((tileNum) => {
               const isLadder = Boolean(LADDERS[tileNum]);
               const isSlide = Boolean(SLIDES[tileNum]);
@@ -345,7 +395,7 @@ export function FamilySnakesGame({
               return (
                 <div
                   key={tileNum}
-                  className={`relative rounded-2xl p-1 sm:p-2 flex flex-col justify-between border transition-colors ${
+                  className={`relative rounded-xl sm:rounded-2xl p-1 sm:p-1.5 flex flex-col justify-between border transition-colors ${
                     isFinish
                       ? 'bg-gradient-to-br from-amber-100 to-amber-200/80 border-amber-300'
                       : isStart
@@ -359,30 +409,30 @@ export function FamilySnakesGame({
                       : 'bg-white border-stone-200/75'
                   }`}
                 >
-                  <div className="flex items-center justify-between z-20">
-                    <span className="text-[10px] sm:text-xs font-bold text-stone-600">
-                      {isStart ? 'START' : tileNum}
+                  <div className="flex items-center justify-between z-20 leading-none">
+                    <span className="text-[9px] sm:text-xs font-bold text-stone-600">
+                      {isStart ? 'GO' : tileNum}
                     </span>
                     {isLadder && (
-                      <span className="rounded-md bg-[#2F5249] px-1 text-[8px] sm:text-[9px] font-bold text-white">
+                      <span className="rounded bg-[#2F5249] px-1 text-[8px] font-bold text-white">
                         ↑{LADDERS[tileNum].to}
                       </span>
                     )}
                     {isSlide && (
-                      <span className="rounded-md bg-rose-500 px-1 text-[8px] sm:text-[9px] font-bold text-white">
+                      <span className="rounded bg-rose-500 px-1 text-[8px] font-bold text-white">
                         ↓{SLIDES[tileNum].to}
                       </span>
                     )}
                     {isPrompt && !isLadder && !isSlide && (
-                      <span className="text-[10px]">💬</span>
+                      <span className="text-[9px] sm:text-[11px]">💬</span>
                     )}
                     {isFinish && (
-                      <Trophy className="h-3.5 w-3.5 text-amber-600" />
+                      <Trophy className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-600" />
                     )}
                   </div>
 
                   {playersHere.length > 0 && (
-                    <div className="z-20 flex flex-wrap gap-1 justify-center items-center my-auto">
+                    <div className="z-20 flex flex-wrap gap-0.5 sm:gap-1 justify-center items-center my-auto">
                       {playersHere.map((pl) => {
                         const token =
                           PLAYER_TOKENS[pl.tokenIdx % PLAYER_TOKENS.length];
@@ -390,7 +440,7 @@ export function FamilySnakesGame({
                           <span
                             key={pl.id}
                             title={pl.name}
-                            className={`h-5 w-5 sm:h-7 sm:w-7 rounded-full bg-gradient-to-br ${token.gradient} text-[10px] sm:text-xs font-bold text-white flex items-center justify-center ring-2 ring-white shadow-md transition-transform duration-300`}
+                            className={`h-4 w-4 sm:h-6 sm:w-6 rounded-full bg-gradient-to-br ${token.gradient} text-[9px] sm:text-xs font-bold text-white flex items-center justify-center ring-2 ring-white shadow-sm transition-transform duration-200`}
                           >
                             {pl.name.charAt(0).toUpperCase()}
                           </span>
@@ -404,13 +454,13 @@ export function FamilySnakesGame({
           </div>
         </div>
 
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-[11px] text-stone-500">
+        <div className="mt-2 hidden sm:flex flex-wrap items-center justify-center gap-3 text-[11px] text-stone-500">
           <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#2F5249]" />
+            <span className="h-2 w-2 rounded-xs bg-[#2F5249]" />
             Tangga Kebaikan
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="h-2.5 w-2.5 rounded-xs bg-rose-500" />
+            <span className="h-2 w-2 rounded-xs bg-rose-500" />
             Perosotan Pengingat
           </span>
           <span className="inline-flex items-center gap-1">
@@ -419,18 +469,16 @@ export function FamilySnakesGame({
         </div>
       </div>
 
-      {/* Kolom Kanan: Kokpit Dadu 3D & Giliran */}
-      <div className="lg:col-span-5 space-y-4">
-        <div className="rounded-[28px] bg-white p-5 border border-stone-200/80 shadow-sm space-y-4">
+      {/* Kolom Kanan: Kokpit Dadu 3D, Kartu Suara & Posisi Pemain */}
+      <div className="lg:col-span-5 flex flex-col gap-3 w-full">
+        <div className="rounded-[24px] bg-white p-3.5 sm:p-4 border border-stone-200/80 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
                 {winner ? 'Permainan Selesai' : 'Giliran Sekarang'}
               </p>
-              <h3 className="text-lg sm:text-xl font-bold text-stone-800 truncate mt-0.5">
-                {winner
-                  ? `🏆 ${winner} Menang!`
-                  : players[turnIndex]?.name}
+              <h3 className="text-base sm:text-lg font-bold text-stone-800 truncate">
+                {winner ? `🏆 ${winner} Menang!` : players[turnIndex]?.name}
               </h3>
             </div>
 
@@ -438,7 +486,7 @@ export function FamilySnakesGame({
           </div>
 
           <div
-            className={`rounded-2xl p-4 border transition-colors ${
+            className={`rounded-2xl p-3 border transition-colors ${
               promptCard.type === 'ladder'
                 ? 'bg-[#EBF3EF] border-[#B6D0C7] text-[#26463E]'
                 : promptCard.type === 'slide'
@@ -448,27 +496,47 @@ export function FamilySnakesGame({
                 : 'bg-[#FAF8F6] border-stone-200/80 text-stone-700'
             }`}
           >
-            <p className="text-xs font-bold">{promptCard.title}</p>
-            <p className="mt-1 text-xs sm:text-sm leading-relaxed">
-              {promptCard.body}
-            </p>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] sm:text-xs font-bold leading-snug">
+                  {promptCard.title}
+                </p>
+                <p className="mt-0.5 text-[11px] sm:text-xs leading-relaxed">
+                  {promptCard.body}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => speakText(`${promptCard.title}. ${promptCard.body}`, true)}
+                title="Bacakan kartu"
+                className="shrink-0 p-1.5 rounded-xl bg-white/80 hover:bg-white border border-stone-200/70 text-[#2F5249] cursor-pointer"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           {!winner ? (
             <button
               type="button"
-              disabled={isRolling}
+              disabled={isBusy}
               onClick={handleRollDice}
-              className="w-full flex items-center justify-center gap-2.5 rounded-2xl bg-[#3B665A] hover:bg-[#2F5249] active:scale-[0.98] disabled:opacity-60 py-4 px-5 text-sm sm:text-base font-bold text-white shadow-md transition-all cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] hover:bg-[#2F5249] active:scale-[0.98] disabled:opacity-60 py-3 sm:py-3.5 px-4 text-sm font-bold text-white shadow-md transition-all cursor-pointer"
             >
-              <Zap className="h-5 w-5 text-amber-300" />
-              <span>{isRolling ? 'Mengocok Dadu...' : 'Lempar Dadu'}</span>
+              <Zap className="h-4 w-4 text-amber-300" />
+              <span>
+                {isRolling
+                  ? 'Mengocok Dadu...'
+                  : isMoving
+                  ? 'Melangkah...'
+                  : 'Lempar Dadu'}
+              </span>
             </button>
           ) : (
             <button
               type="button"
               onClick={resetGame}
-              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#B56E79] hover:bg-[#9E5964] py-3.5 px-5 text-sm font-bold text-white shadow-sm cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 rounded-2xl bg-[#B56E79] hover:bg-[#9E5964] py-3 px-4 text-sm font-bold text-white shadow-sm cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" />
               <span>Main Putaran Baru</span>
@@ -476,46 +544,66 @@ export function FamilySnakesGame({
           )}
         </div>
 
-        <div className="rounded-[26px] bg-white p-4 sm:p-5 border border-stone-200/80 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-stone-700">
+        {/* Posisi Pemain + Toggle Narasi Suara */}
+        <div className="rounded-[22px] bg-white p-3 sm:p-4 border border-stone-200/80 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] sm:text-xs font-bold text-stone-700">
               Posisi Pemain
             </span>
-            <button
-              type="button"
-              onClick={resetGame}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 hover:text-[#3B665A] cursor-pointer"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>Ulang</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setVoiceEnabled((v) => !v)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold border cursor-pointer ${
+                  voiceEnabled
+                    ? 'bg-[#EBF3EF] border-[#B6D0C7] text-[#2F5249]'
+                    : 'bg-stone-50 border-stone-200 text-stone-500'
+                }`}
+                title="Suara bacaan otomatis"
+              >
+                {voiceEnabled ? (
+                  <Volume2 className="h-3 w-3" />
+                ) : (
+                  <VolumeX className="h-3 w-3" />
+                )}
+                <span>Narasi</span>
+              </button>
+              <button
+                type="button"
+                onClick={resetGame}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 hover:text-[#3B665A] cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Ulang</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-1 gap-2">
+          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
             {players.map((p, idx) => {
               const isTurn = !winner && idx === turnIndex;
               const token = PLAYER_TOKENS[p.tokenIdx % PLAYER_TOKENS.length];
               return (
                 <div
                   key={p.id}
-                  className={`flex items-center justify-between rounded-2xl px-3 py-2.5 border transition-all ${
+                  className={`flex items-center justify-between rounded-xl px-2.5 py-2 border transition-all ${
                     isTurn
                       ? 'bg-[#F3F7F5] border-[#3B665A] shadow-2xs'
                       : 'bg-[#FAF8F6] border-stone-200/70'
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     <span
-                      className={`h-6 w-6 rounded-full bg-gradient-to-br ${token.gradient} text-white text-xs font-bold flex items-center justify-center shrink-0`}
+                      className={`h-5 w-5 rounded-full bg-gradient-to-br ${token.gradient} text-white text-[10px] font-bold flex items-center justify-center shrink-0`}
                     >
                       {p.name.charAt(0).toUpperCase()}
                     </span>
-                    <span className="text-xs font-semibold text-stone-800 truncate">
+                    <span className="text-[11px] font-semibold text-stone-800 truncate">
                       {p.name}
                     </span>
                   </div>
 
-                  <span className="text-[11px] font-bold text-stone-600 tabular-nums shrink-0">
+                  <span className="text-[10px] font-bold text-stone-600 tabular-nums shrink-0">
                     {p.pos}/25
                   </span>
                 </div>

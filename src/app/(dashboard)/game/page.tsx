@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -11,7 +11,6 @@ import {
   Clock,
   Compass,
   Feather,
-  Gamepad2,
   HeartHandshake,
   Layers,
   Lock,
@@ -132,7 +131,7 @@ export default function GameKeluargaPage() {
   const [challenge, setChallenge] = useState(() => generateMathChallenge());
   const [parentAnswer, setParentAnswer] = useState<string>('');
 
-  // Konfigurasi Game Lama
+  // Konfigurasi Game
   const [toddlerCategory, setToddlerCategory] =
     useState<ToddlerCategoryKey>('objects');
   const [hijaiyahMode, setHijaiyahMode] =
@@ -327,8 +326,16 @@ export default function GameKeluargaPage() {
     Math.round((remainingSeconds / Math.max(1, sessionMinutes * 60)) * 100)
   );
 
+  const isPlaying = activeGame !== 'lobby';
+
   return (
-    <div className="max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
+    <div
+      className={
+  isPlaying
+    ? 'fixed inset-0 z-50 flex flex-col bg-[#F5F4F0] p-2 sm:p-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] gap-2 overflow-hidden antialiased'
+    : 'max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased'
+}
+    >
       {/* Toast Notifikasi */}
       {toastMsg && (
         <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#233E37] text-white px-4 py-2 text-xs font-medium shadow-md">
@@ -451,7 +458,13 @@ export default function GameKeluargaPage() {
       )}
 
       {/* TOP BAR BERSIH & TERPADU DENGAN SCREEN-TIME TIMER */}
-      <header className="sticky top-2 z-20 rounded-2xl bg-white/95 backdrop-blur-md border border-stone-200/80 px-3.5 py-2.5 shadow-2xs">
+      <header
+        className={
+          isPlaying
+            ? 'shrink-0 rounded-2xl bg-white/95 backdrop-blur-md border border-stone-200/80 px-3 py-2 shadow-2xs'
+            : 'sticky top-2 z-20 rounded-2xl bg-white/95 backdrop-blur-md border border-stone-200/80 px-3.5 py-2.5 shadow-2xs'
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             {activeGame === 'lobby' ? (
@@ -1133,71 +1146,75 @@ export default function GameKeluargaPage() {
         </div>
       )}
 
-      {/* KANVAS GAME AKTIF */}
-      {activeGame === 'safari' && <HiddenSafari />}
+      {/* KANVAS GAME AKTIF (Viewport-Locked dengan Fallback Scroll Aman) */}
+      {isPlaying && (
+        <main className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain">
+          <div className="min-h-full w-full max-w-6xl mx-auto flex flex-col pb-4">
+            {activeGame === 'safari' && <HiddenSafari />}
+            {activeGame === 'montessori' && <MontessoriSort />}
+            {activeGame === 'sensory' && <SensoryZen soundEnabled={soundEnabled} />}
 
-      {activeGame === 'montessori' && <MontessoriSort />}
+            {activeGame === 'toddler' && (
+              <ToddlerTapGame
+                initialCategory={toddlerCategory}
+                soundEnabled={soundEnabled}
+                paused={isTimeUp}
+                sfx={sfx}
+                onExitLobby={() => setActiveGame('lobby')}
+              />
+            )}
 
-      {activeGame === 'sensory' && <SensoryZen soundEnabled={soundEnabled} />}
+            {activeGame === 'hijaiyah' && (
+              <HijaiyahGame
+                initialMode={hijaiyahMode}
+                soundEnabled={soundEnabled}
+                paused={isTimeUp}
+                sfx={sfx}
+                onExitLobby={() => setActiveGame('lobby')}
+              />
+            )}
 
-      {activeGame === 'toddler' && (
-        <ToddlerTapGame
-          initialCategory={toddlerCategory}
-          soundEnabled={soundEnabled}
-          paused={isTimeUp}
-          sfx={sfx}
-          onExitLobby={() => setActiveGame('lobby')}
-        />
-      )}
+            {activeGame === 'math' && (
+              <MathGardenGame
+                initialMode={mathMode}
+                initialDifficulty={mathDifficulty}
+                soundEnabled={soundEnabled}
+                paused={isTimeUp}
+                sfx={sfx}
+                onExitLobby={() => setActiveGame('lobby')}
+              />
+            )}
 
-      {activeGame === 'hijaiyah' && (
-        <HijaiyahGame
-          initialMode={hijaiyahMode}
-          soundEnabled={soundEnabled}
-          paused={isTimeUp}
-          sfx={sfx}
-          onExitLobby={() => setActiveGame('lobby')}
-        />
-      )}
+            {activeGame === 'logic' && (
+              <LogicPatternGame
+                initialMode={logicMode}
+                initialDifficulty={logicDifficulty}
+                soundEnabled={soundEnabled}
+                paused={isTimeUp}
+                sfx={sfx}
+                onExitLobby={() => setActiveGame('lobby')}
+              />
+            )}
 
-      {activeGame === 'math' && (
-        <MathGardenGame
-          initialMode={mathMode}
-          initialDifficulty={mathDifficulty}
-          soundEnabled={soundEnabled}
-          paused={isTimeUp}
-          sfx={sfx}
-          onExitLobby={() => setActiveGame('lobby')}
-        />
-      )}
+            {activeGame === 'memory' && (
+              <MemoryMatchGame
+                theme={memoryTheme}
+                difficulty={memoryDifficulty}
+                paused={isTimeUp}
+                sfx={sfx}
+                onExitLobby={() => setActiveGame('lobby')}
+              />
+            )}
 
-      {activeGame === 'logic' && (
-        <LogicPatternGame
-          initialMode={logicMode}
-          initialDifficulty={logicDifficulty}
-          soundEnabled={soundEnabled}
-          paused={isTimeUp}
-          sfx={sfx}
-          onExitLobby={() => setActiveGame('lobby')}
-        />
-      )}
-
-      {activeGame === 'memory' && (
-        <MemoryMatchGame
-          theme={memoryTheme}
-          difficulty={memoryDifficulty}
-          paused={isTimeUp}
-          sfx={sfx}
-          onExitLobby={() => setActiveGame('lobby')}
-        />
-      )}
-
-      {activeGame === 'snakes' && (
-        <FamilySnakesGame
-          initialPlayers={snakesPlayers}
-          paused={isTimeUp}
-          sfx={sfx}
-        />
+            {activeGame === 'snakes' && (
+              <FamilySnakesGame
+                initialPlayers={snakesPlayers}
+                paused={isTimeUp}
+                sfx={sfx}
+              />
+            )}
+          </div>
+        </main>
       )}
     </div>
   );

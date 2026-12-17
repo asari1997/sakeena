@@ -88,6 +88,20 @@ function formatSeconds(totalSec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function speakWord(text: string) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'id-ID';
+    u.rate = 0.98;
+    u.pitch = 1.06;
+    window.speechSynthesis.speak(u);
+  } catch {
+    // Abaikan jika browser memblokir audio
+  }
+}
+
 interface MemoryMatchGameProps {
   theme: MemoryThemeKey;
   difficulty: MemoryDifficulty;
@@ -116,22 +130,8 @@ export function MemoryMatchGame({
     const selectedItems = MEMORY_THEMES[theme].items.slice(0, pairCount);
     const deck: MemoryCardState[] = shuffleArray(
       selectedItems.flatMap((item) => [
-        {
-          uid: `${item.id}-a`,
-          pairId: item.id,
-          symbol: item.symbol,
-          label: item.label,
-          isFlipped: false,
-          isMatched: false,
-        },
-        {
-          uid: `${item.id}-b`,
-          pairId: item.id,
-          symbol: item.symbol,
-          label: item.label,
-          isFlipped: false,
-          isMatched: false,
-        },
+        { uid: `${item.id}-a`, pairId: item.id, symbol: item.symbol, label: item.label, isFlipped: false, isMatched: false },
+        { uid: `${item.id}-b`, pairId: item.id, symbol: item.symbol, label: item.label, isFlipped: false, isMatched: false },
       ])
     );
 
@@ -177,11 +177,10 @@ export function MemoryMatchGame({
       if (firstCard.pairId === secondCard.pairId) {
         setTimeout(() => {
           sfx.match();
+          speakWord(firstCard.label);
           setCombo((c) => c + 1);
           const matchedDeck = nextCards.map((c, idx) =>
-            idx === firstIdx || idx === secondIdx
-              ? { ...c, isMatched: true }
-              : c
+            idx === firstIdx || idx === secondIdx ? { ...c, isMatched: true } : c
           );
           setCards(matchedDeck);
           setFlippedIndices([]);
@@ -190,65 +189,63 @@ export function MemoryMatchGame({
           if (matchedDeck.every((c) => c.isMatched)) {
             setWon(true);
             sfx.win();
+            speakWord('Hebat! Semua pasangan kartu cocok.');
           }
-        }, 380);
+        }, 360);
       } else {
         setTimeout(() => {
           sfx.miss();
           setCombo(0);
           setCards((prev) =>
             prev.map((c, idx) =>
-              idx === firstIdx || idx === secondIdx
-                ? { ...c, isFlipped: false }
-                : c
+              idx === firstIdx || idx === secondIdx ? { ...c, isFlipped: false } : c
             )
           );
           setFlippedIndices([]);
           setLocked(false);
-        }, 720);
+        }, 700);
       }
     }
   };
 
   return (
-    <section className="rounded-[30px] bg-white p-4 sm:p-7 border border-stone-200/80 shadow-sm space-y-5">
+    <section className="flex-1 min-h-0 h-full w-full rounded-[26px] bg-white p-3 sm:p-5 border border-stone-200/80 shadow-sm flex flex-col gap-3">
       {/* HUD Status Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#FAF8F6] rounded-2xl p-3 border border-stone-200/70">
-        <div className="flex items-center gap-2.5">
-          <span className="h-9 w-9 rounded-xl bg-white border border-stone-200/80 flex items-center justify-center text-lg font-bold text-[#2F5249]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F6] rounded-2xl p-2 sm:p-2.5 border border-stone-200/70">
+        <div className="flex items-center gap-2">
+          <span className="h-8 w-8 rounded-xl bg-white border border-stone-200/80 flex items-center justify-center text-base font-bold text-[#2F5249]">
             {MEMORY_THEMES[theme].icon}
           </span>
           <div>
-            <h2 className="text-xs sm:text-sm font-bold text-stone-800">
+            <h2 className="text-xs sm:text-sm font-bold text-stone-800 leading-tight">
               {MEMORY_THEMES[theme].name}
             </h2>
-            <p className="text-[11px] text-stone-500">
-              {cards.filter((c) => c.isMatched).length / 2} dari{' '}
-              {cards.length / 2} pasang ditemukan
+            <p className="text-[10px] sm:text-[11px] text-stone-500">
+              {cards.filter((c) => c.isMatched).length / 2} / {cards.length / 2} pasang
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {combo >= 2 && (
-            <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-800 px-2.5 py-1 text-xs font-bold animate-bounce">
-              <Flame className="h-3.5 w-3.5 text-amber-600" />
-              <span>{combo}x Beruntun!</span>
+            <span className="inline-flex items-center gap-1 rounded-xl bg-amber-100 text-amber-800 px-2 py-1 text-[11px] font-bold animate-bounce">
+              <Flame className="h-3 w-3 text-amber-600" />
+              <span>{combo}x</span>
             </span>
           )}
 
-          <div className="rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 border border-stone-200/70 tabular-nums">
+          <div className="rounded-xl bg-white px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-stone-700 border border-stone-200/70 tabular-nums">
             Langkah: {moves}
           </div>
 
-          <div className="hidden sm:block rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 border border-stone-200/70 tabular-nums">
-            Waktu: {formatSeconds(elapsed)}
+          <div className="hidden sm:block rounded-xl bg-white px-2.5 py-1 text-xs font-semibold text-stone-700 border border-stone-200/70 tabular-nums">
+            {formatSeconds(elapsed)}
           </div>
 
           <button
             type="button"
             onClick={initDeck}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] hover:bg-[#DCECE5] text-[#2F5249] px-3 py-1.5 text-xs font-semibold cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] hover:bg-[#DCECE5] text-[#2F5249] px-2.5 py-1 text-[11px] sm:text-xs font-semibold cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Acak Ulang</span>
@@ -257,104 +254,107 @@ export function MemoryMatchGame({
       </div>
 
       {won ? (
-        <div className="rounded-[28px] bg-gradient-to-b from-[#F3F8F5] to-white border border-[#CFE2DB] p-7 sm:p-10 text-center space-y-4 max-w-lg mx-auto">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-amber-100 text-amber-500 shadow-inner">
-            <Trophy className="h-9 w-9" />
-          </div>
+        <div className="flex-1 flex items-center justify-center">
+          <div className="rounded-[26px] bg-gradient-to-b from-[#F3F8F5] to-white border border-[#CFE2DB] p-6 sm:p-8 text-center space-y-4 max-w-md w-full">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-amber-100 text-amber-500 shadow-inner">
+              <Trophy className="h-8 w-8" />
+            </div>
 
-          <div className="space-y-1">
-            <h3 className="text-xl font-bold text-[#2F5249]">
-              Luar Biasa! Semua Pasangan Cocok
-            </h3>
-            <p className="text-xs sm:text-sm text-stone-600">
-              Selesai dalam <strong>{moves} langkah</strong> dan waktu{' '}
-              <strong>{formatSeconds(elapsed)}</strong>.
-            </p>
-          </div>
+            <div className="space-y-1">
+              <h3 className="text-lg sm:text-xl font-bold text-[#2F5249]">
+                Luar Biasa! Semua Pasangan Cocok
+              </h3>
+              <p className="text-xs sm:text-sm text-stone-600">
+                Selesai dalam <strong>{moves} langkah</strong> dan waktu{' '}
+                <strong>{formatSeconds(elapsed)}</strong>.
+              </p>
+            </div>
 
-          <div className="pt-2 flex flex-col sm:flex-row justify-center gap-2.5">
-            <button
-              type="button"
-              onClick={initDeck}
-              className="rounded-2xl bg-[#3B665A] text-white px-6 py-3 text-xs sm:text-sm font-semibold hover:bg-[#2F5249] cursor-pointer"
-            >
-              Main Putaran Baru
-            </button>
-            <button
-              type="button"
-              onClick={onExitLobby}
-              className="rounded-2xl bg-white border border-stone-200 text-stone-700 px-6 py-3 text-xs sm:text-sm font-semibold hover:bg-stone-50 cursor-pointer"
-            >
-              Pilih Game Lain
-            </button>
+            <div className="pt-1 flex flex-col sm:flex-row justify-center gap-2">
+              <button
+                type="button"
+                onClick={initDeck}
+                className="rounded-2xl bg-[#3B665A] text-white px-5 py-2.5 text-xs sm:text-sm font-semibold hover:bg-[#2F5249] cursor-pointer"
+              >
+                Main Putaran Baru
+              </button>
+              <button
+                type="button"
+                onClick={onExitLobby}
+                className="rounded-2xl bg-white border border-stone-200 text-stone-700 px-5 py-2.5 text-xs sm:text-sm font-semibold hover:bg-stone-50 cursor-pointer"
+              >
+                Pilih Game Lain
+              </button>
+            </div>
           </div>
         </div>
       ) : (
-        <div
-          className={`grid gap-2.5 sm:gap-3.5 mx-auto ${
-            difficulty === 'easy'
-              ? 'grid-cols-3 sm:grid-cols-4 max-w-xl'
-              : 'grid-cols-4 max-w-2xl'
-          }`}
-        >
-          {cards.map((card, idx) => {
-            const revealed = card.isFlipped || card.isMatched;
-            return (
-              <div
-                key={card.uid}
-                style={{ perspective: '900px' }}
-                className="aspect-square"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleCardClick(idx)}
-                  style={{
-                    transformStyle: 'preserve-3d',
-                    transform: revealed ? 'rotateY(180deg)' : 'rotateY(0deg)',
-                    transition:
-                      'transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  }}
-                  className="relative w-full h-full cursor-pointer select-none focus:outline-none"
+        <div className="flex-1 min-h-0 flex items-center justify-center">
+          <div
+            className={`grid gap-2 sm:gap-3 w-full mx-auto ${
+              difficulty === 'easy'
+                ? 'grid-cols-3 sm:grid-cols-4 max-w-[min(560px,calc(100dvh-190px))]'
+                : 'grid-cols-4 max-w-[min(520px,calc(100dvh-170px))]'
+            }`}
+          >
+            {cards.map((card, idx) => {
+              const revealed = card.isFlipped || card.isMatched;
+              return (
+                <div
+                  key={card.uid}
+                  style={{ perspective: '900px' }}
+                  className="aspect-square"
                 >
-                  {/* Sisi Belakang Kartu */}
-                  <div
-                    style={{ backfaceVisibility: 'hidden' }}
-                    className="absolute inset-0 rounded-2xl sm:rounded-3xl bg-gradient-to-br from-[#3B665A] via-[#4A786B] to-[#2C4F45] border-2 border-[#32594E] shadow-sm flex flex-col items-center justify-center text-white hover:brightness-105"
-                  >
-                    <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-2xl bg-white/12 flex items-center justify-center">
-                      <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-white/75" />
-                    </div>
-                  </div>
-
-                  {/* Sisi Depan Kartu */}
-                  <div
+                  <button
+                    type="button"
+                    onClick={() => handleCardClick(idx)}
                     style={{
-                      backfaceVisibility: 'hidden',
-                      transform: 'rotateY(180deg)',
+                      transformStyle: 'preserve-3d',
+                      transform: revealed ? 'rotateY(180deg)' : 'rotateY(0deg)',
+                      transition: 'transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1)',
                     }}
-                    className={`absolute inset-0 rounded-2xl sm:rounded-3xl border-2 flex flex-col items-center justify-center p-1.5 shadow-sm transition-colors ${
-                      card.isMatched
-                        ? 'bg-[#EBF3EF] border-[#6BA08E]'
-                        : 'bg-white border-stone-200'
-                    }`}
+                    className="relative w-full h-full cursor-pointer select-none focus:outline-none"
                   >
-                    <span
-                      className={`${
-                        theme === 'hijaiyah'
-                          ? 'text-3xl sm:text-5xl font-bold text-[#2F5249]'
-                          : 'text-3xl sm:text-5xl'
+                    {/* Sisi Belakang Kartu */}
+                    <div
+                      style={{ backfaceVisibility: 'hidden' }}
+                      className="absolute inset-0 rounded-2xl bg-gradient-to-br from-[#3B665A] via-[#4A786B] to-[#2C4F45] border-2 border-[#32594E] shadow-sm flex flex-col items-center justify-center text-white hover:brightness-105"
+                    >
+                      <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-xl bg-white/12 flex items-center justify-center">
+                        <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-white/75" />
+                      </div>
+                    </div>
+
+                    {/* Sisi Depan Kartu */}
+                    <div
+                      style={{
+                        backfaceVisibility: 'hidden',
+                        transform: 'rotateY(180deg)',
+                      }}
+                      className={`absolute inset-0 rounded-2xl border-2 flex flex-col items-center justify-center p-1 shadow-sm transition-colors ${
+                        card.isMatched
+                          ? 'bg-[#EBF3EF] border-[#6BA08E]'
+                          : 'bg-white border-stone-200'
                       }`}
                     >
-                      {card.symbol}
-                    </span>
-                    <span className="mt-1 text-[10px] sm:text-xs font-semibold text-stone-700 truncate max-w-full px-1">
-                      {card.label}
-                    </span>
-                  </div>
-                </button>
-              </div>
-            );
-          })}
+                      <span
+                        className={`${
+                          theme === 'hijaiyah'
+                            ? 'text-2xl sm:text-4xl font-bold text-[#2F5249]'
+                            : 'text-2xl sm:text-4xl'
+                        }`}
+                      >
+                        {card.symbol}
+                      </span>
+                      <span className="mt-0.5 text-[9px] sm:text-[11px] font-semibold text-stone-700 truncate max-w-full px-1">
+                        {card.label}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </section>

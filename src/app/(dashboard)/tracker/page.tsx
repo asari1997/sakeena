@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase/client';
 import {
@@ -403,82 +403,38 @@ export default function SakeenaTrackerPage() {
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const todayStr = useMemo(() => getLocalDateStr(), []);
+  const hasHydratedCheckinRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const cachedHabits = localStorage.getItem(CACHE_HABITS_KEY);
-    const cachedLogs = localStorage.getItem(CACHE_LOGS_KEY);
-    const cachedCheckins = localStorage.getItem(CACHE_CHECKINS_KEY);
-    const cachedBadges = localStorage.getItem(CACHE_BADGES_KEY);
-
-    if (cachedHabits) {
-      try {
-        setHabits(JSON.parse(cachedHabits));
-      } catch {}
-    }
-    if (cachedLogs) {
-      try {
-        setLogs(JSON.parse(cachedLogs));
-      } catch {}
-    }
-    if (cachedCheckins) {
-      try {
-        const parsed: DailyCheckin[] = JSON.parse(cachedCheckins);
-        setCheckins(parsed);
-        const todayEntry = parsed.find((c) => c.checkin_date === todayStr);
-        if (todayEntry) {
-          setSelectedMood(todayEntry.mood);
-          setGratitudeNote(todayEntry.gratitude_note || '');
-          setShareGratitude(todayEntry.share_gratitude);
-          setIsUdzurToday(todayEntry.is_udzur_day);
-        }
-      } catch {}
-    }
-    if (cachedBadges) {
-      try {
-        setUnlockedBadges(JSON.parse(cachedBadges));
-      } catch {}
-    }
-
-    const syncRemote = async () => {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data: member } = await supabase
-        .from('family_members')
-        .select('family_id, full_name')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (!member?.family_id) return;
-
-      const resolved: MemberProfile = {
-        memberId: user.id,
-        familyId: member.family_id,
-        fullName: member.full_name || 'Keluarga',
-      };
-      setProfile(resolved);
+  // Fungsi penarik data dari Supabase agar bisa dipanggil saat mount maupun Realtime update
+  const fetchRemoteTrackerData = useCallback(
+    async (resolved: MemberProfile) => {
+      if (
+        !resolved.familyId ||
+        resolved.familyId === 'local-family' ||
+        !resolved.memberId ||
+        resolved.memberId === 'local-user'
+      ) {
+        return;
+      }
 
       const since60Days = getPastDateStr(60);
 
       const [
-        { data: remoteHabits },
-        { data: remoteLogs },
-        { data: remoteCheckins },
+        { data: remoteHabits, error: habitsErr },
+        { data: remoteLogs, error: logsErr },
+        { data: remoteCheckins, error: checkinsErr },
         { data: remoteBadges },
       ] = await Promise.all([
         supabase
           .from('sakeena_habits')
           .select('*')
           .eq('is_active', true)
+          .or(`family_id.is.null,family_id.eq.${resolved.familyId}`)
           .order('sort_order', { ascending: true }),
         supabase
           .from('sakeena_habit_logs')
@@ -496,9 +452,18 @@ export default function SakeenaTrackerPage() {
           .eq('member_id', resolved.memberId),
       ]);
 
+      if (habitsErr || logsErr || checkinsErr) {
+        const msg =
+          habitsErr?.message || logsErr?.message || checkinsErr?.message;
+        if (msg) showToast(`Gagal sinkronisasi: ${msg}`);
+      }
+
       if (remoteHabits && remoteHabits.length > 0) {
-        setHabits(remoteHabits as HabitItem[]);
-        localStorage.setItem(CACHE_HABITS_KEY, JSON.stringify(remoteHabits));
+        const filtered = (remoteHabits as HabitItem[]).filter(
+          (h) => !h.is_private || !h.member_id || h.member_id === resolved.memberId
+        );
+        setHabits(filtered.length > 0 ? filtered : FALLBACK_HABITS);
+        localStorage.setItem(CACHE_HABITS_KEY, JSON.stringify(filtered));
       }
 
       if (remoteLogs) {
@@ -510,10 +475,13 @@ export default function SakeenaTrackerPage() {
         const typedCheckins = remoteCheckins as DailyCheckin[];
         setCheckins(typedCheckins);
         localStorage.setItem(CACHE_CHECKINS_KEY, JSON.stringify(typedCheckins));
+
         const mineToday = typedCheckins.find(
-          (c) => c.member_id === resolved.memberId && c.checkin_date === todayStr
+          (c) =>
+            c.member_id === resolved.memberId && c.checkin_date === todayStr
         );
-        if (mineToday) {
+        if (mineToday && !hasHydratedCheckinRef.current) {
+          hasHydratedCheckinRef.current = true;
           setSelectedMood(mineToday.mood);
           setGratitudeNote(mineToday.gratitude_note || '');
           setShareGratitude(mineToday.share_gratitude);
@@ -526,10 +494,169 @@ export default function SakeenaTrackerPage() {
         setUnlockedBadges(codes);
         localStorage.setItem(CACHE_BADGES_KEY, JSON.stringify(codes));
       }
+    },
+    [todayStr, showToast]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // 1. Muat cache lokal segera agar tampilan instan saat offline
+    const cachedHabits = localStorage.getItem(CACHE_HABITS_KEY);
+    const cachedLogs = localStorage.getItem(CACHE_LOGS_KEY);
+    const cachedCheckins = localStorage.getItem(CACHE_CHECKINS_KEY);
+    const cachedBadges = localStorage.getItem(CACHE_BADGES_KEY);
+
+    if (cachedHabits) {
+      try {
+        const parsed = JSON.parse(cachedHabits);
+        if (Array.isArray(parsed) && parsed.length > 0) setHabits(parsed);
+      } catch {}
+    }
+    if (cachedLogs) {
+      try {
+        setLogs(JSON.parse(cachedLogs));
+      } catch {}
+    }
+    if (cachedCheckins) {
+      try {
+        setCheckins(JSON.parse(cachedCheckins));
+      } catch {}
+    }
+    if (cachedBadges) {
+      try {
+        setUnlockedBadges(JSON.parse(cachedBadges));
+      } catch {}
+    }
+
+    let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+    let isCancelled = false;
+
+    const initTracker = async () => {
+      // 2. Baca profil anggota keluarga dari localStorage (sakeena_member_profile)
+      let resolved: MemberProfile = {
+        memberId: 'local-user',
+        familyId: 'local-family',
+        fullName: 'Keluarga Sakeena',
+      };
+
+      const memberRaw = localStorage.getItem('sakeena_member_profile');
+      if (memberRaw) {
+        try {
+          const m = JSON.parse(memberRaw);
+          resolved = {
+            memberId: m.memberId || resolved.memberId,
+            familyId: m.familyId || resolved.familyId,
+            fullName: m.fullName || resolved.fullName,
+          };
+        } catch {}
+      }
+
+      // 3. Jika login via Supabase Auth, sinkronkan ulang dari tabel family_members
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (user && !isCancelled) {
+        const { data: member } = await supabase
+          .from('family_members')
+          .select('id, family_id, full_name')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (member?.family_id) {
+          resolved = {
+            memberId: member.id,
+            familyId: member.family_id,
+            fullName: member.full_name || resolved.fullName,
+          };
+        }
+      }
+
+      if (isCancelled) return;
+      setProfile(resolved);
+
+      // Hydrate form hari ini dari cache sesuai memberId yang aktif
+      if (cachedCheckins) {
+        try {
+          const parsed: DailyCheckin[] = JSON.parse(cachedCheckins);
+          const todayEntry = parsed.find(
+            (c) =>
+              c.member_id === resolved.memberId && c.checkin_date === todayStr
+          );
+          if (todayEntry) {
+            setSelectedMood(todayEntry.mood);
+            setGratitudeNote(todayEntry.gratitude_note || '');
+            setShareGratitude(todayEntry.share_gratitude);
+            setIsUdzurToday(todayEntry.is_udzur_day);
+          }
+        } catch {}
+      }
+
+      if (
+        !resolved.familyId ||
+        resolved.familyId === 'local-family' ||
+        !resolved.memberId ||
+        resolved.memberId === 'local-user'
+      ) {
+        return;
+      }
+
+      // 4. Tarik data terbaru dari Supabase
+      await fetchRemoteTrackerData(resolved);
+
+      if (isCancelled) return;
+
+      // 5. Subscribe Supabase Realtime agar perubahan antar perangkat langsung muncul
+      realtimeChannel = supabase
+        .channel(`sakeena-tracker-${resolved.familyId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'sakeena_habit_logs',
+            filter: `family_id=eq.${resolved.familyId}`,
+          },
+          () => {
+            fetchRemoteTrackerData(resolved);
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'sakeena_daily_checkins',
+            filter: `family_id=eq.${resolved.familyId}`,
+          },
+          () => {
+            fetchRemoteTrackerData(resolved);
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'sakeena_habits',
+          },
+          () => {
+            fetchRemoteTrackerData(resolved);
+          }
+        )
+        .subscribe();
     };
 
-    syncRemote();
-  }, [todayStr]);
+    initTracker();
+
+    return () => {
+      isCancelled = true;
+      if (realtimeChannel) {
+        supabase.removeChannel(realtimeChannel);
+      }
+    };
+  }, [todayStr, fetchRemoteTrackerData]);
 
   const myLogs = useMemo(
     () => logs.filter((l) => l.member_id === profile.memberId),
@@ -621,7 +748,10 @@ export default function SakeenaTrackerPage() {
 
     showToast(`Lencana terbuka: ${newlyUnlocked[0].title}`);
 
-    if (profile.familyId !== 'local-family') {
+    if (
+      profile.familyId !== 'local-family' &&
+      profile.memberId !== 'local-user'
+    ) {
       supabase
         .from('sakeena_member_badges')
         .upsert(
@@ -651,13 +781,20 @@ export default function SakeenaTrackerPage() {
       setLogs(nextLogs);
       localStorage.setItem(CACHE_LOGS_KEY, JSON.stringify(nextLogs));
 
-      if (profile.familyId !== 'local-family') {
-        await supabase
+      if (
+        profile.familyId !== 'local-family' &&
+        profile.memberId !== 'local-user'
+      ) {
+        const { error } = await supabase
           .from('sakeena_habit_logs')
           .delete()
           .eq('member_id', profile.memberId)
           .eq('habit_id', habit.id)
           .eq('log_date', todayStr);
+
+        if (error) {
+          showToast(`Gagal sinkron hapus: ${error.message}`);
+        }
       }
     } else {
       const newLog: HabitLog = {
@@ -675,8 +812,11 @@ export default function SakeenaTrackerPage() {
         navigator.vibrate(20);
       }
 
-      if (profile.familyId !== 'local-family') {
-        await supabase.from('sakeena_habit_logs').upsert(
+      if (
+        profile.familyId !== 'local-family' &&
+        profile.memberId !== 'local-user'
+      ) {
+        const { error } = await supabase.from('sakeena_habit_logs').upsert(
           {
             family_id: profile.familyId,
             member_id: profile.memberId,
@@ -685,6 +825,10 @@ export default function SakeenaTrackerPage() {
           },
           { onConflict: 'member_id,habit_id,log_date' }
         );
+
+        if (error) {
+          showToast(`Gagal simpan ke server: ${error.message}`);
+        }
       }
     }
   };
@@ -715,10 +859,21 @@ export default function SakeenaTrackerPage() {
     setCheckins(nextCheckins);
     localStorage.setItem(CACHE_CHECKINS_KEY, JSON.stringify(nextCheckins));
 
-    if (profile.familyId !== 'local-family') {
-      await supabase.from('sakeena_daily_checkins').upsert(entry, {
-        onConflict: 'member_id,checkin_date',
-      });
+    if (
+      profile.familyId !== 'local-family' &&
+      profile.memberId !== 'local-user'
+    ) {
+      const { error } = await supabase
+        .from('sakeena_daily_checkins')
+        .upsert(entry, {
+          onConflict: 'member_id,checkin_date',
+        });
+
+      if (error) {
+        setSavingCheckin(false);
+        showToast(`Gagal simpan catatan ke server: ${error.message}`);
+        return;
+      }
     }
 
     setSavingCheckin(false);
@@ -727,7 +882,7 @@ export default function SakeenaTrackerPage() {
         ? udzurVal
           ? 'Mode Jeda / Udzur aktif'
           : 'Mode Jeda dinonaktifkan'
-        : 'Refleksi harian tersimpan'
+        : 'Refleksi harian tersimpan & tersinkron'
     );
   };
 
@@ -754,8 +909,11 @@ export default function SakeenaTrackerPage() {
     setShowAddModal(false);
     showToast('Kebiasaan baru ditambahkan');
 
-    if (profile.familyId !== 'local-family') {
-      await supabase.from('sakeena_habits').insert({
+    if (
+      profile.familyId !== 'local-family' &&
+      profile.memberId !== 'local-user'
+    ) {
+      const { error } = await supabase.from('sakeena_habits').insert({
         id: created.id,
         family_id: profile.familyId,
         member_id: newHabitPrivate ? profile.memberId : null,
@@ -764,7 +922,12 @@ export default function SakeenaTrackerPage() {
         icon_name: created.icon_name,
         is_private: created.is_private,
         sort_order: created.sort_order,
+        is_active: true,
       });
+
+      if (error) {
+        showToast(`Gagal simpan kebiasaan ke server: ${error.message}`);
+      }
     }
   };
 
@@ -774,8 +937,18 @@ export default function SakeenaTrackerPage() {
     localStorage.setItem(CACHE_HABITS_KEY, JSON.stringify(nextHabits));
     showToast('Kebiasaan dihapus');
 
-    if (profile.familyId !== 'local-family') {
-      await supabase.from('sakeena_habits').delete().eq('id', habitId);
+    if (
+      profile.familyId !== 'local-family' &&
+      profile.memberId !== 'local-user'
+    ) {
+      const { error } = await supabase
+        .from('sakeena_habits')
+        .delete()
+        .eq('id', habitId);
+
+      if (error) {
+        showToast(`Gagal hapus di server: ${error.message}`);
+      }
     }
   };
 
@@ -791,7 +964,6 @@ export default function SakeenaTrackerPage() {
       ? Math.min(100, Math.round((todayDoneCount / totalHabitCount) * 100))
       : 0;
 
-  // Parameter SVG Radial Ring
   const ringRadius = 34;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset =
@@ -823,7 +995,7 @@ export default function SakeenaTrackerPage() {
   }, []);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {/* Subtle Pill Toast */}
       {toastMsg && (
         <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-stone-900/90 backdrop-blur-md text-white px-4 py-2 text-xs font-medium shadow-lg">
@@ -832,186 +1004,169 @@ export default function SakeenaTrackerPage() {
         </div>
       )}
 
-      {/* Top Editorial Header */}
-      <header className="flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/beranda"
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/80 hover:bg-white text-stone-600 ring-1 ring-stone-200/70 transition-colors"
-            aria-label="Kembali ke Beranda"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
-              {formattedToday}
-            </p>
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-stone-800">
-              Jejak Sakinah
-            </h1>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowAddModal(true)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-stone-900 hover:bg-stone-800 px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>Amal Baru</span>
-        </button>
-      </header>
-
-      {/* Bento Sanctuary Summary (Radial Blossom + 7-Day Rhythm Strip) */}
-      <section className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-        {/* Kiri: Radial Ring Taman Sakinah */}
-        <div className="sm:col-span-7 rounded-3xl bg-[#27463E] text-white p-5 sm:p-6 flex items-center justify-between gap-4 relative overflow-hidden">
-          <div className="space-y-2 z-10">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
-              {progressPercent >= 50 ? (
-                <Trees className="h-3 w-3" />
-              ) : (
-                <Sprout className="h-3 w-3" />
-              )}
-              <span>{gardenStage}</span>
-            </span>
-
-            <div>
-              <p className="text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums">
-                {todayDoneCount}
-                <span className="text-base font-normal text-white/55">
-                  /{totalHabitCount}
-                </span>
-              </p>
-              <p className="text-xs text-white/75 mt-0.5">
-                langkah kebaikan hari ini
+      {/* Hero Banner Seragam dengan Halaman /keluarga */}
+      <section className="rounded-[26px] bg-gradient-to-br from-[#4D7C6E] to-[#3B665A] text-white p-5 sm:p-7 shadow-xs">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+          {/* Kiri: Judul, Subjudul, & Tombol Aksi */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex items-center gap-2">
+              <Link
+                href="/beranda"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors md:hidden"
+                aria-label="Kembali ke Beranda"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+              <p className="text-xs font-medium text-emerald-100/90">
+                {formattedToday} • {gardenStage}
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => handleSaveDailyCheckin(!isUdzurToday)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
-                isUdzurToday
-                  ? 'bg-amber-300 text-stone-900'
-                  : 'bg-white/10 hover:bg-white/15 text-white/85'
-              }`}
-            >
-              <span>
-                {isUdzurToday ? '✓ Mode Jeda Aktif' : 'Mode Jeda / Udzur'}
-              </span>
-            </button>
-          </div>
+            <div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                Jejak Sakinah & Amal Harian
+              </h1>
+              <p className="text-xs sm:text-sm text-emerald-50/85 mt-1">
+                Rawat kebiasaan ibadah, kehangatan keluarga, dan catatan syukur
+                harian bersama.
+              </p>
+            </div>
 
-          {/* SVG Radial Ring */}
-          <div className="relative flex items-center justify-center shrink-0 z-10">
-            <svg className="h-24 w-24 -rotate-90" viewBox="0 0 84 84">
-              <circle
-                cx="42"
-                cy="42"
-                r={ringRadius}
-                stroke="rgba(255,255,255,0.14)"
-                strokeWidth="6"
-                fill="none"
-              />
-              <circle
-                cx="42"
-                cy="42"
-                r={ringRadius}
-                stroke="#A7F3D0"
-                strokeWidth="6"
-                strokeLinecap="round"
-                fill="none"
-                strokeDasharray={ringCircumference}
-                strokeDashoffset={ringOffset}
-                className="transition-all duration-700 ease-out"
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-sm font-semibold tabular-nums">
-                {progressPercent}%
-              </span>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowAddModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#2F5249] shadow-2xs transition-colors cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Tambah Amal Baru</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSaveDailyCheckin(!isUdzurToday)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer border ${
+                  isUdzurToday
+                    ? 'bg-amber-300 text-stone-900 border-amber-300'
+                    : 'bg-white/12 hover:bg-white/20 text-white border-white/20'
+                }`}
+              >
+                <span>
+                  {isUdzurToday ? '✓ Mode Jeda Aktif' : 'Mode Jeda / Udzur'}
+                </span>
+              </button>
             </div>
           </div>
-        </div>
 
-        {/* Kanan: Kartu Istiqomah & Ritme 7 Hari */}
-        <div className="sm:col-span-5 rounded-3xl bg-white p-5 ring-1 ring-stone-200/75 flex flex-col justify-between gap-4">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-[11px] font-medium text-stone-400 uppercase tracking-wider">
-                Istiqomah
-              </p>
-              <div className="flex items-baseline gap-1.5 mt-0.5">
-                <span className="text-2xl font-semibold text-stone-800 tabular-nums">
-                  {streak}
-                </span>
-                <span className="text-xs font-medium text-stone-500">
-                  hari terjaga
-                </span>
+          {/* Kanan: Kartu Ringkasan Progres & Istiqomah (Seragam dengan Kartu Poin Bintang) */}
+          <div className="lg:col-span-5 rounded-2xl bg-white/12 backdrop-blur-xs border border-white/20 p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="relative flex items-center justify-center shrink-0">
+                  <svg className="h-14 w-14 -rotate-90" viewBox="0 0 84 84">
+                    <circle
+                      cx="42"
+                      cy="42"
+                      r={ringRadius}
+                      stroke="rgba(255,255,255,0.2)"
+                      strokeWidth="7"
+                      fill="none"
+                    />
+                    <circle
+                      cx="42"
+                      cy="42"
+                      r={ringRadius}
+                      stroke="#A7F3D0"
+                      strokeWidth="7"
+                      strokeLinecap="round"
+                      fill="none"
+                      strokeDasharray={ringCircumference}
+                      strokeDashoffset={ringOffset}
+                      className="transition-all duration-700 ease-out"
+                    />
+                  </svg>
+                  <span className="absolute text-[11px] font-bold tabular-nums">
+                    {progressPercent}%
+                  </span>
+                </div>
+
+                <div>
+                  <p className="text-[11px] text-emerald-100/80">
+                    Capaian Hari Ini
+                  </p>
+                  <p className="text-lg font-bold tabular-nums leading-tight">
+                    {todayDoneCount}/{totalHabitCount}{' '}
+                    <span className="text-xs font-normal text-emerald-100/80">
+                      Amal
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-right">
+                <div className="inline-flex items-center gap-1 rounded-full bg-amber-300/20 border border-amber-200/30 px-2.5 py-1 text-xs font-semibold text-amber-200">
+                  <Flame className="h-3.5 w-3.5" />
+                  <span>{streak} Hari</span>
+                </div>
+                <p className="text-[10px] text-emerald-100/75 mt-1">
+                  {isGraceProtected ? 'Perisai aktif' : 'Istiqomah terjaga'}
+                </p>
               </div>
             </div>
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-              <Flame className="h-4 w-4 fill-amber-400/30" />
-            </div>
-          </div>
 
-          {/* 7-Day Rhythm Strip */}
-          <div>
-            <div className="grid grid-cols-7 gap-1 text-center">
+            {/* Strip 7 Hari Terakhir */}
+            <div className="pt-2.5 border-t border-white/15 grid grid-cols-7 gap-1 text-center">
               {last7Days.map((d) => (
-                <div key={d.key} className="flex flex-col items-center gap-1.5">
-                  <span className="text-[10px] font-medium text-stone-400">
+                <div key={d.key} className="flex flex-col items-center gap-1">
+                  <span className="text-[10px] text-emerald-100/75">
                     {d.dayLabel}
                   </span>
                   <div
-                    className={`flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-semibold transition-all ${
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[10.5px] font-semibold transition-all ${
                       d.isActive
-                        ? 'bg-[#3B665A] text-white'
+                        ? 'bg-white text-[#2F5249]'
                         : d.isUdzur
-                        ? 'bg-amber-100 text-amber-800'
+                        ? 'bg-amber-300 text-stone-900'
                         : d.isToday
-                        ? 'ring-1.5 ring-[#3B665A] text-[#3B665A] bg-[#EBF3EF]/60'
-                        : 'bg-stone-100 text-stone-400'
+                        ? 'ring-1 ring-white text-white bg-white/15'
+                        : 'bg-white/10 text-white/60'
                     }`}
                   >
-                    {d.isActive ? <Check className="h-3.5 w-3.5" /> : d.dateNum}
+                    {d.isActive ? <Check className="h-3 w-3" /> : d.dateNum}
                   </div>
                 </div>
               ))}
             </div>
-            <p className="text-[10.5px] text-stone-400 mt-2.5">
-              {isGraceProtected
-                ? 'Perisai rukhsah aktif menjaga streak Anda'
-                : 'Toleransi 1 hari jeda otomatis'}
-            </p>
           </div>
         </div>
       </section>
 
-      {/* Segmented Control: Fokus Jurnal Harian vs Koleksi Lencana */}
-      <div className="flex items-center justify-between gap-2 bg-stone-200/55 p-1 rounded-2xl">
+      {/* Bar Tab Utama (Seragam dengan Pill Tabs di Halaman Lain) */}
+      <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => setMainTab('journal')}
-          className={`flex-1 py-2 text-xs font-semibold rounded-xl transition-all cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
             mainTab === 'journal'
-              ? 'bg-white text-stone-800 shadow-2xs'
-              : 'text-stone-500 hover:text-stone-700'
+              ? 'bg-white text-[#2F5249] ring-1 ring-stone-200/80 shadow-2xs'
+              : 'text-stone-500 hover:bg-white/60 hover:text-stone-700'
           }`}
         >
-          Lembar Kebaikan & Syukur
+          <Sprout className="h-3.5 w-3.5 text-[#3B665A]" />
+          <span>Lembar Kebaikan & Syukur</span>
         </button>
+
         <button
           type="button"
           onClick={() => setMainTab('badges')}
-          className={`flex-1 py-2 text-xs font-semibold rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
             mainTab === 'badges'
-              ? 'bg-white text-stone-800 shadow-2xs'
-              : 'text-stone-500 hover:text-stone-700'
+              ? 'bg-white text-[#2F5249] ring-1 ring-stone-200/80 shadow-2xs'
+              : 'text-stone-500 hover:bg-white/60 hover:text-stone-700'
           }`}
         >
-          <span>Lencana</span>
+          <Award className="h-3.5 w-3.5 text-amber-600" />
+          <span>Lencana Istiqomah</span>
           <span className="rounded-full bg-[#EBF3EF] px-2 py-0.5 text-[10px] text-[#2F5249]">
             {unlockedBadges.length}/{BADGE_CATALOG.length}
           </span>
@@ -1019,10 +1174,10 @@ export default function SakeenaTrackerPage() {
       </div>
 
       {mainTab === 'journal' ? (
-        <>
-          {/* Lembar Checklist Organik (Tanpa Tumpukan Border Berat) */}
-          <section className="rounded-3xl bg-white ring-1 ring-stone-200/75 overflow-hidden">
-            {/* Filter Pilar Horizontal Minimalis */}
+        /* Grid 2 Kolom Desktop PC: Kiri Checklist (8 col), Kanan Jurnal Syukur (4 col) */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Kolom Kiri: Lembar Checklist Organik */}
+          <section className="lg:col-span-8 rounded-3xl bg-white ring-1 ring-stone-200/75 overflow-hidden">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-5 pt-4 pb-3 border-b border-stone-100">
               {(
                 [
@@ -1051,7 +1206,6 @@ export default function SakeenaTrackerPage() {
               })}
             </div>
 
-            {/* Daftar Baris Bersih dengan Divide Hairline */}
             <div className="divide-y divide-stone-100">
               {visibleHabits.map((habit) => {
                 const checked = myTodayCompletedHabitIds.has(habit.id);
@@ -1067,7 +1221,6 @@ export default function SakeenaTrackerPage() {
                     }`}
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
-                      {/* Custom Tactile Checkbox */}
                       <button
                         type="button"
                         aria-label={habit.title}
@@ -1144,21 +1297,18 @@ export default function SakeenaTrackerPage() {
             </div>
           </section>
 
-          {/* Kartu Jurnal Syukur & Kondisi Hati (Warm Editorial Paper Style) */}
-          <section className="rounded-3xl bg-[#FCFBF7] p-5 sm:p-6 ring-1 ring-stone-200/80 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-sm sm:text-base font-semibold text-stone-800">
-                  Catatan Syukur & Suasana Hati
-                </h2>
-                <p className="text-xs text-stone-500">
-                  Satu kalimat syukur menutup hari dengan lapang
-                </p>
-              </div>
+          {/* Kolom Kanan: Kartu Jurnal Syukur & Suasana Hati */}
+          <section className="lg:col-span-4 rounded-3xl bg-[#FCFBF7] p-5 ring-1 ring-stone-200/80 space-y-4 lg:sticky lg:top-6">
+            <div>
+              <h2 className="text-sm sm:text-base font-semibold text-stone-800">
+                Catatan Syukur & Suasana Hati
+              </h2>
+              <p className="text-xs text-stone-500 mt-0.5">
+                Satu kalimat syukur menutup hari dengan lapang
+              </p>
             </div>
 
-            {/* Mood Selector Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {MOOD_OPTIONS.map((m) => {
                 const active = selectedMood === m.key;
                 return (
@@ -1166,7 +1316,7 @@ export default function SakeenaTrackerPage() {
                     key={m.key}
                     type="button"
                     onClick={() => setSelectedMood(m.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                       active
                         ? 'bg-[#3B665A] text-white shadow-2xs'
                         : 'bg-white text-stone-600 ring-1 ring-stone-200/80 hover:bg-stone-50'
@@ -1179,17 +1329,16 @@ export default function SakeenaTrackerPage() {
               })}
             </div>
 
-            {/* Paper Note Input */}
             <div className="space-y-3">
               <textarea
-                rows={2}
+                rows={3}
                 value={gratitudeNote}
                 onChange={(e) => setGratitudeNote(e.target.value)}
                 placeholder="Alhamdulillah hari ini bersyukur karena..."
                 className="w-full resize-none rounded-2xl bg-white px-4 py-3 text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 ring-1 ring-stone-200/80 focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col gap-2.5">
                 <label className="inline-flex items-center gap-2 text-xs text-stone-500 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -1204,14 +1353,13 @@ export default function SakeenaTrackerPage() {
                   type="button"
                   disabled={savingCheckin}
                   onClick={() => handleSaveDailyCheckin()}
-                  className="rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  className="w-full rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-semibold text-white transition-colors cursor-pointer"
                 >
                   {savingCheckin ? 'Menyimpan...' : 'Simpan Catatan'}
                 </button>
               </div>
             </div>
 
-            {/* Handcrafted Note dari Pasangan */}
             {partnerSharedGratitude.length > 0 && (
               <div className="rounded-2xl bg-[#F4EFE6] p-4 flex items-start gap-3">
                 <Quote className="h-4 w-4 text-[#8C5A3C] shrink-0 mt-0.5" />
@@ -1231,10 +1379,10 @@ export default function SakeenaTrackerPage() {
               </div>
             )}
           </section>
-        </>
+        </div>
       ) : (
-        /* Koleksi Lencana (Clean Minimalist Grid) */
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        /* Koleksi Lencana: 3 Kolom di Desktop PC */
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {BADGE_CATALOG.map((badge) => {
             const current = Math.min(
               badge.target,

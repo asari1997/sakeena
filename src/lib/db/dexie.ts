@@ -63,11 +63,92 @@ export interface LocalCatalogItem {
   updated_at: string;
 }
 
+export interface LocalChild {
+  id: string;
+  family_id: string;
+  full_name: string;
+  nickname?: string | null;
+  gender: 'L' | 'P';
+  birth_date: string; // format YYYY-MM-DD
+  birth_weight_kg?: number | null;
+  birth_height_cm?: number | null;
+  birth_head_circumference_cm?: number | null;
+  blood_type?: string | null;
+  allergy_notes?: string | null;
+  photo_url?: string | null;
+  updated_at: string;
+  deleted_at?: string | null;
+  sync_status: SyncStatus;
+}
+
+export interface LocalGrowthRecord {
+  id: string;
+  family_id: string;
+  child_id: string;
+  measured_date: string; // format YYYY-MM-DD
+  weight_kg?: number | null;
+  height_cm?: number | null;
+  head_circumference_cm?: number | null;
+  arm_circumference_cm?: number | null;
+  measurement_position: 'berbaring' | 'berdiri';
+  notes?: string | null;
+  updated_at: string;
+  deleted_at?: string | null;
+  sync_status: SyncStatus;
+}
+
+export interface LocalChildMilestone {
+  id: string;
+  family_id: string;
+  child_id: string;
+  milestone_key: string;
+  age_group_months: number;
+  is_achieved: boolean;
+  achieved_date?: string | null;
+  notes?: string | null;
+  updated_at: string;
+  deleted_at?: string | null;
+  sync_status: SyncStatus;
+}
+
+export interface LocalChildImmunization {
+  id: string;
+  family_id: string;
+  child_id: string;
+  vaccine_key: string;
+  status: 'belum' | 'sudah' | 'terlewat' | 'ditunda';
+  given_date?: string | null;
+  vaccine_brand?: string | null;
+  location?: string | null;
+  batch_number?: string | null;
+  side_effect_notes?: string | null;
+  updated_at: string;
+  deleted_at?: string | null;
+  sync_status: SyncStatus;
+}
+
+export interface LocalPantryItem {
+  id: string;
+  family_id: string;
+  name: string;
+  quantity_label: string;
+  category: string;
+  is_available: boolean;
+  updated_at: string;
+  deleted_at?: string | null;
+  sync_status: SyncStatus;
+}
+
 export class SakeenaDatabase extends Dexie {
   shopping_items!: Table<LocalShoppingItem, string>;
   transactions!: Table<LocalTransaction, string>;
   family_activities!: Table<LocalFamilyActivity, string>;
   catalog_items!: Table<LocalCatalogItem, string>;
+  children!: Table<LocalChild, string>;
+  growth_records!: Table<LocalGrowthRecord, string>;
+  child_milestones!: Table<LocalChildMilestone, string>;
+  child_immunizations!: Table<LocalChildImmunization, string>;
+  pantry_items!: Table<LocalPantryItem, string>;
 
   constructor() {
     super('SakeenaOfflineDB');
@@ -83,6 +164,31 @@ export class SakeenaDatabase extends Dexie {
       transactions: 'id, family_id, type, budget_pocket, category, transaction_date, sync_status',
       family_activities: 'id, family_id, activity_type, scheduled_date, sync_status',
       catalog_items: 'id, name, category, item_type, is_featured',
+    });
+
+    // Versi 3: Tambah tabel Pantau Tumbuh Kembang Anak
+    this.version(3).stores({
+      shopping_items: 'id, family_id, status, category, sync_status, updated_at',
+      transactions: 'id, family_id, type, budget_pocket, category, transaction_date, sync_status',
+      family_activities: 'id, family_id, activity_type, scheduled_date, sync_status',
+      catalog_items: 'id, name, category, item_type, is_featured',
+      children: 'id, family_id, sync_status',
+      growth_records: 'id, family_id, child_id, measured_date, sync_status',
+      child_milestones: 'id, family_id, child_id, milestone_key, age_group_months, sync_status',
+      child_immunizations: 'id, family_id, child_id, vaccine_key, status, sync_status',
+    });
+
+    // Versi 4: Tambah tabel Stok Dapur (pantry_items) untuk integrasi panen Hobi -> /dapur
+    this.version(4).stores({
+      shopping_items: 'id, family_id, status, category, sync_status, updated_at',
+      transactions: 'id, family_id, type, budget_pocket, category, transaction_date, sync_status',
+      family_activities: 'id, family_id, activity_type, scheduled_date, sync_status',
+      catalog_items: 'id, name, category, item_type, is_featured',
+      children: 'id, family_id, sync_status',
+      growth_records: 'id, family_id, child_id, measured_date, sync_status',
+      child_milestones: 'id, family_id, child_id, milestone_key, age_group_months, sync_status',
+      child_immunizations: 'id, family_id, child_id, vaccine_key, status, sync_status',
+      pantry_items: 'id, family_id, category, is_available, sync_status',
     });
 
     // Jaga kompatibilitas antara field `category` dan `budget_pocket` saat tulis & baca

@@ -269,6 +269,9 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
     ],
   },
 
+  // ===========================================================================
+  // CERITA 3: PETUALANGAN DINO KECIL DI LEMBAH HIJAU (6 HALAMAN)
+  // ===========================================================================
   {
     id: 'dino-kecil',
     title: 'Petualangan Dino Kecil di Lembah Hijau',
@@ -376,6 +379,120 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
         imagePromptHint:
           'Studio Ghibli watercolor storybook illustration at golden sunset after rain, a mother and baby Brachiosaurus with a baby Triceratops standing peacefully on a flower-filled hill overlooking a misty valley and faint rainbow, faceless characters without eyes',
         audioUrl: '/audio/storybook/dino-kecil-p6.mp3',
+      },
+    ],
+  },
+
+  // ===========================================================================
+  // CERITA 4: NADINE & PETUALANGAN MALAM PENUH CAHAYA (6 HALAMAN)
+  // ===========================================================================
+  {
+    id: 'nadine-petualangan-malam',
+    title: 'Nadine & Petualangan Malam Penuh Cahaya',
+    subtitle: 'Berani Tidak Takut Gelap & Mengagumi Alam Semesta',
+    category: 'sains',
+    ageRange: 'Usia 3–9 Tahun',
+    durationLabel: '6 Menit',
+    coverEmoji: '🌙',
+    coverGradient: 'from-[#1E293B] via-[#2A3F5F] to-[#3B5B82]',
+    moralLesson:
+      'Gelapnya malam bukanlah sesuatu yang menakutkan karena Allah selalu menjaga kita. Setiap hewan malam, bulan, bintang, dan planet memiliki tugas dan keindahannya sendiri sebagai tanda kebesaran Allah.',
+    pages: [
+      {
+        pageNumber: 1,
+        illustrationEmoji: '🌌',
+        secondaryEmojis: ['👧', '👨', '✨'],
+        bgGradient: 'from-indigo-950/10 via-[#FAF8F4] to-sky-50/60',
+        title: 'Melangkah Berani Bersama Ayah di Senja Malam',
+        sceneBadge: 'Bismillah... Aku Berani!',
+        narrationText:
+          'Saat matahari terbenam dan bayangan malam mulai turun, Nadine menggenggam erat tangan Ayah di halaman rumah. Dulu Nadine sedikit ragu saat gelap datang, tetapi Ayah berbisik lembut: "Malam itu indah, Nak. Allah menciptakan malam untuk beristirahat dan memunculkan cahaya-cahaya istimewa." Sambil membaca Bismillah, Nadine melangkah penuh berani.',
+        interactivePrompt:
+          'Saat suasana mulai gelap, apa yang bisa kita ucapkan agar hati terasa tenang dan berani? Yuk ucapkan: "Bismillahirrahmanirrahim!"',
+        imageUrl: '/images/stories/nadine-petualangan-malam-p1.webp',
+        imagePromptHint:
+          'Studio Ghibli inspired watercolor storybook illustration of a young girl named Nadine holding her father hand walking out into a peaceful garden at twilight, soft lantern glow, faceless stylized characters without eyes, gentle painterly texture',
+        audioUrl: '/audio/storybook/nadine-petualangan-malam-p1.mp3',
+      },
+      {
+        pageNumber: 2,
+        illustrationEmoji: '🪲',
+        secondaryEmojis: ['✨', '🌿', '💛'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Lentera Kecil Kunang-Kunang di Semak',
+        sceneBadge: 'Klip... Klip... Cahaya Hangat!',
+        narrationText:
+          'Di dekat semak dan pepohonan rimbun, cahaya kuning kecil berkedip-kedip menari di udara. Itu kunang-kunang! Tubuh kecil mereka bisa memancarkan cahaya sendiri di tengah gelap. Nadine tersenyum kagum karena gelapnya malam justru membuat cahaya kunang-kunang terlihat begitu terang dan indah.',
+        interactivePrompt:
+          'Coba gerakkan jari-jarimu seperti kunang-kunang yang berkedip pelan di udara: "Klip... klip... bersinar!"',
+        imageUrl: '/images/stories/nadine-petualangan-malam-p2.webp',
+        imagePromptHint:
+          'Studio Ghibli style watercolor illustration of a little girl and her father watching glowing golden fireflies dancing above green bushes and grass at night, soft warm light, faceless characters without eyes, dreamy storybook art',
+        audioUrl: '/audio/storybook/nadine-petualangan-malam-p2.mp3',
+      },
+      {
+        pageNumber: 3,
+        illustrationEmoji: '🦇',
+        secondaryEmojis: ['🦉', '🌲', '🌙'],
+        bgGradient: 'from-slate-100 via-[#FAF8F4] to-indigo-50/60',
+        title: 'Kelelawar Gesit & Burung Hantu Bijak',
+        sceneBadge: 'Wush... Hoot-Hoot... Tenang!',
+        narrationText:
+          'Di atas pepohonan, kelelawar terbang lincah mencari buah dan serangga dengan panduan suara pantulannya, sementara seekor burung hantu bertengger tenang dengan penglihatan tajam di malam hari. Ayah menjelaskan bahwa hewan-hewan ini tidak takut gelap karena memang diciptakan Allah untuk aktif di malam hari.',
+        interactivePrompt:
+          'Suara apa yang biasa terdengar dari burung hantu di malam hari? Yuk tirukan pelan-pelan: "Huuu... huuu..."',
+        imageUrl: '/images/stories/nadine-petualangan-malam-p3.webp',
+        imagePromptHint:
+          'Studio Ghibli watercolor storybook art of a little girl and her father looking up at a calm owl perched on a tree branch and bats gliding gently across a moonlit sky over forest trees, faceless characters without eyes',
+        audioUrl: '/audio/storybook/nadine-petualangan-malam-p3.mp3',
+      },
+      {
+        pageNumber: 4,
+        illustrationEmoji: '🌕',
+        secondaryEmojis: ['☁️', '🌊', '🤍'],
+        bgGradient: 'from-sky-50 via-[#FAF8F4] to-indigo-100/60',
+        title: 'Bulan Bersinar Lembut Menyinari Bumi',
+        sceneBadge: 'MasyaAllah, Indahnya Rembulan!',
+        narrationText:
+          'Nadine mendongak ke langit dan melihat bulan bersinar lembut, memantulkan cahaya hangat ke awan tipis dan pepohonan. Bulan tidak menyilaukan seperti matahari di siang hari, melainkan memberi ketenangan agar bumi terasa teduh dan damai.',
+        interactivePrompt:
+          'Kalau kamu melihat bulan di langit malam, kata pujian apa yang indah untuk diucapkan? Yuk ucapkan: "MasyaAllah!"',
+        imageUrl: '/images/stories/nadine-petualangan-malam-p4.webp',
+        imagePromptHint:
+          'Studio Ghibli style watercolor illustration of a luminous full moon shining softly through wispy clouds over a quiet meadow where a girl and her father stand admiring the night sky, faceless characters without eyes',
+        audioUrl: '/audio/storybook/nadine-petualangan-malam-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '⭐',
+        secondaryEmojis: ['🪐', '🌌', '🔭'],
+        bgGradient: 'from-indigo-50 via-[#FAF8F4] to-purple-50/60',
+        title: 'Gugusan Bintang & Planet di Angkasa Luas',
+        sceneBadge: 'Subhanallah, Luasnya Semesta!',
+        narrationText:
+          'Semakin lama memandang ke atas, semakin banyak gugusan bintang berkelap-kelip seperti taburan mutiara. Ayah juga bercerita tentang planet-planet yang berputar teratur pada garis edarnya di angkasa raya—seperti Saturnus dengan cincin indahnya—semuanya berjalan tertib atas izin dan pengaturan Allah.',
+        interactivePrompt:
+          'Coba sebutkan: benda langit apa saja yang tadi Nadine lihat di angkasa malam? (Bulan, bintang, dan planet!)',
+        imageUrl: '/images/stories/nadine-petualangan-malam-p5.webp',
+        imagePromptHint:
+          'Studio Ghibli inspired watercolor illustration of a starry night sky with sparkling constellations and a distant ringed planet softly visible in the cosmos above a girl and her father on a gentle hill, faceless characters without eyes',
+        audioUrl: '/audio/storybook/nadine-petualangan-malam-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🏡',
+        secondaryEmojis: ['💖', '🌙', '🤲'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-indigo-50/70',
+        title: 'Hati Berani & Penuh Syukur Menjelang Tidur',
+        sceneBadge: 'Alhamdulillaahi Rabbil Aalamiin!',
+        narrationText:
+          'Kini gelap malam tidak lagi membuat Nadine takut. Ia tahu bahwa di setiap gelap selalu ada cahaya, penjagaan, dan keajaiban ciptaan Allah. Sebelum kembali ke kamar dan beristirahat, Nadine memeluk Ayah sambil bersyukur dengan hati yang hangat dan berani.',
+        interactivePrompt:
+          'Yuk ucapkan syukur atas semua keindahan malam dan keberanian hari ini: "Alhamdulillaahi Rabbil Aalamiin!"',
+        imageUrl: '/images/stories/nadine-petualangan-malam-p6.webp',
+        imagePromptHint:
+          'Studio Ghibli watercolor storybook illustration of a girl and her father walking peacefully back toward a warm cozy house porch under a starry moonlit sky, soft golden windows, faceless characters without eyes',
+        audioUrl: '/audio/storybook/nadine-petualangan-malam-p6.mp3',
       },
     ],
   },

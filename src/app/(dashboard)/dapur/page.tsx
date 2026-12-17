@@ -6,11 +6,14 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
 import { localDB, LocalCatalogItem, LocalFamilyActivity } from '@/lib/db/dexie';
 import { syncEngine } from '@/lib/db/syncEngine';
-import { sanitizeShopeeKeyword } from '@/lib/affiliate/shopeeBuilder';
 import {
-  getLocalDateString,
-  getRelativeLocalDateString,
-} from '@/lib/utils/localDate';
+  PantryStockItem,
+  readPantryStock,
+  savePantryStock,
+  upsertPurchasedItemToPantry,
+} from '@/lib/kitchen/pantrySync';
+import { sanitizeShopeeKeyword } from '@/lib/affiliate/shopeeBuilder';
+import { getLocalDateString } from '@/lib/utils/localDate';
 import {
   MEAL_RECIPES_DB,
   MealRecipe,
@@ -41,6 +44,8 @@ import {
   Clock,
   Wallet,
   Tag,
+  Boxes,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface MemberProfile {
@@ -74,6 +79,22 @@ const COMMON_PANTRY_STAPLES = [
   'Gula & Garam',
   'Saus Tiram',
   'Gas Elpiji',
+];
+
+const PANTRY_CATEGORY_LABELS: Record<PantryStockItem['category'], string> = {
+  pokok: 'Bahan Pokok',
+  protein: 'Protein & Lauk',
+  sayur_buah: 'Sayur & Buah',
+  bumbu: 'Bumbu Dapur',
+  lainnya: 'Lainnya',
+};
+
+const DEFAULT_PANTRY_STOCK: PantryStockItem[] = [
+  { id: 'def-1', name: 'Beras', qtyLabel: '3 kg', category: 'pokok', status: 'tersedia', updatedAt: new Date().toISOString() },
+  { id: 'def-2', name: 'Telur Ayam', qtyLabel: '10 butir', category: 'protein', status: 'menipis', updatedAt: new Date().toISOString() },
+  { id: 'def-3', name: 'Minyak Goreng', qtyLabel: '1 liter', category: 'pokok', status: 'tersedia', updatedAt: new Date().toISOString() },
+  { id: 'def-4', name: 'Bawang Merah & Putih', qtyLabel: '1/4 kg', category: 'bumbu', status: 'menipis', updatedAt: new Date().toISOString() },
+  { id: 'def-5', name: 'Kecap Manis', qtyLabel: '1 botol', category: 'bumbu', status: 'tersedia', updatedAt: new Date().toISOString() },
 ];
 
 function getWeekDays(weekOffset: number) {
@@ -121,14 +142,7 @@ function calculateGroceriesAndCost(
   manualIngredients: string[],
   catalogProducts: LocalCatalogItem[]
 ): AggregatedGroceryItem[] {
-  const map = new Map<
-    string,
-    {
-      ing: RecipeIngredient;
-      totalQty: number;
-      count: number;
-    }
-  >();
+  const map = new Map<string, { ing: RecipeIngredient; totalQty: number; count: number }>();
 
   for (const { recipe, portions } of recipesWithCount) {
     for (const ing of recipe.ingredients) {
@@ -139,11 +153,7 @@ function calculateGroceriesAndCost(
         existing.totalQty += qtyForMeal;
         existing.count += 1;
       } else {
-        map.set(key, {
-          ing,
-          totalQty: qtyForMeal,
-          count: 1,
-        });
+        map.set(key, { ing, totalQty: qtyForMeal, count: 1 });
       }
     }
   }
@@ -155,8 +165,7 @@ function calculateGroceriesAndCost(
     const packsNeeded = Math.max(1, Math.ceil(roundedQty / (ing.packSize || 1)));
     const matchedCatalog = findMatchingCatalogProduct(ing, catalogProducts);
 
-    const hasCatalogPrice =
-      matchedCatalog && Number(matchedCatalog.estimated_price) > 0;
+    const hasCatalogPrice = matchedCatalog && Number(matchedCatalog.estimated_price) > 0;
     const unitPackPrice = hasCatalogPrice
       ? Number(matchedCatalog.estimated_price)
       : ing.fallbackPackPrice;
@@ -205,27 +214,30 @@ function calculateGroceriesAndCost(
 
 export default function DapurCalendarPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
+  const [activeTab, setActiveTab] = useState<'menu' | 'stok'>('menu');
   const [weekOffset, setWeekOffset] = useState<number>(0);
-  const [mobileDayFilter, setMobileDayFilter] = useState<string>('all');
+  // Menampilkan 3 hari sekaligus (index awal 0..4 dari 7 hari)
+  const [dayWindowStart, setDayWindowStart] = useState<number>(0);
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [kitchenMonthlyLimit, setKitchenMonthlyLimit] = useState<number>(2000000);
 
+  // State Daftar Stok Dapur (terintegrasi dengan /belanja via pantrySync)
+  const [pantryItems, setPantryItems] = useState<PantryStockItem[]>([]);
+  const [stockFilter, setStockFilter] = useState<'all' | 'menipis_habis' | PantryStockItem['category']>('all');
+  const [newStockName, setNewStockName] = useState('');
+  const [newStockQty, setNewStockQty] = useState('');
+  const [newStockCat, setNewStockCat] = useState<PantryStockItem['category']>('pokok');
+  const [newStockStatus, setNewStockStatus] = useState<PantryStockItem['status']>('tersedia');
+
   // Preferensi Dapur Keluarga
   const [familyPortions, setFamilyPortions] = useState<number>(4);
-  const [selectedTastes, setSelectedTastes] = useState<TastePreference[]>([
-    'ramah_anak',
-    'tidak_pedas',
-  ]);
+  const [selectedTastes, setSelectedTastes] = useState<TastePreference[]>(['ramah_anak', 'tidak_pedas']);
   const [excludedKeywords, setExcludedKeywords] = useState<string>('');
-  const [selectedSlots, setSelectedSlots] = useState<MealSlot[]>([
-    'Sarapan',
-    'Makan Siang',
-    'Makan Malam',
-  ]);
+  const [selectedSlots, setSelectedSlots] = useState<MealSlot[]>(['Sarapan', 'Makan Siang', 'Makan Malam']);
   const [overwriteExisting, setOverwriteExisting] = useState<boolean>(false);
   const [excludeStaples, setExcludeStaples] = useState<boolean>(true);
 
-  // State Modal Generate Menu Pekanan + Draft Pratinjau Biaya
+  // State Modal Generate Menu Pekanan
   const [showGeneratorModal, setShowGeneratorModal] = useState<boolean>(false);
   const [previewDraftMeals, setPreviewDraftMeals] = useState<
     Array<{ dateStr: string; dayName: string; slot: MealSlot; recipe: MealRecipe }>
@@ -233,10 +245,9 @@ export default function DapurCalendarPage() {
   const [isGenerating, setIsGenerating] = useState<boolean>(false);
 
   // State Modal Rekap Belanja Bahan 1 Pekan
-  const [showWeeklyGroceriesModal, setShowWeeklyGroceriesModal] =
-    useState<boolean>(false);
+  const [showWeeklyGroceriesModal, setShowWeeklyGroceriesModal] = useState<boolean>(false);
 
-  // State Modal Tambah Menu Manual pada Tanggal Tertentu
+  // State Modal Tambah Menu Manual
   const [modalDate, setModalDate] = useState<string | null>(null);
   const [mealSlot, setMealSlot] = useState<MealSlot>('Makan Siang');
   const [dishName, setDishName] = useState('');
@@ -247,20 +258,32 @@ export default function DapurCalendarPage() {
   const startDate = weekDays[0].dateStr;
   const endDate = weekDays[6].dateStr;
 
+  const visibleDays = useMemo(
+    () => weekDays.slice(dayWindowStart, dayWindowStart + 3),
+    [weekDays, dayWindowStart]
+  );
+
+  // Otomatis posisikan tampilan 3 hari agar mencakup "Hari Ini" saat di pekan ini
+  useEffect(() => {
+    const todayIdx = weekDays.findIndex((d) => d.dateStr === todayStr);
+    if (todayIdx >= 0) {
+      setDayWindowStart(Math.min(4, Math.max(0, todayIdx)));
+    } else {
+      setDayWindowStart(0);
+    }
+  }, [weekOffset, weekDays, todayStr]);
+
   useEffect(() => {
     const raw = localStorage.getItem('sakeena_member_profile');
     if (!raw) return;
     const parsed: MemberProfile = JSON.parse(raw);
     setProfile(parsed);
 
-    const savedLimits = localStorage.getItem(
-      `sakeena_pocket_limits_${parsed.familyId}`
-    );
+    const savedLimits = localStorage.getItem(`sakeena_pocket_limits_${parsed.familyId}`);
     if (savedLimits) {
       const limitsMap = JSON.parse(savedLimits);
       const defaultDapur =
-        DEFAULT_BUDGET_POCKETS.find((p) => p.key === 'dapur')?.defaultLimit ||
-        2000000;
+        DEFAULT_BUDGET_POCKETS.find((p) => p.key === 'dapur')?.defaultLimit || 2000000;
       setKitchenMonthlyLimit(limitsMap.dapur ?? defaultDapur);
     }
 
@@ -270,15 +293,26 @@ export default function DapurCalendarPage() {
         const p = JSON.parse(savedPref);
         if (p.familyPortions) setFamilyPortions(p.familyPortions);
         if (Array.isArray(p.selectedTastes)) setSelectedTastes(p.selectedTastes);
-        if (typeof p.excludedKeywords === 'string')
-          setExcludedKeywords(p.excludedKeywords);
-        if (Array.isArray(p.selectedSlots) && p.selectedSlots.length > 0)
-          setSelectedSlots(p.selectedSlots);
-      } catch {
-        // Abaikan
-      }
+        if (typeof p.excludedKeywords === 'string') setExcludedKeywords(p.excludedKeywords);
+        if (Array.isArray(p.selectedSlots) && p.selectedSlots.length > 0) setSelectedSlots(p.selectedSlots);
+      } catch {}
+    }
+
+    const savedStock = readPantryStock(parsed.familyId);
+    if (savedStock.length > 0) {
+      setPantryItems(savedStock);
+    } else {
+      setPantryItems(DEFAULT_PANTRY_STOCK);
+      savePantryStock(parsed.familyId, DEFAULT_PANTRY_STOCK);
     }
   }, []);
+
+  const persistPantry = (next: PantryStockItem[]) => {
+    setPantryItems(next);
+    if (profile) {
+      savePantryStock(profile.familyId, next);
+    }
+  };
 
   const familyId = profile?.familyId || '';
 
@@ -328,24 +362,71 @@ export default function DapurCalendarPage() {
     []
   );
 
+  const purchasedKitchenItems = useLiveQuery(
+    async () => {
+      if (!familyId) return [];
+      return await localDB.shopping_items
+        .where('family_id')
+        .equals(familyId)
+        .filter(
+          (item) =>
+            !item.deleted_at &&
+            item.category === 'dapur' &&
+            item.status === 'purchased'
+        )
+        .toArray();
+    },
+    [familyId],
+    []
+  );
+
   const triggerToast = (message: string) => {
     setAddedFeedback(message);
     setTimeout(() => setAddedFeedback(null), 2600);
   };
 
+  const handleSyncPurchasedToPantry = () => {
+    if (!profile || purchasedKitchenItems.length === 0) {
+      triggerToast('Belum ada riwayat pembelian dapur untuk ditarik');
+      return;
+    }
+    for (const item of purchasedKitchenItems) {
+      upsertPurchasedItemToPantry(
+        profile.familyId,
+        item.item_name,
+        item.quantity,
+        item.unit
+      );
+    }
+    setPantryItems(readPantryStock(profile.familyId));
+    triggerToast(`${purchasedKitchenItems.length} item belanja dapur disinkronkan ke stok`);
+  };
+
+  const handlePrev3Days = () => {
+    if (dayWindowStart > 0) {
+      setDayWindowStart((s) => Math.max(0, s - 1));
+    } else {
+      setWeekOffset((w) => w - 1);
+      setDayWindowStart(4);
+    }
+  };
+
+  const handleNext3Days = () => {
+    if (dayWindowStart < 4) {
+      setDayWindowStart((s) => Math.min(4, s + 1));
+    } else {
+      setWeekOffset((w) => w + 1);
+      setDayWindowStart(0);
+    }
+  };
+
   const parseMealTitle = (rawTitle: string) => {
     const slotMatch = rawTitle.match(/^\[(Sarapan|Makan Siang|Makan Malam)\]\s*/);
     const slot = (slotMatch?.[1] as MealSlot) || 'Makan Siang';
-    const withoutSlot = rawTitle.replace(
-      /^\[(Sarapan|Makan Siang|Makan Malam)\]\s*/,
-      ''
-    );
+    const withoutSlot = rawTitle.replace(/^\[(Sarapan|Makan Siang|Makan Malam)\]\s*/, '');
     const [dish, ingredientsPart] = withoutSlot.split('| Bahan:');
     const ingredients = ingredientsPart
-      ? ingredientsPart
-          .split(',')
-          .map((i) => i.trim())
-          .filter(Boolean)
+      ? ingredientsPart.split(',').map((i) => i.trim()).filter(Boolean)
       : [];
 
     return { slot, dish: dish.trim(), ingredients };
@@ -380,6 +461,56 @@ export default function DapurCalendarPage() {
     [filteredWeeklyGroceries]
   );
 
+  const lowStockCount = useMemo(
+    () => pantryItems.filter((i) => i.status === 'menipis' || i.status === 'habis').length,
+    [pantryItems]
+  );
+
+  const filteredPantryItems = useMemo(() => {
+    return pantryItems.filter((item) => {
+      if (stockFilter === 'all') return true;
+      if (stockFilter === 'menipis_habis')
+        return item.status === 'menipis' || item.status === 'habis';
+      return item.category === stockFilter;
+    });
+  }, [pantryItems, stockFilter]);
+
+  const handleAddPantryStock = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newStockName.trim()) return;
+    const item: PantryStockItem = {
+      id: uuidv4(),
+      name: newStockName.trim(),
+      qtyLabel: newStockQty.trim() || '1 porsi',
+      category: newStockCat,
+      status: newStockStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    persistPantry([item, ...pantryItems]);
+    setNewStockName('');
+    setNewStockQty('');
+    triggerToast(`"${item.name}" ditambahkan ke Stok Dapur`);
+  };
+
+  const handleCyclePantryStatus = (id: string) => {
+    const order: Record<PantryStockItem['status'], PantryStockItem['status']> = {
+      tersedia: 'menipis',
+      menipis: 'habis',
+      habis: 'tersedia',
+    };
+    const next = pantryItems.map((item) =>
+      item.id === id
+        ? { ...item, status: order[item.status], updatedAt: new Date().toISOString() }
+        : item
+    );
+    persistPantry(next);
+  };
+
+  const handleDeletePantryStock = (id: string) => {
+    persistPantry(pantryItems.filter((i) => i.id !== id));
+    triggerToast('Item dihapus dari Stok Dapur');
+  };
+
   const pickRecipeForSlot = (
     slot: MealSlot,
     usedRecipeIdsInWindow: string[]
@@ -389,15 +520,11 @@ export default function DapurCalendarPage() {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
 
-    let candidates = MEAL_RECIPES_DB.filter((r) =>
-      r.suitableSlots.includes(slot)
-    );
+    let candidates = MEAL_RECIPES_DB.filter((r) => r.suitableSlots.includes(slot));
 
     if (bannedWords.length > 0) {
       const safeCandidates = candidates.filter((r) => {
-        const haystack = `${r.name} ${r.ingredients
-          .map((i) => i.name)
-          .join(' ')}`.toLowerCase();
+        const haystack = `${r.name} ${r.ingredients.map((i) => i.name).join(' ')}`.toLowerCase();
         return !bannedWords.some((word) => haystack.includes(word));
       });
       if (safeCandidates.length > 0) candidates = safeCandidates;
@@ -416,86 +543,48 @@ export default function DapurCalendarPage() {
 
   const buildDraftPlan = () => {
     const recentIds: string[] = [];
-    const draft: Array<{
-      dateStr: string;
-      dayName: string;
-      slot: MealSlot;
-      recipe: MealRecipe;
-    }> = [];
+    const draft: Array<{ dateStr: string; dayName: string; slot: MealSlot; recipe: MealRecipe }> = [];
 
     for (const day of weekDays) {
       for (const slot of selectedSlots) {
         if (!overwriteExisting) {
           const alreadyHasSlot = weeklyMeals.some(
-            (m) =>
-              m.scheduled_date === day.dateStr &&
-              parseMealTitle(m.title).slot === slot
+            (m) => m.scheduled_date === day.dateStr && parseMealTitle(m.title).slot === slot
           );
           if (alreadyHasSlot) continue;
         }
         const chosen = pickRecipeForSlot(slot, recentIds.slice(-4));
         recentIds.push(chosen.id);
-        draft.push({
-          dateStr: day.dateStr,
-          dayName: day.dayName,
-          slot,
-          recipe: chosen,
-        });
+        draft.push({ dateStr: day.dateStr, dayName: day.dayName, slot, recipe: chosen });
       }
     }
     setPreviewDraftMeals(draft);
   };
 
   useEffect(() => {
-    if (showGeneratorModal) {
-      buildDraftPlan();
-    }
+    if (showGeneratorModal) buildDraftPlan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    showGeneratorModal,
-    selectedTastes,
-    excludedKeywords,
-    selectedSlots,
-    overwriteExisting,
-    weekOffset,
-  ]);
+  }, [showGeneratorModal, selectedTastes, excludedKeywords, selectedSlots, overwriteExisting, weekOffset]);
 
   const draftCostSummary = useMemo(() => {
     const groceries = calculateGroceriesAndCost(
-      previewDraftMeals.map((d) => ({
-        recipe: d.recipe,
-        portions: familyPortions,
-      })),
+      previewDraftMeals.map((d) => ({ recipe: d.recipe, portions: familyPortions })),
       [],
       catalogProducts
     );
-    const filtered = excludeStaples
-      ? groceries.filter((g) => !g.isStaple)
-      : groceries;
+    const filtered = excludeStaples ? groceries.filter((g) => !g.isStaple) : groceries;
     const totalCost = filtered.reduce((sum, item) => sum + item.estimatedCost, 0);
-    const catalogMatchedCount = filtered.filter(
-      (g) => g.priceSource === 'catalog'
-    ).length;
+    const catalogMatchedCount = filtered.filter((g) => g.priceSource === 'catalog').length;
 
-    return {
-      totalCost,
-      itemCount: filtered.length,
-      catalogMatchedCount,
-    };
+    return { totalCost, itemCount: filtered.length, catalogMatchedCount };
   }, [previewDraftMeals, familyPortions, catalogProducts, excludeStaples]);
 
-  const formatRecipeToActivityTitle = (
-    slot: MealSlot,
-    recipe: MealRecipe,
-    portions: number
-  ) => {
+  const formatRecipeToActivityTitle = (slot: MealSlot, recipe: MealRecipe, portions: number) => {
     const mainIngs = recipe.ingredients
       .filter((i) => !i.isStaple)
       .map((i) => `${i.name} ${Math.ceil(i.qtyPerPerson * portions)}${i.unit}`)
       .join(', ');
-    return mainIngs
-      ? `[${slot}] ${recipe.name} | Bahan: ${mainIngs}`
-      : `[${slot}] ${recipe.name}`;
+    return mainIngs ? `[${slot}] ${recipe.name} | Bahan: ${mainIngs}` : `[${slot}] ${recipe.name}`;
   };
 
   const handleSaveGeneratedWeeklyPlan = async (e: React.FormEvent) => {
@@ -507,12 +596,7 @@ export default function DapurCalendarPage() {
 
     localStorage.setItem(
       `sakeena_kitchen_pref_${profile.familyId}`,
-      JSON.stringify({
-        familyPortions,
-        selectedTastes,
-        excludedKeywords,
-        selectedSlots,
-      })
+      JSON.stringify({ familyPortions, selectedTastes, excludedKeywords, selectedSlots })
     );
 
     if (overwriteExisting && weeklyMeals.length > 0) {
@@ -546,11 +630,7 @@ export default function DapurCalendarPage() {
     setShowGeneratorModal(false);
 
     if (previewDraftMeals.length > 0) {
-      triggerToast(
-        `${previewDraftMeals.length} menu tersusun (~Rp ${draftCostSummary.totalCost.toLocaleString(
-          'id-ID'
-        )})`
-      );
+      triggerToast(`${previewDraftMeals.length} menu tersusun (~Rp ${draftCostSummary.totalCost.toLocaleString('id-ID')})`);
       setShowWeeklyGroceriesModal(true);
     } else {
       triggerToast('Semua slot sudah terisi. Centang opsi ganti jika ingin acak ulang.');
@@ -560,13 +640,8 @@ export default function DapurCalendarPage() {
   const handleSwapSingleMeal = async (meal: LocalFamilyActivity) => {
     if (!profile) return;
     const parsed = parseMealTitle(meal.title);
-    const currentRecipe = MEAL_RECIPES_DB.find(
-      (r) => r.name.toLowerCase() === parsed.dish.toLowerCase()
-    );
-    const nextRecipe = pickRecipeForSlot(
-      parsed.slot,
-      currentRecipe ? [currentRecipe.id] : []
-    );
+    const currentRecipe = MEAL_RECIPES_DB.find((r) => r.name.toLowerCase() === parsed.dish.toLowerCase());
+    const nextRecipe = pickRecipeForSlot(parsed.slot, currentRecipe ? [currentRecipe.id] : []);
 
     await localDB.family_activities.update(meal.id, {
       title: formatRecipeToActivityTitle(parsed.slot, nextRecipe, familyPortions),
@@ -590,8 +665,7 @@ export default function DapurCalendarPage() {
       unit: item.matchedCatalog?.default_unit || 'pak',
       estimated_price: item.unitPackPrice,
       status: profile.role === 'kid' ? 'requested' : 'approved',
-      marketplace_keyword:
-        item.matchedCatalog?.shopee_keyword || sanitizeShopeeKeyword(item.name),
+      marketplace_keyword: item.matchedCatalog?.shopee_keyword || sanitizeShopeeKeyword(item.name),
       affiliate_url: item.matchedCatalog?.shopee_affiliate_url || undefined,
       is_restock_routine: false,
       updated_at: new Date().toISOString(),
@@ -600,11 +674,7 @@ export default function DapurCalendarPage() {
     });
 
     syncEngine.syncAll(profile.familyId);
-    triggerToast(
-      `"${item.name}" (~Rp ${item.estimatedCost.toLocaleString(
-        'id-ID'
-      )}) masuk Keranjang`
-    );
+    triggerToast(`"${item.name}" (~Rp ${item.estimatedCost.toLocaleString('id-ID')}) masuk Keranjang`);
   };
 
   const pushRawIngredientToCart = async (rawIngredient: string) => {
@@ -626,8 +696,7 @@ export default function DapurCalendarPage() {
       unit: matchedCatalog?.default_unit || 'pcs',
       estimated_price: Number(matchedCatalog?.estimated_price || 0),
       status: profile.role === 'kid' ? 'requested' : 'approved',
-      marketplace_keyword:
-        matchedCatalog?.shopee_keyword || sanitizeShopeeKeyword(cleanName),
+      marketplace_keyword: matchedCatalog?.shopee_keyword || sanitizeShopeeKeyword(cleanName),
       affiliate_url: matchedCatalog?.shopee_affiliate_url || undefined,
       is_restock_routine: false,
       updated_at: new Date().toISOString(),
@@ -663,8 +732,7 @@ export default function DapurCalendarPage() {
         unit: item.matchedCatalog?.default_unit || 'pak',
         estimated_price: item.unitPackPrice,
         status: profile.role === 'kid' ? 'requested' : 'approved',
-        marketplace_keyword:
-          item.matchedCatalog?.shopee_keyword || sanitizeShopeeKeyword(item.name),
+        marketplace_keyword: item.matchedCatalog?.shopee_keyword || sanitizeShopeeKeyword(item.name),
         affiliate_url: item.matchedCatalog?.shopee_affiliate_url || undefined,
         is_restock_routine: false,
         updated_at: now,
@@ -678,9 +746,7 @@ export default function DapurCalendarPage() {
     setShowWeeklyGroceriesModal(false);
     triggerToast(
       addedCount > 0
-        ? `${addedCount} bahan (~Rp ${weeklyTotalEstimatedCost.toLocaleString(
-            'id-ID'
-          )}) masuk Keranjang`
+        ? `${addedCount} bahan (~Rp ${weeklyTotalEstimatedCost.toLocaleString('id-ID')}) masuk Keranjang`
         : 'Semua bahan sudah ada di Keranjang Belanja'
     );
   };
@@ -725,11 +791,7 @@ export default function DapurCalendarPage() {
     });
 
     if (missingIngredients.trim()) {
-      const items = missingIngredients
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
+      const items = missingIngredients.split(',').map((s) => s.trim()).filter(Boolean);
       for (const item of items) {
         await pushRawIngredientToCart(item);
       }
@@ -786,7 +848,7 @@ export default function DapurCalendarPage() {
   const weeklyBudgetTarget = Math.round(kitchenMonthlyLimit / 4);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-7xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {/* Notifikasi Toast */}
       {addedFeedback && (
         <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
@@ -800,10 +862,10 @@ export default function DapurCalendarPage() {
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div>
             <p className="text-xs font-normal text-white/80">
-              Perencana Dapur & Estimasi Belanja
+              Perencana Dapur, Stok Bahan & Estimasi Belanja
             </p>
-            <h1 className="mt-1 text-xl sm:text-2xl font-medium text-white tracking-tight">
-              Meal Plan Mingguan
+            <h1 className="mt-1 text-xl sm:text-2xl font-semibold text-white tracking-tight">
+              Dapur & Meal Plan Mingguan
             </h1>
             <div className="text-xs sm:text-sm font-normal text-white/85 mt-1.5 flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1">
@@ -825,21 +887,31 @@ export default function DapurCalendarPage() {
                     className="inline-flex items-center gap-1 font-medium text-white bg-white/15 hover:bg-white/25 px-2.5 py-0.5 rounded-lg border border-white/15 transition-colors cursor-pointer"
                   >
                     <Wallet className="h-3 w-3 text-emerald-200" />
-                    <span>
-                      Est. Rp {weeklyTotalEstimatedCost.toLocaleString('id-ID')}
-                    </span>
+                    <span>Est. Rp {weeklyTotalEstimatedCost.toLocaleString('id-ID')}</span>
+                  </button>
+                </>
+              )}
+              {lowStockCount > 0 && (
+                <>
+                  <span className="text-white/40">•</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('stok')}
+                    className="inline-flex items-center gap-1 font-medium text-amber-100 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-0.5 rounded-lg border border-amber-200/30 transition-colors cursor-pointer"
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    <span>{lowStockCount} stok menipis</span>
                   </button>
                 </>
               )}
             </div>
           </div>
 
-          {/* Kontrol Navigasi Pekan & Aksi Otomatis */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowGeneratorModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2.5 text-xs font-medium shadow-2xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-2xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2.5 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
             >
               <Wand2 className="h-3.5 w-3.5" />
               <span>Generate Menu</span>
@@ -870,9 +942,7 @@ export default function DapurCalendarPage() {
                 type="button"
                 onClick={() => setWeekOffset(0)}
                 className={`px-2.5 py-1 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                  weekOffset === 0
-                    ? 'bg-white text-[#2F5249]'
-                    : 'text-white hover:bg-white/15'
+                  weekOffset === 0 ? 'bg-white text-[#2F5249]' : 'text-white hover:bg-white/15'
                 }`}
               >
                 Pekan Ini
@@ -891,201 +961,558 @@ export default function DapurCalendarPage() {
         </div>
       </section>
 
-      {/* FILTER HARI CEPAT KHUSUS MOBILE (Agar layar HP ringkas & fokus) */}
-      <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1">
-        <button
-          type="button"
-          onClick={() => setMobileDayFilter('all')}
-          className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-            mobileDayFilter === 'all'
-              ? 'bg-[#3B665A] text-white'
-              : 'bg-white text-stone-600 border border-stone-200/80'
-          }`}
-        >
-          Semua Hari
-        </button>
-        {weekDays.map((d) => {
-          const count = weeklyMeals.filter((m) => m.scheduled_date === d.dateStr).length;
-          const active = mobileDayFilter === d.dateStr;
-          return (
-            <button
-              key={d.dateStr}
-              type="button"
-              onClick={() =>
-                setMobileDayFilter((prev) => (prev === d.dateStr ? 'all' : d.dateStr))
-              }
-              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                active
-                  ? 'bg-[#3B665A] text-white'
-                  : 'bg-white text-stone-600 border border-stone-200/80'
-              }`}
-            >
-              <span>{d.shortName}</span>
-              {count > 0 && (
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    active ? 'bg-white' : 'bg-[#4D7C72]'
-                  }`}
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 2. GRID KALENDER 7 HARI (Senin - Minggu) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-7 gap-3">
-        {weekDays
-          .filter((day) => mobileDayFilter === 'all' || day.dateStr === mobileDayFilter)
-          .map((day) => {
-            const isToday = day.dateStr === todayStr;
-            const dayMeals = weeklyMeals
-              .filter((m) => m.scheduled_date === day.dateStr)
-              .sort((a, b) => {
-                const order = { Sarapan: 1, 'Makan Siang': 2, 'Makan Malam': 3 };
-                return (
-                  order[parseMealTitle(a.title).slot] -
-                  order[parseMealTitle(b.title).slot]
-                );
-              });
-
-            return (
-              <div
-                key={day.dateStr}
-                className={`flex flex-col rounded-[22px] border transition-colors min-h-[160px] lg:min-h-[230px] ${
-                  isToday
-                    ? 'bg-white border-[#4D7C72] ring-2 ring-[#4D7C72]/15'
-                    : 'bg-white border-stone-200/75'
+      {/* SWITCHER UTAMA: MENU MASAK SEPEKAN VS DAFTAR STOK DAPUR */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-1 rounded-2xl bg-white p-1 border border-stone-200/80 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => setActiveTab('menu')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'menu'
+                ? 'bg-[#3B665A] text-white'
+                : 'text-stone-600 hover:bg-stone-50'
+            }`}
+          >
+            <CalendarDays className="h-3.5 w-3.5" />
+            <span>Menu Masak Sepekan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('stok')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'stok'
+                ? 'bg-[#3B665A] text-white'
+                : 'text-stone-600 hover:bg-stone-50'
+            }`}
+          >
+            <Boxes className="h-3.5 w-3.5" />
+            <span>Daftar Stok Dapur ({pantryItems.length})</span>
+            {lowStockCount > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                  activeTab === 'stok'
+                    ? 'bg-amber-300 text-stone-900'
+                    : 'bg-amber-100 text-amber-800'
                 }`}
               >
-                {/* Header Kolom Hari */}
-                <div
-                  className={`flex items-center justify-between px-3.5 py-2.5 border-b rounded-t-[21px] ${
-                    isToday
-                      ? 'bg-[#3B665A] text-white border-[#3B665A]'
-                      : 'bg-[#F8F7F4] text-stone-800 border-stone-100'
-                  }`}
-                >
-                  <div>
-                    <p className="text-xs font-semibold leading-tight">{day.dayName}</p>
-                    <p
-                      className={`text-[11px] font-normal ${
-                        isToday ? 'text-white/80' : 'text-stone-500'
-                      }`}
-                    >
-                      {day.dayNumber} {day.monthShort}
-                    </p>
-                  </div>
+                {lowStockCount}
+              </span>
+            )}
+          </button>
+        </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openAddModal(day.dateStr)}
-                    title={`Tambah menu hari ${day.dayName}`}
-                    className={`flex h-7 w-7 items-center justify-center rounded-xl transition-colors cursor-pointer ${
-                      isToday
-                        ? 'bg-white/20 text-white hover:bg-white/30'
-                        : 'bg-white border border-stone-200/80 text-stone-600 hover:border-[#4D7C72] hover:text-[#3B665A]'
+        <Link
+          href="/belanja"
+          className="inline-flex items-center gap-2 rounded-2xl bg-white border border-stone-200/80 hover:border-[#3B665A] px-4 py-2 text-xs font-semibold text-[#2F5249] transition-colors"
+        >
+          <ShoppingCart className="h-3.5 w-3.5 text-[#3B665A]" />
+          <span>Antrean Belanja Dapur ({activeKitchenCart.length})</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      </div>
+
+      {/* TAB 1: MENU MASAK (TAMPILAN 3 HARI + PREV/NEXT) */}
+      {activeTab === 'menu' && (
+        <div className="space-y-4">
+          {/* Bar Navigasi Prev / Next Per 3 Hari */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white border border-stone-200/80 px-4 py-3 shadow-2xs">
+            <button
+              type="button"
+              onClick={handlePrev3Days}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-[#F8F7F4] hover:bg-[#EBF3EF] hover:border-[#8AB0A2] hover:text-[#2F5249] px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Prev</span>
+            </button>
+
+            <div className="text-center">
+              <p className="text-xs sm:text-sm font-semibold text-stone-800">
+                {visibleDays[0]?.dayName}, {visibleDays[0]?.dayNumber} {visibleDays[0]?.monthShort} –{' '}
+                {visibleDays[visibleDays.length - 1]?.dayName}, {visibleDays[visibleDays.length - 1]?.dayNumber}{' '}
+                {visibleDays[visibleDays.length - 1]?.monthShort}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleNext3Days}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-[#F8F7F4] hover:bg-[#EBF3EF] hover:border-[#8AB0A2] hover:text-[#2F5249] px-3 py-1.5 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+              >
+                <span>Next</span>
+                <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* TAMPILAN DESKTOP LEGA: MATRIKS 3 HARI × WAKTU MAKAN */}
+          <div className="hidden lg:block rounded-[26px] bg-white border border-stone-200/80 overflow-hidden shadow-2xs">
+            <div className="grid grid-cols-[140px_repeat(3,minmax(0,1fr))] border-b border-stone-200/80 bg-[#F8F7F4]">
+              <div className="px-5 py-4 flex items-center text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                Waktu Makan
+              </div>
+              {visibleDays.map((day) => {
+                const isToday = day.dateStr === todayStr;
+                return (
+                  <div
+                    key={day.dateStr}
+                    className={`px-5 py-3.5 border-l border-stone-200/70 flex items-center justify-between ${
+                      isToday ? 'bg-[#3B665A] text-white' : 'text-stone-800'
                     }`}
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
+                    <div>
+                      <p className="text-sm font-semibold leading-tight">{day.dayName}</p>
+                      <p className={`text-xs mt-0.5 ${isToday ? 'text-emerald-100' : 'text-stone-500'}`}>
+                        {day.dayNumber} {day.monthShort}
+                      </p>
+                    </div>
+                    {isToday && (
+                      <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-semibold">
+                        Hari Ini
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {MEAL_SLOTS.map((slot, slotIdx) => (
+              <div
+                key={slot}
+                className={`grid grid-cols-[140px_repeat(3,minmax(0,1fr))] ${
+                  slotIdx < MEAL_SLOTS.length - 1 ? 'border-b border-stone-100' : ''
+                }`}
+              >
+                <div className="px-5 py-5 bg-[#FCFBF9] flex flex-col justify-start">
+                  <span
+                    className={`inline-flex self-start rounded-full px-3 py-1 text-xs font-semibold ${slotBadgeColor(
+                      slot
+                    )}`}
+                  >
+                    {slot}
+                  </span>
                 </div>
 
-                {/* Isi Kartu Menu pada Hari Tersebut */}
-                <div className="flex-1 p-2.5 space-y-2">
-                  {dayMeals.length === 0 ? (
+                {visibleDays.map((day) => {
+                  const isToday = day.dateStr === todayStr;
+                  const slotMeals = weeklyMeals.filter(
+                    (m) => m.scheduled_date === day.dateStr && parseMealTitle(m.title).slot === slot
+                  );
+
+                  return (
+                    <div
+                      key={`${slot}-${day.dateStr}`}
+                      className={`p-4 border-l border-stone-100 min-h-[140px] flex flex-col gap-2.5 ${
+                        isToday ? 'bg-[#F4F8F6]/50' : 'bg-white'
+                      }`}
+                    >
+                      {slotMeals.map((meal) => {
+                        const parsed = parseMealTitle(meal.title);
+                        return (
+                          <div
+                            key={meal.id}
+                            className="group rounded-2xl bg-[#F8F7F4] hover:bg-[#F3F7F5] border border-stone-200/70 hover:border-[#8AB0A2] p-3.5 space-y-2 transition-colors"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCooked(meal)}
+                                className="flex items-start gap-2 text-left cursor-pointer"
+                              >
+                                {meal.is_completed ? (
+                                  <CheckCircle2 className="h-4 w-4 text-[#3B665A] shrink-0 mt-0.5" />
+                                ) : (
+                                  <Circle className="h-4 w-4 text-stone-300 shrink-0 mt-0.5" />
+                                )}
+                                <span
+                                  className={`text-sm font-semibold leading-snug ${
+                                    meal.is_completed ? 'line-through text-stone-400' : 'text-stone-800'
+                                  }`}
+                                >
+                                  {parsed.dish}
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSwapSingleMeal(meal)}
+                                  title="Acak ganti menu"
+                                  className="p-1.5 rounded-lg text-stone-400 hover:text-[#3B665A] hover:bg-white cursor-pointer"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMeal(meal.id)}
+                                  title="Hapus menu"
+                                  className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-white cursor-pointer"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {parsed.ingredients.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                {parsed.ingredients.map((ing, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    onClick={() => pushRawIngredientToCart(ing)}
+                                    title={`Tambah ${ing} ke keranjang`}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-stone-200/80 px-2 py-1 text-[11px] text-stone-600 hover:border-[#4D7C72] hover:text-[#3B665A] cursor-pointer"
+                                  >
+                                    <ShoppingCart className="h-3 w-3 text-[#3B665A]" />
+                                    <span>{ing}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={() => openAddModal(day.dateStr, slot)}
+                        className={`mt-auto w-full rounded-xl border border-dashed py-2 text-xs font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                          slotMeals.length === 0
+                            ? 'h-full min-h-[88px] border-stone-200 text-stone-400 hover:border-[#4D7C72] hover:text-[#3B665A] hover:bg-[#F3F7F5]/60'
+                            : 'border-transparent text-stone-400 hover:border-stone-300 hover:text-[#3B665A] hover:bg-stone-50'
+                        }`}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Tambah Menu</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          {/* TAMPILAN MOBILE / TABLET: 3 KARTU HARI YANG SAMA */}
+          <div className="lg:hidden grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            {visibleDays.map((day) => {
+              const isToday = day.dateStr === todayStr;
+              const dayMeals = weeklyMeals
+                .filter((m) => m.scheduled_date === day.dateStr)
+                .sort((a, b) => {
+                  const order = { Sarapan: 1, 'Makan Siang': 2, 'Makan Malam': 3 };
+                  return order[parseMealTitle(a.title).slot] - order[parseMealTitle(b.title).slot];
+                });
+
+              return (
+                <div
+                  key={day.dateStr}
+                  className={`flex flex-col rounded-[22px] border transition-colors ${
+                    isToday ? 'bg-white border-[#4D7C72] ring-2 ring-[#4D7C72]/15' : 'bg-white border-stone-200/75'
+                  }`}
+                >
+                  <div
+                    className={`flex items-center justify-between px-4 py-3 border-b rounded-t-[21px] ${
+                      isToday ? 'bg-[#3B665A] text-white border-[#3B665A]' : 'bg-[#F8F7F4] text-stone-800 border-stone-100'
+                    }`}
+                  >
+                    <div>
+                      <p className="text-sm font-semibold leading-tight">{day.dayName}</p>
+                      <p className={`text-xs font-normal ${isToday ? 'text-white/80' : 'text-stone-500'}`}>
+                        {day.dayNumber} {day.monthShort}
+                      </p>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => openAddModal(day.dateStr)}
-                      className="w-full h-full min-h-[96px] lg:min-h-[140px] rounded-2xl border border-dashed border-stone-200/90 flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-[#3B665A] hover:border-[#8AB0A2] hover:bg-[#F3F7F5]/60 transition-colors cursor-pointer p-2"
+                      className={`flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                        isToday
+                          ? 'bg-white/20 text-white hover:bg-white/30'
+                          : 'bg-white border border-stone-200/80 text-stone-600'
+                      }`}
                     >
                       <Plus className="h-4 w-4" />
-                      <span className="text-[11px] font-normal">Isi Menu</span>
                     </button>
-                  ) : (
-                    dayMeals.map((meal) => {
-                      const parsed = parseMealTitle(meal.title);
-                      return (
-                        <div
-                          key={meal.id}
-                          className="rounded-2xl bg-[#F8F7F4] p-2.5 border border-stone-200/60 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[9px] font-medium ${slotBadgeColor(
-                                parsed.slot
-                              )}`}
-                            >
-                              {parsed.slot}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleSwapSingleMeal(meal)}
-                                className="text-stone-400 hover:text-[#3B665A] cursor-pointer p-0.5"
-                                title="Acak ganti menu lain"
+                  </div>
+
+                  <div className="p-3 space-y-2.5">
+                    {dayMeals.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => openAddModal(day.dateStr)}
+                        className="w-full min-h-[88px] rounded-2xl border border-dashed border-stone-200/90 flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-[#3B665A] cursor-pointer p-2"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span className="text-xs">Isi Menu</span>
+                      </button>
+                    ) : (
+                      dayMeals.map((meal) => {
+                        const parsed = parseMealTitle(meal.title);
+                        return (
+                          <div
+                            key={meal.id}
+                            className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60 space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-medium ${slotBadgeColor(
+                                  parsed.slot
+                                )}`}
                               >
-                                <RefreshCw className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteMeal(meal.id)}
-                                className="text-stone-400 hover:text-rose-600 cursor-pointer p-0.5"
-                                title="Hapus"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
+                                {parsed.slot}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSwapSingleMeal(meal)}
+                                  className="text-stone-400 hover:text-[#3B665A] cursor-pointer p-1"
+                                >
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteMeal(meal.id)}
+                                  className="text-stone-400 hover:text-rose-600 cursor-pointer p-1"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
                             </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleToggleCooked(meal)}
+                              className="flex items-start gap-2 text-left w-full cursor-pointer"
+                            >
+                              {meal.is_completed ? (
+                                <CheckCircle2 className="h-4 w-4 text-[#3B665A] shrink-0 mt-0.5" />
+                              ) : (
+                                <Circle className="h-4 w-4 text-stone-300 shrink-0 mt-0.5" />
+                              )}
+                              <span
+                                className={`text-xs sm:text-sm font-medium leading-snug ${
+                                  meal.is_completed ? 'line-through text-stone-400' : 'text-stone-800'
+                                }`}
+                              >
+                                {parsed.dish}
+                              </span>
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: DAFTAR STOK DAPUR (PANTRY) */}
+      {activeTab === 'stok' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Kolom Kiri: Form Tambah Stok */}
+          <form
+            onSubmit={handleAddPantryStock}
+            className="lg:col-span-4 rounded-[26px] bg-white p-5 border border-stone-200/80 space-y-3.5 lg:sticky lg:top-6"
+          >
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
+                <Plus className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-stone-800">Tambah Stok Dapur</h2>
+                <p className="text-[11px] text-stone-500">Pantau ketersediaan bahan di rumah</p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                Nama Bahan
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Misal: Ayam Fillet, Santan, Cabai Rawit"
+                value={newStockName}
+                onChange={(e) => setNewStockName(e.target.value)}
+                className="w-full rounded-xl bg-[#F8F7F4] border border-stone-200 px-3.5 py-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                  Jumlah / Ukuran
+                </label>
+                <input
+                  type="text"
+                  placeholder="Misal: 500 gr"
+                  value={newStockQty}
+                  onChange={(e) => setNewStockQty(e.target.value)}
+                  className="w-full rounded-xl bg-[#F8F7F4] border border-stone-200 px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                  Status
+                </label>
+                <select
+                  value={newStockStatus}
+                  onChange={(e) => setNewStockStatus(e.target.value as PantryStockItem['status'])}
+                  className="w-full rounded-xl bg-[#F8F7F4] border border-stone-200 px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+                >
+                  <option value="tersedia">Tersedia</option>
+                  <option value="menipis">Menipis</option>
+                  <option value="habis">Habis</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
+                Kategori Bahan
+              </label>
+              <select
+                value={newStockCat}
+                onChange={(e) => setNewStockCat(e.target.value as PantryStockItem['category'])}
+                className="w-full rounded-xl bg-[#F8F7F4] border border-stone-200 px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+              >
+                {(Object.keys(PANTRY_CATEGORY_LABELS) as PantryStockItem['category'][]).map((k) => (
+                  <option key={k} value={k}>
+                    {PANTRY_CATEGORY_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full rounded-xl bg-[#3B665A] hover:bg-[#31554B] py-2.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+            >
+              Simpan ke Daftar Stok
+            </button>
+          </form>
+
+          {/* Kolom Kanan: Daftar Stok + Filter + Tarik Riwayat */}
+          <div className="lg:col-span-8 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {[
+                  { key: 'all', label: `Semua (${pantryItems.length})` },
+                  { key: 'menipis_habis', label: `Menipis / Habis (${lowStockCount})` },
+                  ...(Object.keys(PANTRY_CATEGORY_LABELS) as PantryStockItem['category'][]).map(
+                    (k) => ({ key: k, label: PANTRY_CATEGORY_LABELS[k] })
+                  ),
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setStockFilter(f.key as typeof stockFilter)}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      stockFilter === f.key
+                        ? 'bg-[#3B665A] text-white'
+                        : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-50'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {purchasedKitchenItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleSyncPurchasedToPantry}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] hover:bg-[#DCE9E3] text-[#2F5249] px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Tarik Riwayat ({purchasedKitchenItems.length})</span>
+                </button>
+              )}
+            </div>
+
+            <div className="rounded-[26px] bg-white border border-stone-200/80 p-4 sm:p-5">
+              {filteredPantryItems.length === 0 ? (
+                <p className="text-xs text-stone-400 text-center py-8">
+                  Tidak ada item stok pada filter ini.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {filteredPantryItems.map((item) => {
+                    const statusBadge =
+                      item.status === 'tersedia'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
+                        : item.status === 'menipis'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200/70'
+                        : 'bg-rose-50 text-rose-700 border-rose-200/70';
+
+                    const inCart = activeKitchenCart.some(
+                      (c) => c.item_name.toLowerCase() === item.name.toLowerCase()
+                    );
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-2xl bg-[#F8F7F4] border border-stone-200/70 p-3.5 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs sm:text-sm font-semibold text-stone-800">
+                              {item.name}
+                            </p>
+                            <p className="text-[11px] text-stone-500 mt-0.5">
+                              {item.qtyLabel} • {PANTRY_CATEGORY_LABELS[item.category]}
+                            </p>
                           </div>
 
                           <button
                             type="button"
-                            onClick={() => handleToggleCooked(meal)}
-                            className="flex items-start gap-1.5 text-left w-full cursor-pointer"
+                            onClick={() => handleDeletePantryStock(item.id)}
+                            className="p-1 text-stone-300 hover:text-rose-600 cursor-pointer"
+                            title="Hapus stok"
                           >
-                            {meal.is_completed ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-[#3B665A] shrink-0 mt-0.5" />
-                            ) : (
-                              <Circle className="h-3.5 w-3.5 text-stone-300 shrink-0 mt-0.5" />
-                            )}
-                            <span
-                              className={`text-xs font-medium leading-snug ${
-                                meal.is_completed
-                                  ? 'line-through text-stone-400'
-                                  : 'text-stone-800'
-                              }`}
-                            >
-                              {parsed.dish}
-                            </span>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleCyclePantryStatus(item.id)}
+                            title="Ketuk untuk ubah status (Tersedia → Menipis → Habis)"
+                            className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold capitalize cursor-pointer ${statusBadge}`}
+                          >
+                            {item.status}
                           </button>
 
-                          {parsed.ingredients.length > 0 && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {parsed.ingredients.slice(0, 3).map((ing, idx) => (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() => pushRawIngredientToCart(ing)}
-                                  title="Masukkan ke keranjang belanja"
-                                  className="inline-flex items-center gap-0.5 rounded-lg bg-white border border-stone-200/80 px-1.5 py-0.5 text-[10px] font-normal text-stone-600 hover:border-[#4D7C72] hover:text-[#3B665A] cursor-pointer"
-                                >
-                                  <ShoppingCart className="h-2.5 w-2.5 text-[#3B665A]" />
-                                  <span className="truncate max-w-[95px]">{ing}</span>
-                                </button>
-                              ))}
-                            </div>
+                          {inCart ? (
+                            <span className="text-[10.5px] font-medium text-[#2F5249] bg-[#EBF3EF] px-2.5 py-1 rounded-lg">
+                              Di Keranjang
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => pushRawIngredientToCart(item.name)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-white border border-stone-200 hover:border-[#3B665A] px-2.5 py-1 text-[10.5px] font-semibold text-[#3B665A] cursor-pointer"
+                            >
+                              <ShoppingCart className="h-3 w-3" />
+                              <span>Restock</span>
+                            </button>
                           )}
                         </div>
-                      );
-                    })
-                  )}
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>
-            );
-          })}
-      </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
-      {/* 3. BAGIAN BAWAH: Restock Cepat Bahan Pokok & Antrean Belanja Dapur */}
+      {/* 3. BAGIAN BAWAH: Restock Cepat Bahan Pokok */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-1">
         <div className="lg:col-span-8 rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75">
           <div className="flex items-center gap-2 mb-1">
@@ -1137,7 +1564,7 @@ export default function DapurCalendarPage() {
               </span>
             </div>
             <p className="mt-2.5 text-xs font-normal text-white/80 leading-relaxed">
-              Siap belanja mingguan? Cek daftar belanja dan langsung checkout bahan dari kalender menu.
+              Siap belanja mingguan? Cek daftar belanja dan langsung checkout bahan dari kalender menu maupun stok dapur.
             </p>
           </div>
 
@@ -1151,7 +1578,7 @@ export default function DapurCalendarPage() {
         </div>
       </div>
 
-      {/* MODAL 1: GENERATE MENU PEKANAN + LIVE PREVIEW PERKIRAAN TOTAL BIAYA */}
+      {/* MODAL 1: GENERATE MENU PEKANAN */}
       {showGeneratorModal && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[90dvh] overflow-y-auto">
@@ -1179,7 +1606,6 @@ export default function DapurCalendarPage() {
             </div>
 
             <form onSubmit={handleSaveGeneratedWeeklyPlan} className="mt-4 space-y-4">
-              {/* Kartu Pratinjau Biaya Belanja Pekanan Real-Time */}
               <div className="rounded-2xl bg-[#F3F7F5] border border-[#CFE2DB] p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1206,18 +1632,14 @@ export default function DapurCalendarPage() {
                   </span>
                   <span
                     className={`font-medium ${
-                      draftCostSummary.totalCost <= weeklyBudgetTarget
-                        ? 'text-[#3B665A]'
-                        : 'text-rose-700'
+                      draftCostSummary.totalCost <= weeklyBudgetTarget ? 'text-[#3B665A]' : 'text-rose-700'
                     }`}
                   >
-                    Acuan pagu pekanan: Rp{' '}
-                    {weeklyBudgetTarget.toLocaleString('id-ID')}
+                    Acuan pagu pekanan: Rp {weeklyBudgetTarget.toLocaleString('id-ID')}
                   </span>
                 </div>
               </div>
 
-              {/* Jumlah Anggota Keluarga */}
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1.5">
                   Jumlah Anggota Keluarga (Untuk Kalkulasi Porsi)
@@ -1240,7 +1662,6 @@ export default function DapurCalendarPage() {
                 </div>
               </div>
 
-              {/* Waktu Makan yang Dijadwalkan */}
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1.5">
                   Waktu Makan yang Diisi
@@ -1266,39 +1687,33 @@ export default function DapurCalendarPage() {
                 </div>
               </div>
 
-              {/* Preferensi Selera & Gizi */}
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1.5">
                   Selera & Karakter Masakan Keluarga
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {(Object.keys(TASTE_PREFERENCE_LABELS) as TastePreference[]).map(
-                    (key) => {
-                      const info = TASTE_PREFERENCE_LABELS[key];
-                      const active = selectedTastes.includes(key);
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => toggleTastePref(key)}
-                          className={`p-2.5 rounded-2xl border text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#EBF3EF]/80 border-[#4D7C72] text-[#2F5249]'
-                              : 'bg-[#F8F7F4] border-stone-200/80 text-stone-600 hover:bg-stone-100'
-                          }`}
-                        >
-                          <p className="text-xs font-medium">{info.label}</p>
-                          <p className="text-[10px] font-normal text-stone-500 mt-0.5">
-                            {info.desc}
-                          </p>
-                        </button>
-                      );
-                    }
-                  )}
+                  {(Object.keys(TASTE_PREFERENCE_LABELS) as TastePreference[]).map((key) => {
+                    const info = TASTE_PREFERENCE_LABELS[key];
+                    const active = selectedTastes.includes(key);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => toggleTastePref(key)}
+                        className={`p-2.5 rounded-2xl border text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#EBF3EF]/80 border-[#4D7C72] text-[#2F5249]'
+                            : 'bg-[#F8F7F4] border-stone-200/80 text-stone-600 hover:bg-stone-100'
+                        }`}
+                      >
+                        <p className="text-xs font-medium">{info.label}</p>
+                        <p className="text-[10px] font-normal text-stone-500 mt-0.5">{info.desc}</p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Bahan Pantangan / Alergi */}
               <div>
                 <label className="block text-xs font-medium text-stone-700 mb-1">
                   Bahan Pantangan / Tidak Disukai (Opsional)
@@ -1312,7 +1727,6 @@ export default function DapurCalendarPage() {
                 />
               </div>
 
-              {/* Opsi Tambahan */}
               <div className="space-y-2 pt-1">
                 <label className="flex items-center gap-2 text-xs font-normal text-stone-600 cursor-pointer">
                   <input
@@ -1349,9 +1763,7 @@ export default function DapurCalendarPage() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-60"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>
-                    {isGenerating ? 'Menyusun...' : 'Terapkan Menu'}
-                  </span>
+                  <span>{isGenerating ? 'Menyusun...' : 'Terapkan Menu'}</span>
                 </button>
               </div>
             </form>
@@ -1404,9 +1816,7 @@ export default function DapurCalendarPage() {
                 </p>
               ) : (
                 filteredWeeklyGroceries.map((item, idx) => {
-                  const targetName = item.matchedCatalog
-                    ? item.matchedCatalog.name
-                    : item.name;
+                  const targetName = item.matchedCatalog ? item.matchedCatalog.name : item.name;
                   const inCart = activeKitchenCart.some(
                     (c) =>
                       c.item_name.toLowerCase() === targetName.toLowerCase() ||
@@ -1419,9 +1829,7 @@ export default function DapurCalendarPage() {
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="text-xs font-medium text-stone-800 truncate">
-                            {targetName}
-                          </p>
+                          <p className="text-xs font-medium text-stone-800 truncate">{targetName}</p>
                           {item.priceSource === 'catalog' && (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 text-amber-800 px-2 py-0.5 text-[9px] font-medium">
                               <Tag className="h-2.5 w-2.5" />
@@ -1471,8 +1879,7 @@ export default function DapurCalendarPage() {
               >
                 <ShoppingCart className="h-3.5 w-3.5" />
                 <span>
-                  Masukkan Semua (~Rp{' '}
-                  {weeklyTotalEstimatedCost.toLocaleString('id-ID')})
+                  Masukkan Semua (~Rp {weeklyTotalEstimatedCost.toLocaleString('id-ID')})
                 </span>
               </button>
             </div>
@@ -1480,7 +1887,7 @@ export default function DapurCalendarPage() {
         </div>
       )}
 
-      {/* MODAL 3: TAMBAH MENU MANUAL PADA TANGGAL TERPILIH */}
+      {/* MODAL 3: TAMBAH MENU MANUAL */}
       {modalDate && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[88dvh] overflow-y-auto">
@@ -1535,9 +1942,7 @@ export default function DapurCalendarPage() {
                   Pilih Cepat dari Katalog Resep ({familyPortions} Porsi)
                 </label>
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {MEAL_RECIPES_DB.filter((r) =>
-                    r.suitableSlots.includes(mealSlot)
-                  )
+                  {MEAL_RECIPES_DB.filter((r) => r.suitableSlots.includes(mealSlot))
                     .slice(0, 6)
                     .map((rec) => (
                       <button
@@ -1546,9 +1951,7 @@ export default function DapurCalendarPage() {
                         onClick={() => handleSelectRecipePreset(rec)}
                         className="shrink-0 rounded-2xl bg-[#F8F7F4] hover:bg-[#EBF3EF] border border-stone-200/80 hover:border-[#8AB0A2] px-3 py-1.5 text-left cursor-pointer"
                       >
-                        <p className="text-[11px] font-medium text-stone-800">
-                          {rec.name}
-                        </p>
+                        <p className="text-[11px] font-medium text-stone-800">{rec.name}</p>
                         <p className="text-[9px] font-normal text-stone-400 inline-flex items-center gap-1">
                           <Clock className="h-2.5 w-2.5" /> {rec.prepMinutes} mnt
                         </p>

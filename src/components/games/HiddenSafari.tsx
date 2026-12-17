@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Eye,
@@ -207,6 +207,41 @@ const SAFARI_SCENES: SafariScene[] = [
   },
 ];
 
+function playQuickChime(kind: 'found' | 'miss' | 'win') {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes =
+      kind === 'win'
+        ? [523.25, 659.25, 783.99, 1046.5]
+        : kind === 'found'
+        ? [587.33, 880]
+        : [260];
+
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = kind === 'miss' ? 'triangle' : 'sine';
+      const now = ctx.currentTime + idx * 0.08;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(kind === 'miss' ? 0.05 : 0.12, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    });
+  } catch {
+    // Abaikan jika audio diblokir browser
+  }
+}
+
 export default function HiddenSafari() {
   const [sceneIndex, setSceneIndex] = useState<number>(0);
   const [foundIds, setFoundIds] = useState<Record<string, boolean>>({});
@@ -218,11 +253,21 @@ export default function HiddenSafari() {
     x: number;
     y: number;
   } | null>(null);
+  const [lastFoundBadge, setLastFoundBadge] = useState<{
+    id: string;
+    name: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const badgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const currentScene = SAFARI_SCENES[sceneIndex];
 
   useEffect(() => {
-    return () => stopGameVoice();
+    return () => {
+      stopGameVoice();
+      if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current);
+    };
   }, []);
 
   const remainingTargets = useMemo(
@@ -248,6 +293,7 @@ export default function HiddenSafari() {
     setSceneIndex(idx);
     setFoundIds({});
     setShowHintPulse(false);
+    setLastFoundBadge(null);
     const first = SAFARI_SCENES[idx].targets[0];
     setActiveTargetId(first.id);
     speakIndonesianVoice(
@@ -260,6 +306,7 @@ export default function HiddenSafari() {
     stopGameVoice();
     setFoundIds({});
     setShowHintPulse(false);
+    setLastFoundBadge(null);
     const first = currentScene.targets[0];
     setActiveTargetId(first.id);
     playTargetPrompt(first);
@@ -272,14 +319,25 @@ export default function HiddenSafari() {
     setFoundIds(nextFound);
     setShowHintPulse(false);
 
+    setLastFoundBadge({
+      id: target.id,
+      name: target.name,
+      x: target.xPct,
+      y: target.yPct,
+    });
+    if (badgeTimerRef.current) clearTimeout(badgeTimerRef.current);
+    badgeTimerRef.current = setTimeout(() => setLastFoundBadge(null), 1200);
+
     const nextRemaining = currentScene.targets.filter((t) => !nextFound[t.id]);
 
     if (nextRemaining.length === 0) {
+      playQuickChime('win');
       speakIndonesianVoice(
         `Alhamdulillah, hebat sekali! Semua benda di ${currentScene.title} sudah ditemukan!`,
         'safari-selesai'
       );
     } else {
+      playQuickChime('found');
       const nextItem = nextRemaining[0];
       setActiveTargetId(nextItem.id);
       speakIndonesianVoice(
@@ -293,6 +351,7 @@ export default function HiddenSafari() {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
+    playQuickChime('miss');
     setWrongTapCoord({ x, y });
     setTimeout(() => setWrongTapCoord(null), 550);
   };
@@ -301,16 +360,16 @@ export default function HiddenSafari() {
   const isCompleted = foundCount === currentScene.targets.length;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4 antialiased">
-      {/* PEMILIH ADEGAN */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="inline-flex flex-wrap gap-1.5 rounded-2xl bg-white border border-stone-200/80 p-1">
+    <div className="flex-1 min-h-0 h-full w-full max-w-5xl mx-auto flex flex-col gap-2 antialiased overflow-hidden">
+      {/* BAR 1: PEMILIH ADEGAN & PROGRES */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex flex-wrap gap-1 rounded-2xl bg-white border border-stone-200/80 p-1">
           {SAFARI_SCENES.map((scene, idx) => (
             <button
               key={scene.id}
               type="button"
               onClick={() => handleSelectScene(idx)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`rounded-xl px-2.5 sm:px-3.5 py-1 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                 idx === sceneIndex
                   ? 'bg-[#2F574D] text-white'
                   : 'text-stone-600 hover:bg-stone-100'
@@ -321,64 +380,64 @@ export default function HiddenSafari() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="rounded-full bg-[#EBF3EF] text-[#23423A] px-3 py-1 text-xs font-bold">
-            Ditemukan: {foundCount}/{currentScene.targets.length}
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full bg-[#EBF3EF] text-[#23423A] px-2.5 py-1 text-[11px] font-bold">
+            {foundCount}/{currentScene.targets.length}
           </span>
 
           <button
             type="button"
             onClick={handleResetScene}
             title="Ulangi adegan"
-            className="p-2 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/80 text-stone-500 cursor-pointer"
+            className="p-1.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/80 text-stone-500 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
 
-      {/* BAR MISI / PETUNJUK SUARA AKTIF */}
-      <div className="rounded-[24px] bg-white border border-stone-200/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* BAR 2: MISI / PETUNJUK SUARA AKTIF */}
+      <div className="shrink-0 rounded-[20px] bg-white border border-stone-200/80 px-3 py-2 sm:px-4 sm:py-2.5 flex items-center justify-between gap-2">
         {isCompleted ? (
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 shrink-0">
-              <Sparkles className="h-5 w-5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700 shrink-0">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div>
-              <p className="text-sm font-bold text-stone-800">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-bold text-stone-800 truncate">
                 MasyaAllah, Semua Target Ditemukan!
               </p>
-              <p className="text-xs text-stone-500">
-                Pilih adegan lain di atas atau ketuk ulangi untuk bermain lagi
+              <p className="text-[11px] text-stone-500 truncate">
+                Pilih adegan lain di atas atau ulangi untuk bermain lagi
               </p>
             </div>
           </div>
         ) : (
           activeTarget && (
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => playTargetPrompt(activeTarget)}
-                className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF3EF] hover:bg-[#DCECE4] text-2xl shrink-0 cursor-pointer transition-transform active:scale-95"
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EBF3EF] hover:bg-[#DCECE4] text-xl shrink-0 cursor-pointer transition-transform active:scale-95"
                 title="Dengarkan petunjuk"
               >
                 {activeTarget.emoji}
               </button>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#2F574D]">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[#2F574D] truncate">
                     Cari: {activeTarget.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => playTargetPrompt(activeTarget)}
-                    className="inline-flex items-center gap-1 rounded-full bg-[#F5F4F0] px-2.5 py-0.5 text-[11px] font-medium text-stone-600 hover:bg-stone-200/70 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#F5F4F0] px-2 py-0.5 text-[10px] font-medium text-stone-600 hover:bg-stone-200/70 cursor-pointer shrink-0"
                   >
                     <Volume2 className="h-3 w-3 text-[#2F574D]" />
-                    <span>Suara</span>
+                    <span className="hidden sm:inline">Suara</span>
                   </button>
                 </div>
-                <p className="text-xs sm:text-sm text-stone-600 mt-0.5">
+                <p className="text-[11px] sm:text-xs text-stone-600 truncate">
                   {activeTarget.clueText}
                 </p>
               </div>
@@ -390,40 +449,38 @@ export default function HiddenSafari() {
           <button
             type="button"
             onClick={() => setShowHintPulse((h) => !h)}
-            className={`self-start sm:self-center inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
               showHintPulse
                 ? 'bg-amber-100 border-amber-300 text-amber-900'
                 : 'bg-[#FAF8F6] hover:bg-stone-100 border-stone-200 text-stone-600'
             }`}
           >
             <Eye className="h-3.5 w-3.5" />
-            <span>{showHintPulse ? 'Bantuan Aktif' : 'Bantu Cari'}</span>
+            <span className="hidden sm:inline">
+              {showHintPulse ? 'Bantuan Aktif' : 'Bantu Cari'}
+            </span>
           </button>
         )}
       </div>
 
-      {/* KANVAS ILUSTRASI INTERAKTIF */}
+      {/* KANVAS ILUSTRASI INTERAKTIF (Mengisi sisa layar 1 page) */}
       <div
         onClick={handleCanvasMiss}
-        className={`relative w-full aspect-[16/10] sm:aspect-[16/9] rounded-[30px] bg-gradient-to-b ${currentScene.bgGradient} border border-stone-200/80 overflow-hidden select-none shadow-xs`}
+        className={`relative flex-1 min-h-[220px] w-full rounded-[26px] bg-gradient-to-b ${currentScene.bgGradient} border border-stone-200/80 overflow-hidden select-none shadow-xs`}
       >
-        {/* Dekorasi Latar Vektor SVG agar Suasana Hidup */}
+        {/* Dekorasi Latar Vektor SVG */}
         <svg
           viewBox="0 0 800 450"
           className="absolute inset-0 w-full h-full pointer-events-none"
           preserveAspectRatio="none"
         >
-          {/* Awan lembut */}
           <ellipse cx="160" cy="70" rx="68" ry="22" fill="#FFFFFF" opacity="0.65" />
           <ellipse cx="620" cy="85" rx="80" ry="25" fill="#FFFFFF" opacity="0.6" />
 
-          {/* Bukit / Lantai Ruang */}
           {currentScene.id === 'rumah' ? (
             <>
               <rect x="0" y="295" width="800" height="155" fill="#DFD3C3" opacity="0.65" />
-              {/* Karpet tengah */}
               <ellipse cx="380" cy="365" rx="230" ry="48" fill="#C7B6A1" opacity="0.55" />
-              {/* Meja kayu tengah */}
               <rect x="315" y="265" width="145" height="18" rx="8" fill="#A47E5C" />
               <rect x="335" y="283" width="12" height="52" fill="#8C6849" />
               <rect x="428" y="283" width="12" height="52" fill="#8C6849" />
@@ -440,7 +497,6 @@ export default function HiddenSafari() {
                 fill="#9BC098"
                 opacity="0.55"
               />
-              {/* Pohon & semak penyamar */}
               <circle cx="215" cy="145" r="78" fill="#82B08A" opacity="0.55" />
               <rect x="204" y="195" width="22" height="115" rx="8" fill="#8E6E53" opacity="0.6" />
               <ellipse cx="135" cy="340" rx="68" ry="34" fill="#6E9E78" opacity="0.7" />
@@ -459,6 +515,19 @@ export default function HiddenSafari() {
             }}
             className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 h-8 w-8 rounded-full border-2 border-white/80 animate-ping"
           />
+        )}
+
+        {/* Label apresiasi singkat saat target baru ditemukan */}
+        {lastFoundBadge && (
+          <div
+            style={{
+              left: `${lastFoundBadge.x}%`,
+              top: `${Math.max(10, lastFoundBadge.y - 12)}%`,
+            }}
+            className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-20 rounded-full bg-[#2F574D] text-white px-2.5 py-0.5 text-[11px] font-bold shadow-md whitespace-nowrap"
+          >
+            ✨ {lastFoundBadge.name}!
+          </div>
         )}
 
         {/* Objek Target Tersembunyi */}
@@ -483,7 +552,7 @@ export default function HiddenSafari() {
               aria-label={target.name}
               className={`absolute -translate-x-1/2 -translate-y-1/2 p-2 rounded-full transition-all cursor-pointer leading-none ${
                 isFound
-                  ? 'scale-125 bg-white/85 ring-4 ring-emerald-400/60 shadow-md'
+                  ? 'scale-110 bg-white/85 ring-4 ring-emerald-400/60 shadow-md'
                   : isCurrentHint
                   ? 'animate-bounce ring-4 ring-amber-400 bg-amber-100/70'
                   : 'hover:scale-110 active:scale-95'
@@ -495,8 +564,8 @@ export default function HiddenSafari() {
         })}
       </div>
 
-      {/* DAFTAR CHECKLIST TARGET DI BAGIAN BAWAH */}
-      <div className="grid grid-cols-5 gap-2">
+      {/* DAFTAR CHECKLIST TARGET DI BAGIAN BAWAH (Ringkas) */}
+      <div className="shrink-0 grid grid-cols-5 gap-1.5 sm:gap-2">
         {currentScene.targets.map((target) => {
           const isFound = Boolean(foundIds[target.id]);
           const isCurrent = activeTarget?.id === target.id && !isFound;
@@ -511,7 +580,7 @@ export default function HiddenSafari() {
                   playTargetPrompt(target);
                 }
               }}
-              className={`rounded-2xl border p-2.5 text-center transition-all cursor-pointer flex flex-col items-center gap-1 ${
+              className={`rounded-2xl border p-1.5 sm:p-2 text-center transition-all cursor-pointer flex flex-col items-center gap-0.5 ${
                 isFound
                   ? 'bg-[#EBF3EF] border-[#7EA698] text-[#23423A]'
                   : isCurrent
@@ -519,12 +588,12 @@ export default function HiddenSafari() {
                   : 'bg-white/80 border-stone-200/75 text-stone-500'
               }`}
             >
-              <span className="text-xl sm:text-2xl">{target.emoji}</span>
-              <span className="text-[11px] font-semibold truncate w-full">
+              <span className="text-lg sm:text-xl leading-none">{target.emoji}</span>
+              <span className="text-[10px] sm:text-[11px] font-semibold truncate w-full">
                 {target.name}
               </span>
               {isFound && (
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#2F574D]" />
+                <CheckCircle2 className="h-3 w-3 text-[#2F574D]" />
               )}
             </button>
           );

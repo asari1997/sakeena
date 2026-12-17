@@ -96,6 +96,141 @@ export function StoryIllustration({
 function renderFallbackVectorScene(sceneKey: string) {
   switch (sceneKey) {
     // =========================================================================
+    // ADEGAN NADINE & PETUALANGAN MALAM PENUH CAHAYA (FALLBACK VECTOR)
+    // =========================================================================
+    case 'nadine-petualangan-malam-1':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="nadineTwilight1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#1E293B" />
+              <stop offset="55%" stopColor="#475569" />
+              <stop offset="100%" stopColor="#FDBA74" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#nadineTwilight1)" />
+          <path d="M0,255 Q400,225 800,255 L800,360 L0,360 Z" fill="#14532D" />
+          {/* Ayah & Nadine (faceless) bergandengan tangan */}
+          <g transform="translate(345,165)">
+            <circle cx="20" cy="24" r="14" fill="#FDE68A" />
+            <rect x="8" y="40" width="24" height="58" rx="8" fill="#334155" />
+            <circle cx="62" cy="48" r="11" fill="#FDE68A" />
+            <path d="M50,60 L74,60 L78,98 L46,98 Z" fill="#F472B6" />
+            <line x1="32" y1="62" x2="50" y2="66" stroke="#FDE68A" strokeWidth="4" strokeLinecap="round" />
+          </g>
+        </svg>
+      );
+
+    case 'nadine-petualangan-malam-2':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#0F172A" />
+          <path d="M0,250 Q400,220 800,250 L800,360 L0,360 Z" fill="#064E3B" />
+          {/* Semak & cahaya kunang-kunang */}
+          <circle cx="210" cy="245" r="44" fill="#065F46" />
+          <circle cx="590" cy="248" r="48" fill="#065F46" />
+          <circle cx="195" cy="175" r="6" fill="#FDE047" />
+          <circle cx="290" cy="145" r="5" fill="#FEF08A" />
+          <circle cx="520" cy="155" r="6" fill="#FDE047" />
+          <circle cx="615" cy="180" r="5" fill="#FEF08A" />
+          {/* Ayah & Nadine (faceless) */}
+          <circle cx="378" cy="192" r="13" fill="#FDE68A" />
+          <rect x="366" y="207" width="24" height="54" rx="8" fill="#334155" />
+          <circle cx="416" cy="214" r="11" fill="#FDE68A" />
+          <path d="M405,226 L427,226 L431,261 L401,261 Z" fill="#F472B6" />
+        </svg>
+      );
+
+    case 'nadine-petualangan-malam-3':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#1E293B" />
+          <path d="M0,260 Q400,235 800,260 L800,360 L0,360 Z" fill="#14532D" />
+          {/* Pohon & burung hantu bertengger */}
+          <rect x="570" y="95" width="28" height="175" rx="6" fill="#451A03" />
+          <ellipse cx="584" cy="92" rx="22" ry="26" fill="#A16207" />
+          {/* Kelelawar terbang di langit malam */}
+          <path d="M210,105 Q235,85 260,105 Q285,85 310,105 Q280,115 260,108 Q240,115 210,105 Z" fill="#0F172A" />
+          <path d="M360,75 Q378,60 396,75 Q414,60 432,75 Q410,83 396,78 Q382,83 360,75 Z" fill="#0F172A" />
+          {/* Ayah & Nadine (faceless) */}
+          <circle cx="280" cy="196" r="13" fill="#FDE68A" />
+          <rect x="268" y="211" width="24" height="54" rx="8" fill="#334155" />
+          <circle cx="318" cy="218" r="11" fill="#FDE68A" />
+          <path d="M307,230 L329,230 L333,265 L303,265 Z" fill="#F472B6" />
+        </svg>
+      );
+
+    case 'nadine-petualangan-malam-4':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="nadineMoon4" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0F172A" />
+              <stop offset="70%" stopColor="#1E3A8A" />
+              <stop offset="100%" stopColor="#3B82F6" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#nadineMoon4)" />
+          {/* Bulan purnama bersinar lembut */}
+          <circle cx="560" cy="95" r="42" fill="#FEF9C3" opacity="0.95" />
+          <circle cx="560" cy="95" r="56" fill="#FEF08A" opacity="0.2" />
+          <path d="M0,258 Q400,228 800,258 L800,360 L0,360 Z" fill="#14532D" />
+          {/* Ayah & Nadine (faceless) */}
+          <circle cx="250" cy="195" r="13" fill="#FDE68A" />
+          <rect x="238" y="210" width="24" height="54" rx="8" fill="#334155" />
+          <circle cx="288" cy="217" r="11" fill="#FDE68A" />
+          <path d="M277,229 L299,229 L303,264 L273,264 Z" fill="#F472B6" />
+        </svg>
+      );
+
+    case 'nadine-petualangan-malam-5':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#090D16" />
+          {/* Gugusan bintang */}
+          <circle cx="140" cy="65" r="2.5" fill="#FEF08A" />
+          <circle cx="235" cy="110" r="2" fill="#FFFFFF" />
+          <circle cx="320" cy="55" r="2.5" fill="#FEF08A" />
+          <circle cx="430" cy="95" r="2" fill="#FFFFFF" />
+          <circle cx="660" cy="60" r="2.5" fill="#FEF08A" />
+          <line x1="140" y1="65" x2="235" y2="110" stroke="#93C5FD" strokeWidth="1" opacity="0.45" />
+          <line x1="235" y1="110" x2="320" y2="55" stroke="#93C5FD" strokeWidth="1" opacity="0.45" />
+          {/* Planet bercincin */}
+          <g transform="translate(565,125) rotate(-18)">
+            <circle cx="0" cy="0" r="22" fill="#FBBF24" />
+            <ellipse cx="0" cy="0" rx="42" ry="10" fill="none" stroke="#FDE68A" strokeWidth="4" />
+          </g>
+          <path d="M0,262 Q400,235 800,262 L800,360 L0,360 Z" fill="#14532D" />
+          {/* Ayah & Nadine (faceless) */}
+          <circle cx="260" cy="198" r="13" fill="#FDE68A" />
+          <rect x="248" y="213" width="24" height="54" rx="8" fill="#334155" />
+          <circle cx="298" cy="220" r="11" fill="#FDE68A" />
+          <path d="M287,232 L309,232 L313,267 L283,267 Z" fill="#F472B6" />
+        </svg>
+      );
+
+    case 'nadine-petualangan-malam-6':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#172554" />
+          <circle cx="630" cy="78" r="26" fill="#FEF9C3" />
+          <path d="M0,255 Q400,225 800,255 L800,360 L0,360 Z" fill="#15803D" />
+          {/* Rumah hangat bercahaya di sisi kanan */}
+          <g transform="translate(520,135)">
+            <polygon points="0,65 75,15 150,65" fill="#78350F" />
+            <rect x="15" y="65" width="120" height="80" rx="4" fill="#FEF3C7" />
+            <rect x="45" y="85" width="24" height="24" rx="3" fill="#FBBF24" />
+            <rect x="85" y="85" width="24" height="24" rx="3" fill="#FBBF24" />
+          </g>
+          {/* Ayah & Nadine (faceless) pulang dengan gembira */}
+          <circle cx="275" cy="196" r="13" fill="#FDE68A" />
+          <rect x="263" y="211" width="24" height="54" rx="8" fill="#334155" />
+          <circle cx="312" cy="218" r="11" fill="#FDE68A" />
+          <path d="M301,230 L323,230 L327,265 L297,265 Z" fill="#F472B6" />
+        </svg>
+      );
+
+    // =========================================================================
     // ADEGAN PETUALANGAN DINO KECIL DI LEMBAH HIJAU (FALLBACK VECTOR)
     // =========================================================================
     case 'dino-kecil-1':

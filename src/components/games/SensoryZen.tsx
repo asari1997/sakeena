@@ -47,9 +47,7 @@ function createBubbleBatch(): BubbleItem[] {
 
 export default function SensoryZen({ soundEnabled = true }: SensoryZenProps) {
   const [activity, setActivity] = useState<'bubbles' | 'fireflies'>('bubbles');
-  const [bubbles, setBubbles] = useState<BubbleItem[]>(() =>
-    createBubbleBatch()
-  );
+  const [bubbles, setBubbles] = useState<BubbleItem[]>(() => createBubbleBatch());
   const [fireflies, setFireflies] = useState<FireflyDot[]>([]);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -114,8 +112,7 @@ export default function SensoryZen({ soundEnabled = true }: SensoryZenProps) {
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     const id = Date.now() + Math.random();
-    const freq =
-      PENTATONIC_FREQS[Math.floor(Math.random() * PENTATONIC_FREQS.length)];
+    const freq = PENTATONIC_FREQS[Math.floor(Math.random() * PENTATONIC_FREQS.length)];
 
     playSoftChime(freq);
     setFireflies((prev) => [
@@ -128,15 +125,17 @@ export default function SensoryZen({ soundEnabled = true }: SensoryZenProps) {
     }, 1800);
   };
 
+  const poppedCount = bubbles.filter((b) => b.popped).length;
+
   return (
-    <div className="max-w-4xl mx-auto space-y-4 antialiased">
+    <div className="flex-1 min-h-0 h-full w-full max-w-5xl mx-auto flex flex-col gap-2.5 antialiased">
       {/* Switcher Aktivitas Sensori */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="inline-flex gap-1.5 rounded-2xl bg-white border border-stone-200/80 p-1">
+      <div className="shrink-0 flex items-center justify-between gap-2">
+        <div className="inline-flex gap-1 rounded-2xl bg-white border border-stone-200/80 p-1">
           <button
             type="button"
             onClick={() => setActivity('bubbles')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
               activity === 'bubbles'
                 ? 'bg-sky-700 text-white'
                 : 'text-stone-600 hover:bg-stone-100'
@@ -149,34 +148,42 @@ export default function SensoryZen({ soundEnabled = true }: SensoryZenProps) {
           <button
             type="button"
             onClick={() => setActivity('fireflies')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
               activity === 'fireflies'
                 ? 'bg-[#2F574D] text-white'
                 : 'text-stone-600 hover:bg-stone-100'
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Cahaya Kunang-Kunang</span>
+            <span>Kunang-Kunang</span>
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setBubbles(createBubbleBatch());
-            setFireflies([]);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-600 cursor-pointer"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Segarkan</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {activity === 'bubbles' && (
+            <span className="hidden sm:inline-flex rounded-full bg-sky-50 border border-sky-200 text-sky-800 px-2.5 py-1 text-[11px] font-bold">
+              {poppedCount}/{bubbles.length}
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setBubbles(createBubbleBatch());
+              setFireflies([]);
+            }}
+            className="inline-flex items-center gap-1 rounded-xl bg-white hover:bg-stone-100 border border-stone-200/80 px-2.5 py-1.5 text-[11px] sm:text-xs font-medium text-stone-600 cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Segarkan</span>
+          </button>
+        </div>
       </div>
 
-      {/* Kanvas Sensori */}
+      {/* Kanvas Sensori Fullscreen 1 Layar */}
       {activity === 'bubbles' ? (
-        <div className="relative w-full aspect-[16/10] sm:aspect-[16/9] rounded-[30px] bg-gradient-to-b from-sky-50 via-cyan-50/70 to-emerald-50/80 border border-stone-200/80 overflow-hidden select-none">
-          <p className="absolute top-4 inset-x-0 text-center text-xs font-medium text-sky-900/60 pointer-events-none">
+        <div className="relative flex-1 min-h-0 w-full rounded-[26px] bg-gradient-to-b from-sky-50 via-cyan-50/70 to-emerald-50/80 border border-stone-200/80 overflow-hidden select-none">
+          <p className="absolute top-3.5 inset-x-4 text-center text-[11px] sm:text-xs font-medium text-sky-900/60 pointer-events-none">
             Sentuh gelembung warna-warni untuk mendengarkan nada lembut
           </p>
 
@@ -210,9 +217,9 @@ export default function SensoryZen({ soundEnabled = true }: SensoryZenProps) {
           onPointerMove={(e) => {
             if (e.buttons === 1) handleSpawnFirefly(e);
           }}
-          className="relative w-full aspect-[16/10] sm:aspect-[16/9] rounded-[30px] bg-gradient-to-b from-[#1A2E29] via-[#223C35] to-[#172824] border border-stone-800 overflow-hidden select-none touch-none cursor-pointer"
+          className="relative flex-1 min-h-0 w-full rounded-[26px] bg-gradient-to-b from-[#1A2E29] via-[#223C35] to-[#172824] border border-stone-800 overflow-hidden select-none touch-none cursor-pointer"
         >
-          <p className="absolute top-4 inset-x-0 text-center text-xs font-medium text-emerald-100/70 pointer-events-none">
+          <p className="absolute top-3.5 inset-x-4 text-center text-[11px] sm:text-xs font-medium text-emerald-100/70 pointer-events-none">
             Sentuh atau usap layar gelap untuk memunculkan kunang-kunang
           </p>
 
