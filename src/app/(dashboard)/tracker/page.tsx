@@ -5,28 +5,27 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase/client';
 import {
   ArrowLeft,
-  Award,
   BookOpen,
   Check,
-  Flame,
+  Fire,
   HandHeart,
   Heart,
-  Home,
+  House,
   Lock,
   Moon,
+  Plant,
   Plus,
-  Quote,
-  Shield,
-  Smile,
-  Sparkles,
-  Sprout,
+  Quotes,
+  ShieldCheck,
+  Smiley,
+  Sparkle,
   Sun,
-  Trash2,
-  Trees,
+  Trash,
+  Trophy,
   Users,
-  Utensils,
+  ForkKnife,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 
 type PillarKey = 'all' | 'ibadah' | 'keluarga' | 'sosial' | 'ketenangan';
 type MoodKey = 'tenang' | 'bersyukur' | 'semangat' | 'lelah' | 'butuh_doa';
@@ -302,6 +301,16 @@ const BADGE_CATALOG: BadgeDefinition[] = [
 
 const DAY_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
+function triggerHaptic(ms = 12) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
+
 function getLocalDateStr(date = new Date()): string {
   const yyyy = date.getFullYear();
   const mm = String(date.getMonth() + 1).padStart(2, '0');
@@ -348,30 +357,30 @@ function calculateGracefulStreak(
 }
 
 function renderHabitIcon(iconName: string) {
-  const cls = 'h-4 w-4';
+  const props = { size: 17, weight: 'duotone' as const };
   switch (iconName) {
     case 'moon':
-      return <Moon className={cls} />;
+      return <Moon {...props} />;
     case 'book':
-      return <BookOpen className={cls} />;
+      return <BookOpen {...props} />;
     case 'heart':
-      return <Heart className={cls} />;
+      return <Heart {...props} />;
     case 'utensils':
-      return <Utensils className={cls} />;
+      return <ForkKnife {...props} />;
     case 'smile':
-      return <Smile className={cls} />;
+      return <Smiley {...props} />;
     case 'handHeart':
-      return <HandHeart className={cls} />;
+      return <HandHeart {...props} />;
     case 'users':
-      return <Users className={cls} />;
+      return <Users {...props} />;
     case 'home':
-      return <Home className={cls} />;
+      return <House {...props} />;
     case 'shield':
-      return <Shield className={cls} />;
+      return <ShieldCheck {...props} />;
     case 'sun':
-      return <Sun className={cls} />;
+      return <Sun {...props} />;
     default:
-      return <Sparkles className={cls} />;
+      return <Sparkle {...props} />;
   }
 }
 
@@ -410,7 +419,6 @@ export default function SakeenaTrackerPage() {
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Fungsi penarik data dari Supabase agar bisa dipanggil saat mount maupun Realtime update
   const fetchRemoteTrackerData = useCallback(
     async (resolved: MemberProfile) => {
       if (
@@ -501,7 +509,6 @@ export default function SakeenaTrackerPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // 1. Muat cache lokal segera agar tampilan instan saat offline
     const cachedHabits = localStorage.getItem(CACHE_HABITS_KEY);
     const cachedLogs = localStorage.getItem(CACHE_LOGS_KEY);
     const cachedCheckins = localStorage.getItem(CACHE_CHECKINS_KEY);
@@ -533,7 +540,6 @@ export default function SakeenaTrackerPage() {
     let isCancelled = false;
 
     const initTracker = async () => {
-      // 2. Baca profil anggota keluarga dari localStorage (sakeena_member_profile)
       let resolved: MemberProfile = {
         memberId: 'local-user',
         familyId: 'local-family',
@@ -552,7 +558,6 @@ export default function SakeenaTrackerPage() {
         } catch {}
       }
 
-      // 3. Jika login via Supabase Auth, sinkronkan ulang dari tabel family_members
       const {
         data: { user },
       } = await supabase.auth.getUser();
@@ -576,7 +581,6 @@ export default function SakeenaTrackerPage() {
       if (isCancelled) return;
       setProfile(resolved);
 
-      // Hydrate form hari ini dari cache sesuai memberId yang aktif
       if (cachedCheckins) {
         try {
           const parsed: DailyCheckin[] = JSON.parse(cachedCheckins);
@@ -602,12 +606,10 @@ export default function SakeenaTrackerPage() {
         return;
       }
 
-      // 4. Tarik data terbaru dari Supabase
       await fetchRemoteTrackerData(resolved);
 
       if (isCancelled) return;
 
-      // 5. Subscribe Supabase Realtime agar perubahan antar perangkat langsung muncul
       realtimeChannel = supabase
         .channel(`sakeena-tracker-${resolved.familyId}`)
         .on(
@@ -674,7 +676,6 @@ export default function SakeenaTrackerPage() {
     [checkins, profile.memberId]
   );
 
-  // Hitung Streak, Progres Badge & Ritme 7 Hari Terakhir
   const { streak, isGraceProtected, badgeProgressMap, last7Days } =
     useMemo(() => {
       const activeDates = new Set<string>();
@@ -768,6 +769,7 @@ export default function SakeenaTrackerPage() {
 
   const handleToggleHabit = async (habit: HabitItem) => {
     const isAlreadyDone = myTodayCompletedHabitIds.has(habit.id);
+    triggerHaptic(isAlreadyDone ? 8 : 18);
 
     if (isAlreadyDone) {
       const nextLogs = logs.filter(
@@ -808,10 +810,6 @@ export default function SakeenaTrackerPage() {
       setLogs(nextLogs);
       localStorage.setItem(CACHE_LOGS_KEY, JSON.stringify(nextLogs));
 
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate(20);
-      }
-
       if (
         profile.familyId !== 'local-family' &&
         profile.memberId !== 'local-user'
@@ -834,6 +832,7 @@ export default function SakeenaTrackerPage() {
   };
 
   const handleSaveDailyCheckin = async (overrideUdzur?: boolean) => {
+    triggerHaptic(10);
     const udzurVal =
       typeof overrideUdzur === 'boolean' ? overrideUdzur : isUdzurToday;
     setIsUdzurToday(udzurVal);
@@ -890,6 +889,7 @@ export default function SakeenaTrackerPage() {
     e.preventDefault();
     const cleanTitle = newHabitTitle.trim();
     if (!cleanTitle) return;
+    triggerHaptic(14);
 
     const created: HabitItem = {
       id: crypto.randomUUID(),
@@ -932,6 +932,7 @@ export default function SakeenaTrackerPage() {
   };
 
   const handleDeleteCustomHabit = async (habitId: string) => {
+    triggerHaptic(10);
     const nextHabits = habits.filter((h) => h.id !== habitId);
     setHabits(nextHabits);
     localStorage.setItem(CACHE_HABITS_KEY, JSON.stringify(nextHabits));
@@ -1004,7 +1005,7 @@ export default function SakeenaTrackerPage() {
         </div>
       )}
 
-      {/* Hero Banner Seragam dengan Halaman /keluarga */}
+      {/* Hero Banner Seragam */}
       <section className="rounded-[26px] bg-gradient-to-br from-[#4D7C6E] to-[#3B665A] text-white p-5 sm:p-7 shadow-xs">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
           {/* Kiri: Judul, Subjudul, & Tombol Aksi */}
@@ -1015,7 +1016,7 @@ export default function SakeenaTrackerPage() {
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors md:hidden"
                 aria-label="Kembali ke Beranda"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft size={16} weight="bold" />
               </Link>
               <p className="text-xs font-medium text-emerald-100/90">
                 {formattedToday} • {gardenStage}
@@ -1035,17 +1036,20 @@ export default function SakeenaTrackerPage() {
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => setShowAddModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#2F5249] shadow-2xs transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(8);
+                  setShowAddModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#2F5249] shadow-2xs transition-colors cursor-pointer active:scale-95"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 <span>Tambah Amal Baru</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleSaveDailyCheckin(!isUdzurToday)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer border ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer border active:scale-95 ${
                   isUdzurToday
                     ? 'bg-amber-300 text-stone-900 border-amber-300'
                     : 'bg-white/12 hover:bg-white/20 text-white border-white/20'
@@ -1058,7 +1062,7 @@ export default function SakeenaTrackerPage() {
             </div>
           </div>
 
-          {/* Kanan: Kartu Ringkasan Progres & Istiqomah (Seragam dengan Kartu Poin Bintang) */}
+          {/* Kanan: Kartu Ringkasan Progres & Istiqomah */}
           <div className="lg:col-span-5 rounded-2xl bg-white/12 backdrop-blur-xs border border-white/20 p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3">
@@ -1104,8 +1108,8 @@ export default function SakeenaTrackerPage() {
               </div>
 
               <div className="text-right">
-                <div className="inline-flex items-center gap-1 rounded-full bg-amber-300/20 border border-amber-200/30 px-2.5 py-1 text-xs font-semibold text-amber-200">
-                  <Flame className="h-3.5 w-3.5" />
+                <div className="inline-flex items-center gap-1 rounded-full bg-amber-300/20 border border-amber-200/30 px-2.5 py-1 text-xs font-semibold text-amber-200 tabular-nums">
+                  <Fire size={14} weight="fill" />
                   <span>{streak} Hari</span>
                 </div>
                 <p className="text-[10px] text-emerald-100/75 mt-1">
@@ -1122,7 +1126,7 @@ export default function SakeenaTrackerPage() {
                     {d.dayLabel}
                   </span>
                   <div
-                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[10.5px] font-semibold transition-all ${
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-[10.5px] font-semibold tabular-nums transition-all ${
                       d.isActive
                         ? 'bg-white text-[#2F5249]'
                         : d.isUdzur
@@ -1132,7 +1136,7 @@ export default function SakeenaTrackerPage() {
                         : 'bg-white/10 text-white/60'
                     }`}
                   >
-                    {d.isActive ? <Check className="h-3 w-3" /> : d.dateNum}
+                    {d.isActive ? <Check size={12} weight="bold" /> : d.dateNum}
                   </div>
                 </div>
               ))}
@@ -1141,33 +1145,39 @@ export default function SakeenaTrackerPage() {
         </div>
       </section>
 
-      {/* Bar Tab Utama (Seragam dengan Pill Tabs di Halaman Lain) */}
+      {/* Bar Tab Utama */}
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => setMainTab('journal')}
+          onClick={() => {
+            triggerHaptic(6);
+            setMainTab('journal');
+          }}
           className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
             mainTab === 'journal'
-              ? 'bg-white text-[#2F5249] ring-1 ring-stone-200/80 shadow-2xs'
-              : 'text-stone-500 hover:bg-white/60 hover:text-stone-700'
+              ? 'bg-white text-[#2F5249] border border-stone-200/80 shadow-2xs'
+              : 'text-stone-500 border border-transparent hover:bg-white/60 hover:text-stone-700'
           }`}
         >
-          <Sprout className="h-3.5 w-3.5 text-[#3B665A]" />
+          <Plant size={15} weight="duotone" className="text-[#3B665A]" />
           <span>Lembar Kebaikan & Syukur</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setMainTab('badges')}
+          onClick={() => {
+            triggerHaptic(6);
+            setMainTab('badges');
+          }}
           className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
             mainTab === 'badges'
-              ? 'bg-white text-[#2F5249] ring-1 ring-stone-200/80 shadow-2xs'
-              : 'text-stone-500 hover:bg-white/60 hover:text-stone-700'
+              ? 'bg-white text-[#2F5249] border border-stone-200/80 shadow-2xs'
+              : 'text-stone-500 border border-transparent hover:bg-white/60 hover:text-stone-700'
           }`}
         >
-          <Award className="h-3.5 w-3.5 text-amber-600" />
+          <Trophy size={15} weight="duotone" className="text-amber-600" />
           <span>Lencana Istiqomah</span>
-          <span className="rounded-full bg-[#EBF3EF] px-2 py-0.5 text-[10px] text-[#2F5249]">
+          <span className="rounded-full bg-[#EBF3EF] px-2 py-0.5 text-[10px] font-bold text-[#2F5249] tabular-nums">
             {unlockedBadges.length}/{BADGE_CATALOG.length}
           </span>
         </button>
@@ -1177,7 +1187,7 @@ export default function SakeenaTrackerPage() {
         /* Grid 2 Kolom Desktop PC: Kiri Checklist (8 col), Kanan Jurnal Syukur (4 col) */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Kolom Kiri: Lembar Checklist Organik */}
-          <section className="lg:col-span-8 rounded-3xl bg-white ring-1 ring-stone-200/75 overflow-hidden">
+          <section className="lg:col-span-8 rounded-[26px] bg-white border border-stone-200/75 overflow-hidden shadow-2xs">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-5 pt-4 pb-3 border-b border-stone-100">
               {(
                 [
@@ -1193,7 +1203,10 @@ export default function SakeenaTrackerPage() {
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setActivePillar(tab.key)}
+                    onClick={() => {
+                      triggerHaptic(5);
+                      setActivePillar(tab.key);
+                    }}
                     className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#3B665A] text-white'
@@ -1227,12 +1240,10 @@ export default function SakeenaTrackerPage() {
                         className={`flex h-6 w-6 items-center justify-center rounded-full transition-all shrink-0 ${
                           checked
                             ? 'bg-[#3B665A] text-white scale-105'
-                            : 'ring-1.5 ring-stone-300 bg-white group-hover:ring-[#3B665A]'
+                            : 'border-[1.5px] border-stone-300 bg-white group-hover:border-[#3B665A]'
                         }`}
                       >
-                        {checked && (
-                          <Check className="h-3.5 w-3.5" strokeWidth={2.75} />
-                        )}
+                        {checked && <Check size={13} weight="bold" />}
                       </button>
 
                       <div className="min-w-0">
@@ -1258,7 +1269,7 @@ export default function SakeenaTrackerPage() {
 
                           {habit.is_private && (
                             <span className="inline-flex items-center gap-0.5 text-[10.5px] text-stone-400">
-                              <Lock className="h-2.5 w-2.5" />
+                              <Lock size={11} weight="fill" />
                               <span>Pribadi</span>
                             </span>
                           )}
@@ -1273,7 +1284,7 @@ export default function SakeenaTrackerPage() {
                       <span
                         className={`hidden sm:flex h-8 w-8 items-center justify-center rounded-xl transition-colors ${
                           checked
-                            ? 'text-[#3B665A]/60'
+                            ? 'text-[#3B665A]/55'
                             : 'text-stone-400 group-hover:text-[#3B665A]'
                         }`}
                       >
@@ -1287,7 +1298,7 @@ export default function SakeenaTrackerPage() {
                           title="Hapus kebiasaan"
                           className="p-1.5 rounded-full text-stone-300 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash size={14} weight="bold" />
                         </button>
                       )}
                     </div>
@@ -1298,9 +1309,9 @@ export default function SakeenaTrackerPage() {
           </section>
 
           {/* Kolom Kanan: Kartu Jurnal Syukur & Suasana Hati */}
-          <section className="lg:col-span-4 rounded-3xl bg-[#FCFBF7] p-5 ring-1 ring-stone-200/80 space-y-4 lg:sticky lg:top-6">
+          <section className="lg:col-span-4 rounded-[26px] bg-[#FCFBF7] p-5 border border-stone-200/80 shadow-2xs space-y-4 lg:sticky lg:top-8">
             <div>
-              <h2 className="text-sm sm:text-base font-semibold text-stone-800">
+              <h2 className="text-sm sm:text-base font-bold text-stone-800">
                 Catatan Syukur & Suasana Hati
               </h2>
               <p className="text-xs text-stone-500 mt-0.5">
@@ -1315,11 +1326,14 @@ export default function SakeenaTrackerPage() {
                   <button
                     key={m.key}
                     type="button"
-                    onClick={() => setSelectedMood(m.key)}
+                    onClick={() => {
+                      triggerHaptic(5);
+                      setSelectedMood(m.key);
+                    }}
                     className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                       active
                         ? 'bg-[#3B665A] text-white shadow-2xs'
-                        : 'bg-white text-stone-600 ring-1 ring-stone-200/80 hover:bg-stone-50'
+                        : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-50'
                     }`}
                   >
                     <span>{m.emoji}</span>
@@ -1335,7 +1349,7 @@ export default function SakeenaTrackerPage() {
                 value={gratitudeNote}
                 onChange={(e) => setGratitudeNote(e.target.value)}
                 placeholder="Alhamdulillah hari ini bersyukur karena..."
-                className="w-full resize-none rounded-2xl bg-white px-4 py-3 text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 ring-1 ring-stone-200/80 focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+                className="w-full resize-none rounded-2xl bg-white px-4 py-3 text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 border border-stone-200/80 focus:border-[#3B665A] focus:outline-none"
               />
 
               <div className="flex flex-col gap-2.5">
@@ -1353,7 +1367,7 @@ export default function SakeenaTrackerPage() {
                   type="button"
                   disabled={savingCheckin}
                   onClick={() => handleSaveDailyCheckin()}
-                  className="w-full rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  className="w-full rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
                   {savingCheckin ? 'Menyimpan...' : 'Simpan Catatan'}
                 </button>
@@ -1362,9 +1376,13 @@ export default function SakeenaTrackerPage() {
 
             {partnerSharedGratitude.length > 0 && (
               <div className="rounded-2xl bg-[#F4EFE6] p-4 flex items-start gap-3">
-                <Quote className="h-4 w-4 text-[#8C5A3C] shrink-0 mt-0.5" />
+                <Quotes
+                  size={16}
+                  weight="fill"
+                  className="text-[#8C5A3C] shrink-0 mt-0.5"
+                />
                 <div className="space-y-1">
-                  <p className="text-[11px] font-semibold text-[#8C5A3C]">
+                  <p className="text-[11px] font-bold text-[#8C5A3C]">
                     Syukur Pasangan Hari Ini
                   </p>
                   {partnerSharedGratitude.map((item, idx) => (
@@ -1395,10 +1413,10 @@ export default function SakeenaTrackerPage() {
             return (
               <div
                 key={badge.code}
-                className={`rounded-3xl p-5 transition-all ${
+                className={`rounded-[24px] p-5 transition-all border ${
                   isUnlocked
-                    ? 'bg-white ring-1 ring-[#3B665A]/30 shadow-2xs'
-                    : 'bg-white/60 ring-1 ring-stone-200/60'
+                    ? 'bg-white border-[#3B665A]/30 shadow-2xs'
+                    : 'bg-white/60 border-stone-200/60'
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -1410,10 +1428,10 @@ export default function SakeenaTrackerPage() {
                           : 'bg-stone-100 text-stone-400'
                       }`}
                     >
-                      <Award className="h-5 w-5" />
+                      <Trophy size={20} weight="duotone" />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-stone-800">
+                      <p className="text-sm font-bold text-stone-800">
                         {badge.title}
                       </p>
                       <span className="text-[11px] text-stone-400">
@@ -1423,7 +1441,7 @@ export default function SakeenaTrackerPage() {
                   </div>
 
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
                       isUnlocked
                         ? 'bg-[#EBF3EF] text-[#2F5249]'
                         : 'bg-stone-100 text-stone-500'
@@ -1438,10 +1456,10 @@ export default function SakeenaTrackerPage() {
                 </p>
 
                 {!isUnlocked && (
-                  <div className="mt-3 h-1 w-full rounded-full bg-stone-100 overflow-hidden">
+                  <div className="mt-3 h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
                     <div
                       style={{ width: `${pct}%` }}
-                      className="h-full rounded-full bg-[#3B665A]/70 transition-all"
+                      className="h-full rounded-full bg-[#3B665A]/75 transition-all duration-500"
                     />
                   </div>
                 )}
@@ -1460,10 +1478,10 @@ export default function SakeenaTrackerPage() {
           <form
             onSubmit={handleCreateCustomHabit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-stone-200 space-y-4"
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-stone-200 space-y-4"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-stone-800">
+              <h3 className="text-base font-bold text-stone-800">
                 Tambah Amal Kebaikan
               </h3>
               <button
@@ -1471,7 +1489,7 @@ export default function SakeenaTrackerPage() {
                 onClick={() => setShowAddModal(false)}
                 className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X size={18} weight="bold" />
               </button>
             </div>
 
@@ -1485,7 +1503,7 @@ export default function SakeenaTrackerPage() {
                 placeholder="Contoh: Murajaah hafalan bareng anak"
                 value={newHabitTitle}
                 onChange={(e) => setNewHabitTitle(e.target.value)}
-                className="w-full rounded-2xl bg-[#F8F7F4] px-4 py-3 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+                className="w-full rounded-2xl bg-[#F8F7F4] px-4 py-3 text-sm text-stone-800 border border-stone-200 focus:bg-white focus:border-[#3B665A] focus:outline-none"
               />
             </div>
 
@@ -1505,8 +1523,11 @@ export default function SakeenaTrackerPage() {
                   <button
                     key={opt.key}
                     type="button"
-                    onClick={() => setNewHabitPillar(opt.key)}
-                    className={`rounded-xl py-2 px-3 text-xs font-medium text-left transition-colors cursor-pointer ${
+                    onClick={() => {
+                      triggerHaptic(5);
+                      setNewHabitPillar(opt.key);
+                    }}
+                    className={`rounded-xl py-2 px-3 text-xs font-semibold text-left transition-colors cursor-pointer ${
                       newHabitPillar === opt.key
                         ? 'bg-[#3B665A] text-white'
                         : 'bg-[#F8F7F4] text-stone-600 hover:bg-stone-100'
@@ -1530,7 +1551,7 @@ export default function SakeenaTrackerPage() {
 
             <button
               type="submit"
-              className="w-full rounded-full bg-[#3B665A] hover:bg-[#31554B] py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
+              className="w-full rounded-full bg-[#3B665A] hover:bg-[#31554B] py-3 text-sm font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
             >
               Simpan Kebiasaan
             </button>

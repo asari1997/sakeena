@@ -12,13 +12,13 @@ import {
   BookOpen,
   Check,
   Image as ImageIcon,
-  Loader2,
+  CircleNotch,
   Plus,
-  Save,
-  Trash2,
-  Upload,
-  Volume2,
-} from 'lucide-react';
+  FloppyDisk,
+  Trash,
+  UploadSimple,
+  SpeakerHigh,
+} from '@phosphor-icons/react';
 
 interface StorybookRow {
   id: string;
@@ -55,6 +55,16 @@ const CATEGORY_OPTIONS: { key: StoryCategory; label: string }[] = (
     label: STORY_CATEGORY_LABELS[key].label,
   }));
 
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
+
 function slugify(text: string) {
   return text
     .toLowerCase()
@@ -90,7 +100,7 @@ export default function BukuAdminPage() {
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [subtitle, setSubtitle] = useState('');
-  const defaultCategory = CATEGORY_OPTIONS[0]?.key || 'teladan';
+  const defaultCategory = CATEGORY_OPTIONS[0]?.key || 'adab';
   const [category, setCategory] = useState<string>(defaultCategory);
   const [ageRange, setAgeRange] = useState('2-6 tahun');
   const [moralMessage, setMoralMessage] = useState('');
@@ -130,7 +140,10 @@ export default function BukuAdminPage() {
     }
   };
 
-  const uploadToStorage = async (file: File, folder: string): Promise<string> => {
+  const uploadToStorage = async (
+    file: File,
+    folder: string
+  ): Promise<string> => {
     const ext = file.name.split('.').pop()?.toLowerCase() || 'bin';
     const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
     const path = `${folder}/${fileName}`;
@@ -151,10 +164,12 @@ export default function BukuAdminPage() {
   };
 
   const handleAddPage = () => {
+    triggerHaptic(8);
     setPages((prev) => [...prev, createEmptyPage(prev.length + 1)]);
   };
 
   const handleRemovePage = (localId: string) => {
+    triggerHaptic(8);
     setPages((prev) => {
       if (prev.length === 1) return prev;
       return prev
@@ -199,6 +214,7 @@ export default function BukuAdminPage() {
       return;
     }
 
+    triggerHaptic(12);
     setSaving(true);
     try {
       const {
@@ -206,7 +222,9 @@ export default function BukuAdminPage() {
       } = await supabase.auth.getSession();
 
       if (!session?.user) {
-        throw new Error('Sesi login Supabase belum aktif. Silakan login ulang.');
+        throw new Error(
+          'Sesi login Supabase belum aktif. Silakan login ulang.'
+        );
       }
 
       const bookFolder = slugify(slug);
@@ -269,14 +287,21 @@ export default function BukuAdminPage() {
         .insert(pageRows);
 
       if (pagesError) {
-        throw new Error(`Buku tersimpan, tetapi halaman gagal: ${pagesError.message}`);
+        throw new Error(
+          `Buku tersimpan, tetapi halaman gagal: ${pagesError.message}`
+        );
       }
 
-      showToast(`Cerita "${title.trim()}" berhasil disimpan (${pageRows.length} halaman)`);
+      showToast(
+        `Cerita "${title.trim()}" tersimpan (${pageRows.length} halaman)`
+      );
       resetForm();
       await fetchBooks();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat menyimpan.';
       setErrorMsg(msg);
     } finally {
       setSaving(false);
@@ -284,6 +309,7 @@ export default function BukuAdminPage() {
   };
 
   const handleTogglePublish = async (book: StorybookRow) => {
+    triggerHaptic(8);
     const nextVal = !book.is_published;
     const { error } = await supabase
       .from('storybooks')
@@ -292,14 +318,24 @@ export default function BukuAdminPage() {
 
     if (!error) {
       setBooks((prev) =>
-        prev.map((b) => (b.id === book.id ? { ...b, is_published: nextVal } : b))
+        prev.map((b) =>
+          b.id === book.id ? { ...b, is_published: nextVal } : b
+        )
       );
-      showToast(nextVal ? `"${book.title}" dipublikasikan` : `"${book.title}" dijadikan draft`);
+      showToast(
+        nextVal
+          ? `"${book.title}" dipublikasikan`
+          : `"${book.title}" dijadikan draft`
+      );
     }
   };
 
   const handleDeleteBook = async (book: StorybookRow) => {
-    const { error } = await supabase.from('storybooks').delete().eq('id', book.id);
+    triggerHaptic(10);
+    const { error } = await supabase
+      .from('storybooks')
+      .delete()
+      .eq('id', book.id);
     if (!error) {
       setBooks((prev) => prev.filter((b) => b.id !== book.id));
       showToast(`"${book.title}" dihapus`);
@@ -307,29 +343,29 @@ export default function BukuAdminPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-16 antialiased">
+    <div className="max-w-5xl mx-auto space-y-5 md:space-y-6 pb-28 md:pb-16 antialiased">
       {/* Toast */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* Header */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)]">
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
         <Link
           href="/buku"
-          className="inline-flex items-center gap-1.5 text-xs text-white/80 hover:text-white mb-2"
+          className="inline-flex items-center gap-1.5 text-xs text-emerald-100/85 hover:text-white transition-colors mb-2"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft size={14} weight="bold" />
           <span>Kembali ke Rak Buku</span>
         </Link>
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight">
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight">
           Admin Audio Storybook
         </h1>
         <p className="text-xs sm:text-sm text-white/85 mt-1">
-          Unggah cerita, ilustrasi (.webp), dan audio narasi langsung ke Supabase tanpa coding atau deploy ulang.
+          Unggah cerita, ilustrasi (.webp), dan audio narasi.
         </p>
       </section>
 
@@ -339,10 +375,10 @@ export default function BukuAdminPage() {
         className="rounded-[26px] bg-white border border-stone-200/80 p-5 sm:p-6 space-y-5"
       >
         <div className="flex items-center justify-between border-b border-stone-100 pb-3">
-          <h2 className="text-base font-semibold text-stone-800">
+          <h2 className="text-base font-bold text-stone-900">
             Tambah Storybook Baru
           </h2>
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 cursor-pointer">
             <input
               type="checkbox"
               checked={isPublished}
@@ -354,7 +390,7 @@ export default function BukuAdminPage() {
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-700 px-4 py-2.5 text-xs">
+          <div className="rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 px-4 py-2.5 text-xs font-medium">
             {errorMsg}
           </div>
         )}
@@ -362,7 +398,7 @@ export default function BukuAdminPage() {
         {/* Metadata */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">
+            <label className="block text-xs font-semibold text-stone-600 mb-1">
               Judul Cerita *
             </label>
             <input
@@ -371,13 +407,13 @@ export default function BukuAdminPage() {
               placeholder="Misal: Dino Kecil & Daun Hijau"
               value={title}
               onChange={(e) => handleTitleChange(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+              className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">
-              Slug Unik (untuk URL & folder) *
+            <label className="block text-xs font-semibold text-stone-600 mb-1">
+              Slug Unik (URL & folder) *
             </label>
             <input
               type="text"
@@ -388,12 +424,12 @@ export default function BukuAdminPage() {
                 setSlugEdited(true);
                 setSlug(slugify(e.target.value));
               }}
-              className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+              className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-stone-600 mb-1">
+            <label className="block text-xs font-semibold text-stone-600 mb-1">
               Subjudul Singkat
             </label>
             <input
@@ -401,29 +437,29 @@ export default function BukuAdminPage() {
               placeholder="Petualangan Bree di lembah pagi"
               value={subtitle}
               onChange={(e) => setSubtitle(e.target.value)}
-              className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+              className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
                 Kategori
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+                className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
               >
                 {CATEGORY_OPTIONS.map((c) => (
-                    <option key={c.key} value={c.key}>
+                  <option key={c.key} value={c.key}>
                     {c.label}
-                    </option>
+                  </option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-stone-600 mb-1">
+              <label className="block text-xs font-semibold text-stone-600 mb-1">
                 Rentang Usia
               </label>
               <input
@@ -431,14 +467,14 @@ export default function BukuAdminPage() {
                 placeholder="2-6 tahun"
                 value={ageRange}
                 onChange={(e) => setAgeRange(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+                className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
               />
             </div>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-stone-600 mb-1">
+          <label className="block text-xs font-semibold text-stone-600 mb-1">
             Pesan Moral
           </label>
           <textarea
@@ -446,16 +482,22 @@ export default function BukuAdminPage() {
             placeholder="Tulis hikmah atau pesan moral singkat di akhir cerita..."
             value={moralMessage}
             onChange={(e) => setMoralMessage(e.target.value)}
-            className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+            className="w-full rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 py-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
           />
         </div>
 
         {/* Upload Cover & Audio Utuh */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <label className="flex items-center gap-3 rounded-2xl border border-dashed border-stone-300 bg-[#F8F7F4] hover:border-[#3B665A] p-3.5 cursor-pointer transition-colors">
-            <ImageIcon className="h-5 w-5 text-[#3B665A] shrink-0" />
+          <label className="flex items-center gap-3 rounded-2xl border border-dashed border-stone-300 bg-[#F6F5F1] hover:border-[#3B665A] p-3.5 cursor-pointer transition-colors">
+            <ImageIcon
+              size={22}
+              weight="duotone"
+              className="text-[#3B665A] shrink-0"
+            />
             <div className="min-w-0 text-xs">
-              <p className="font-semibold text-stone-800">Cover Buku (.webp / .png / .jpg)</p>
+              <p className="font-bold text-stone-800">
+                Cover Buku (.webp / .png / .jpg)
+              </p>
               <p className="text-[11px] text-stone-500 truncate">
                 {coverFile ? coverFile.name : 'Klik untuk pilih gambar cover'}
               </p>
@@ -468,12 +510,20 @@ export default function BukuAdminPage() {
             />
           </label>
 
-          <label className="flex items-center gap-3 rounded-2xl border border-dashed border-stone-300 bg-[#F8F7F4] hover:border-[#3B665A] p-3.5 cursor-pointer transition-colors">
-            <Volume2 className="h-5 w-5 text-[#3B665A] shrink-0" />
+          <label className="flex items-center gap-3 rounded-2xl border border-dashed border-stone-300 bg-[#F6F5F1] hover:border-[#3B665A] p-3.5 cursor-pointer transition-colors">
+            <SpeakerHigh
+              size={22}
+              weight="duotone"
+              className="text-[#3B665A] shrink-0"
+            />
             <div className="min-w-0 text-xs">
-              <p className="font-semibold text-stone-800">Audio Utuh 1 Buku (Opsional)</p>
+              <p className="font-bold text-stone-800">
+                Audio Utuh 1 Buku (Opsional)
+              </p>
               <p className="text-[11px] text-stone-500 truncate">
-                {fullAudioFile ? fullAudioFile.name : 'Pilih .mp3 / .m4a jika 1 file penuh'}
+                {fullAudioFile
+                  ? fullAudioFile.name
+                  : 'Pilih .mp3 / .m4a jika 1 file penuh'}
               </p>
             </div>
             <input
@@ -488,15 +538,15 @@ export default function BukuAdminPage() {
         {/* Daftar Halaman */}
         <div className="space-y-3 pt-2 border-t border-stone-100">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-stone-800">
+            <h3 className="text-sm font-bold text-stone-900">
               Halaman Cerita ({pages.length})
             </h3>
             <button
               type="button"
               onClick={handleAddPage}
-              className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] hover:bg-[#DCE9E3] text-[#2F5249] px-3 py-1.5 text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] hover:bg-[#DCE9E3] text-[#2F5249] px-3.5 py-1.5 text-xs font-bold cursor-pointer transition-all active:scale-95"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus size={14} weight="bold" />
               <span>Tambah Halaman</span>
             </button>
           </div>
@@ -505,26 +555,26 @@ export default function BukuAdminPage() {
             {pages.map((p) => (
               <div
                 key={p.localId}
-                className="rounded-2xl bg-[#F8F7F4] border border-stone-200/80 p-4 space-y-3"
+                className="rounded-2xl bg-[#F6F5F1] border border-stone-200/80 p-4 space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <span className="rounded-full bg-[#3B665A] text-white px-2.5 py-0.5 text-[11px] font-semibold">
+                  <span className="rounded-full bg-[#3B665A] text-white px-3 py-0.5 text-[11px] font-bold">
                     Halaman {p.page_number}
                   </span>
                   {pages.length > 1 && (
                     <button
                       type="button"
                       onClick={() => handleRemovePage(p.localId)}
-                      className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                      className="p-1.5 rounded-full text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer active:scale-90"
                       title="Hapus halaman"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash size={15} weight="bold" />
                     </button>
                   )}
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                     Teks Narasi *
                   </label>
                   <textarea
@@ -534,13 +584,13 @@ export default function BukuAdminPage() {
                     onChange={(e) =>
                       updatePage(p.localId, { narration_text: e.target.value })
                     }
-                    className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 focus:border-[#3B665A] focus:outline-none"
+                    className="w-full rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-xs text-stone-800 focus:border-[#3B665A] focus:outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       Pertanyaan Jeda Interaktif (Opsional)
                     </label>
                     <input
@@ -552,11 +602,11 @@ export default function BukuAdminPage() {
                           interactive_prompt: e.target.value,
                         })
                       }
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 focus:border-[#3B665A] focus:outline-none"
+                      className="w-full min-h-[38px] rounded-xl border border-stone-200 bg-white px-3 text-xs text-stone-800 focus:border-[#3B665A] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       Durasi Jeda (detik)
                     </label>
                     <input
@@ -569,14 +619,18 @@ export default function BukuAdminPage() {
                           pause_seconds: Number(e.target.value) || 0,
                         })
                       }
-                      className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 focus:border-[#3B665A] focus:outline-none"
+                      className="w-full min-h-[38px] rounded-xl border border-stone-200 bg-white px-3 text-xs text-stone-800 focus:border-[#3B665A] focus:outline-none tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <label className="flex items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-white px-3 py-2 text-xs cursor-pointer hover:border-[#3B665A]">
-                    <Upload className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
+                  <label className="flex items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-white px-3 py-2 text-xs cursor-pointer hover:border-[#3B665A] transition-colors">
+                    <UploadSimple
+                      size={15}
+                      weight="bold"
+                      className="text-[#3B665A] shrink-0"
+                    />
                     <span className="truncate text-stone-600">
                       {p.imageFile ? p.imageFile.name : 'Upload Gambar Halaman'}
                     </span>
@@ -592,10 +646,16 @@ export default function BukuAdminPage() {
                     />
                   </label>
 
-                  <label className="flex items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-white px-3 py-2 text-xs cursor-pointer hover:border-[#3B665A]">
-                    <Volume2 className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
+                  <label className="flex items-center gap-2 rounded-xl border border-dashed border-stone-300 bg-white px-3 py-2 text-xs cursor-pointer hover:border-[#3B665A] transition-colors">
+                    <SpeakerHigh
+                      size={15}
+                      weight="bold"
+                      className="text-[#3B665A] shrink-0"
+                    />
                     <span className="truncate text-stone-600">
-                      {p.audioFile ? p.audioFile.name : 'Upload Audio Halaman (Opsional)'}
+                      {p.audioFile
+                        ? p.audioFile.name
+                        : 'Upload Audio Halaman (Opsional)'}
                     </span>
                     <input
                       type="file"
@@ -619,23 +679,23 @@ export default function BukuAdminPage() {
             type="button"
             onClick={resetForm}
             disabled={saving}
-            className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+            className="rounded-full px-4 py-2.5 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer active:scale-95"
           >
             Reset Form
           </button>
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-bold text-white cursor-pointer disabled:opacity-60 transition-all active:scale-95"
           >
             {saving ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <CircleNotch size={15} weight="bold" className="animate-spin" />
                 <span>Mengunggah & Menyimpan...</span>
               </>
             ) : (
               <>
-                <Save className="h-4 w-4" />
+                <FloppyDisk size={15} weight="bold" />
                 <span>Simpan Storybook</span>
               </>
             )}
@@ -646,8 +706,8 @@ export default function BukuAdminPage() {
       {/* Daftar Buku yang Sudah Tersimpan di Supabase */}
       <section className="rounded-[26px] bg-white border border-stone-200/80 p-5 sm:p-6 space-y-3.5">
         <div className="flex items-center gap-2">
-          <BookOpen className="h-4 w-4 text-[#3B665A]" />
-          <h2 className="text-sm sm:text-base font-semibold text-stone-800">
+          <BookOpen size={18} weight="duotone" className="text-[#3B665A]" />
+          <h2 className="text-sm sm:text-base font-bold text-stone-900">
             Storybook Tersimpan ({books.length})
           </h2>
         </div>
@@ -663,10 +723,10 @@ export default function BukuAdminPage() {
             {books.map((book) => (
               <div
                 key={book.id}
-                className="rounded-2xl bg-[#F8F7F4] border border-stone-200/70 p-3.5 flex items-start justify-between gap-3"
+                className="rounded-2xl bg-[#F6F5F1] border border-stone-200/70 p-3.5 flex items-start justify-between gap-3"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-stone-800 truncate">
+                  <p className="text-sm font-bold text-stone-800 truncate">
                     {book.title}
                   </p>
                   <p className="text-[11px] text-stone-500 mt-0.5">
@@ -678,7 +738,7 @@ export default function BukuAdminPage() {
                   <button
                     type="button"
                     onClick={() => handleTogglePublish(book)}
-                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold cursor-pointer ${
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold cursor-pointer active:scale-95 ${
                       book.is_published
                         ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                         : 'bg-stone-200 text-stone-600'
@@ -689,10 +749,10 @@ export default function BukuAdminPage() {
                   <button
                     type="button"
                     onClick={() => handleDeleteBook(book)}
-                    className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                    className="p-1.5 rounded-full text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer active:scale-90"
                     title="Hapus cerita"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash size={14} weight="bold" />
                   </button>
                 </div>
               </div>

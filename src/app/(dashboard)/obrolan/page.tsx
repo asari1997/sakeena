@@ -11,30 +11,31 @@ import {
 import {
   ArrowLeft,
   Bell,
-  BellOff,
+  BellSlash,
   Check,
-  CheckCheck,
+  Checks,
   Clock,
   Copy,
-  CornerUpLeft,
+  ArrowBendUpLeft,
   Hash,
-  ImagePlus,
-  Lock,
-  MessageSquareHeart,
-  MoreVertical,
-  Pencil,
-  Pin,
-  PinOff,
-  Reply,
-  Send,
-  Sparkles,
-  Trash2,
+  Image as ImageIcon,
+  LockSimple,
+  ChatCircleDots,
+  DotsThreeVertical,
+  PencilSimple,
+  PushPin,
+  PushPinSlash,
+  PaperPlaneRight,
+  Sparkle,
+  Trash,
   Users,
-  Wifi,
-  WifiOff,
+  WifiHigh,
+  WifiSlash,
   X,
-  ZoomIn,
-} from 'lucide-react';
+  MagnifyingGlass,
+  MagnifyingGlassPlus,
+  CaretDown,
+} from '@phosphor-icons/react';
 
 type ChatTopic = 'all' | 'umum' | 'belanja' | 'jadwal' | 'rumah';
 
@@ -124,6 +125,16 @@ const QUICK_REPLIES = [
   'Titip belikan sekalian ya',
   'Hati-hati di jalan 🤲',
 ];
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function formatRoleBadge(senderRole: string, viewerRole?: string): string {
   if (!senderRole) return 'Anggota';
@@ -315,7 +326,6 @@ function saveCompactLocalCache(list: FamilyMessage[]) {
   try {
     localStorage.setItem(LOCAL_MESSAGES_KEY, JSON.stringify(recent));
   } catch {
-    // Jika masih melebihi kuota (misal banyak foto Base64), simpan versi tanpa data foto besar di cache lokal
     try {
       const lightweight = recent.map((m) => {
         const parsed = parseChatContent(m.content);
@@ -511,7 +521,11 @@ export default function ObrolanKeluargaPage() {
   const [sending, setSending] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Status Push Notification (Background & Lockscreen)
+  // Pencarian pesan & scroll-to-bottom
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showScrollBottom, setShowScrollBottom] = useState<boolean>(false);
+
   const [pushReady, setPushReady] = useState<boolean>(false);
   const [notifPermission, setNotifPermission] =
     useState<NotificationPermission>('default');
@@ -519,14 +533,10 @@ export default function ObrolanKeluargaPage() {
   const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
   const [keyboardOffset, setKeyboardOffset] = useState<number>(0);
 
-  // State Balas Pesan (Reply) ala WhatsApp
   const [replyingTo, setReplyingTo] = useState<ReplyReference | null>(null);
-
-  // State Swipe-to-Reply per bubble pesan
   const [swipingMsgId, setSwipingMsgId] = useState<string | null>(null);
   const [swipeOffsetX, setSwipeOffsetX] = useState<number>(0);
 
-  // State Upload & Pratinjau Foto Terenkripsi
   const [pendingPhotoDataUrl, setPendingPhotoDataUrl] = useState<string | null>(
     null
   );
@@ -538,7 +548,6 @@ export default function ObrolanKeluargaPage() {
     dateTime: string;
   } | null>(null);
 
-  // State Long-Press Action Menu, Edit Pesan, & Sorot Pesan
   const [selectedMessage, setSelectedMessage] = useState<FamilyMessage | null>(
     null
   );
@@ -547,9 +556,11 @@ export default function ObrolanKeluargaPage() {
   );
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
 
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -574,7 +585,6 @@ export default function ObrolanKeluargaPage() {
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Pantau tinggi keyboard virtual di mobile
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
 
@@ -667,7 +677,6 @@ export default function ObrolanKeluargaPage() {
 
     const initChat = async () => {
       try {
-        // 1. Ambil profil aktif dari localStorage (mendukung login PIN lokal maupun Supabase Auth)
         let resolvedProfile: CurrentProfile = { ...profileRef.current };
         const memberRaw = localStorage.getItem('sakeena_member_profile');
         if (memberRaw) {
@@ -681,11 +690,10 @@ export default function ObrolanKeluargaPage() {
               role: m.role || resolvedProfile.role,
             };
           } catch {
-            // Abaikan jika JSON rusak
+            // Abaikan
           }
         }
 
-        // 2. Cocokkan dengan Supabase Auth jika tersedia
         const {
           data: { user },
         } = await supabase.auth.getUser();
@@ -721,7 +729,6 @@ export default function ObrolanKeluargaPage() {
           return merged;
         });
 
-        // 3. Daftarkan Background Push Subscription jika izin notifikasi aktif
         if (typeof window !== 'undefined' && 'Notification' in window) {
           let perm = Notification.permission;
           if (perm === 'default') {
@@ -742,7 +749,6 @@ export default function ObrolanKeluargaPage() {
           }
         }
 
-        // 4. Siapkan kunci enkripsi E2EE berdasarkan family_id yang sama
         let derivedKey: CryptoKey | null = null;
         if (typeof window !== 'undefined' && window.crypto?.subtle) {
           const secret = getOrCreateFamilySecret(resolvedProfile.familyId);
@@ -759,7 +765,6 @@ export default function ObrolanKeluargaPage() {
           return { ...row, content: plain };
         };
 
-        // 5. Flush pesan offline yang belum terkirim
         if (navigator.onLine) {
           const cachedRaw = localStorage.getItem(LOCAL_MESSAGES_KEY);
           if (cachedRaw) {
@@ -804,7 +809,6 @@ export default function ObrolanKeluargaPage() {
           }
         }
 
-        // 6. Ambil 100 pesan TERBARU dari Supabase
         const { data: remoteMsgs, error: fetchErr } = await supabase
           .from('family_messages')
           .select('*')
@@ -835,7 +839,6 @@ export default function ObrolanKeluargaPage() {
 
         if (isCancelled) return;
 
-        // 7. Langganan Realtime untuk semua pesan baru, edit, dan hapus
         channel = supabase
           .channel(`family-chat-${resolvedProfile.familyId}`)
           .on(
@@ -902,7 +905,6 @@ export default function ObrolanKeluargaPage() {
 
     initChat();
 
-    // Sinkronkan ulang subscription saat halaman kembali aktif dari latar belakang
     const handleVisibilityChange = () => {
       const currentProf = profileRef.current;
       if (
@@ -931,8 +933,22 @@ export default function ObrolanKeluargaPage() {
   }, [showToast]);
 
   useEffect(() => {
+    if (!searchQuery) {
+      bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [messages.length, activeTopic, searchQuery]);
+
+  const handleChatScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setShowScrollBottom(distanceFromBottom > 240);
+  };
+
+  const scrollToBottom = () => {
+    triggerHaptic(6);
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, activeTopic]);
+  };
 
   const adjustTextareaHeight = () => {
     const el = textareaRef.current;
@@ -942,6 +958,7 @@ export default function ObrolanKeluargaPage() {
   };
 
   const triggerReplyToMessage = useCallback((msg: FamilyMessage) => {
+    triggerHaptic(8);
     setSelectedMessage(null);
     setEditingMessage(null);
     setReplyingTo(buildReplyReference(msg));
@@ -966,6 +983,7 @@ export default function ObrolanKeluargaPage() {
 
   const handleSaveEditedMessage = async (newText: string) => {
     if (!editingMessage) return;
+    triggerHaptic(10);
     const target = editingMessage;
     const nowIso = new Date().toISOString();
     const existingParsed = parseChatContent(target.content);
@@ -1026,6 +1044,7 @@ export default function ObrolanKeluargaPage() {
       return;
     }
 
+    triggerHaptic(10);
     const finalContent =
       rawPayloadOverride ??
       serializeChatPayload({
@@ -1132,6 +1151,7 @@ export default function ObrolanKeluargaPage() {
   };
 
   const handleTogglePin = async (msg: FamilyMessage) => {
+    triggerHaptic(8);
     const nextPinned = !msg.is_pinned;
     const updatedList = messages.map((m) =>
       m.id === msg.id ? { ...m, is_pinned: nextPinned } : m
@@ -1155,6 +1175,7 @@ export default function ObrolanKeluargaPage() {
       setSelectedMessage(null);
       return;
     }
+    triggerHaptic(6);
     setSelectedMessage(null);
     setReplyingTo(null);
     setEditingMessage(msg);
@@ -1175,6 +1196,7 @@ export default function ObrolanKeluargaPage() {
   };
 
   const handleDeleteMessage = async (msg: FamilyMessage) => {
+    triggerHaptic(12);
     setSelectedMessage(null);
     if (editingMessage?.id === msg.id) {
       cancelEditMessage();
@@ -1200,6 +1222,7 @@ export default function ObrolanKeluargaPage() {
   };
 
   const handleCopyMessage = async (msg: FamilyMessage) => {
+    triggerHaptic(6);
     setSelectedMessage(null);
     const parsed = parseChatContent(msg.content);
     const textToCopy = parsed.caption || 'Foto terenkripsi';
@@ -1215,6 +1238,7 @@ export default function ObrolanKeluargaPage() {
     targetId: string,
     targetTopic?: Exclude<ChatTopic, 'all'>
   ) => {
+    triggerHaptic(6);
     if (targetTopic && activeTopic !== 'all' && activeTopic !== targetTopic) {
       setActiveTopic('all');
     } else if (!targetTopic && activeTopic !== 'all') {
@@ -1255,9 +1279,7 @@ export default function ObrolanKeluargaPage() {
 
     longPressTimerRef.current = setTimeout(() => {
       if (!touchGestureRef.current.isSwiping) {
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          navigator.vibrate(25);
-        }
+        triggerHaptic(22);
         setSelectedMessage(msg);
         touchGestureRef.current.msg = null;
       }
@@ -1293,9 +1315,7 @@ export default function ObrolanKeluargaPage() {
 
       if (clampedX >= 52 && !state.vibrated) {
         state.vibrated = true;
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          navigator.vibrate(18);
-        }
+        triggerHaptic(16);
       }
     }
   };
@@ -1324,6 +1344,7 @@ export default function ObrolanKeluargaPage() {
   };
 
   const handleEnableChatNotif = async () => {
+    triggerHaptic(8);
     if (typeof window === 'undefined' || !('Notification' in window)) {
       showToast('Browser ini belum mendukung notifikasi');
       return;
@@ -1381,9 +1402,17 @@ export default function ObrolanKeluargaPage() {
   );
 
   const visibleMessages = useMemo(() => {
-    if (activeTopic === 'all') return messages;
-    return messages.filter((m) => m.topic === activeTopic);
-  }, [messages, activeTopic]);
+    const q = searchQuery.trim().toLowerCase();
+    return messages.filter((m) => {
+      if (activeTopic !== 'all' && m.topic !== activeTopic) return false;
+      if (q) {
+        const preview = getPreviewSummary(m.content).toLowerCase();
+        const sender = m.sender_name.toLowerCase();
+        return preview.includes(q) || sender.includes(q);
+      }
+      return true;
+    });
+  }, [messages, activeTopic, searchQuery]);
 
   const latestPinned =
     pinnedMessages.length > 0
@@ -1406,95 +1435,145 @@ export default function ObrolanKeluargaPage() {
     >
       {/* Toast Feedback */}
       {toastMsg && (
-        <div className="fixed top-16 right-4 md:right-8 z-[999] flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed top-16 right-4 md:right-8 z-[999] flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. APP BAR MODERN ALA WHATSAPP */}
-      <header className="shrink-0 bg-[#3B665A] text-white shadow-xs z-10 pt-[env(safe-area-inset-top)] md:pt-0">
-        <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link
-              href="/beranda"
-              className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors shrink-0 md:hidden"
-              aria-label="Kembali ke Beranda"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </Link>
-
-            <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/15 border border-white/20 text-emerald-100 shrink-0">
-              <Users className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={1.8} />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-sm sm:text-base font-semibold text-white truncate">
-                  Obrolan Keluarga
-                </h1>
-                <span
-                  title="Terenkripsi End-to-End"
-                  className="inline-flex items-center gap-0.5 rounded-full bg-white/15 px-1.5 py-0.5 text-[9px] font-medium text-emerald-100 shrink-0"
-                >
-                  <Lock className="h-2.5 w-2.5" />
-                  <span>E2EE</span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[11px] text-emerald-100/85 truncate">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                    isOnline ? 'bg-emerald-300' : 'bg-amber-300'
-                  }`}
-                />
-                <span className="truncate">
-                  {isOnline
-                    ? pushReady
-                      ? 'Online • Push Aktif'
-                      : 'Online'
-                    : 'Offline'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <span
-              className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[10px] font-medium text-white/90"
-              title={isOnline ? 'Terhubung ke server' : 'Mode offline'}
-            >
-              {isOnline ? (
-                <Wifi className="h-3 w-3 text-emerald-200" />
-              ) : (
-                <WifiOff className="h-3 w-3 text-amber-200" />
-              )}
-              <span>{isOnline ? 'Tersambung' : 'Offline'}</span>
-            </span>
-
+      {/* 1. APP BAR MODERN */}
+      <header className="shrink-0 bg-gradient-to-r from-[#2F5249] via-[#3B665A] to-[#4D7C72] text-white shadow-xs z-10 pt-[env(safe-area-inset-top)] md:pt-0">
+        {searchOpen ? (
+          <div className="flex items-center gap-2 px-3 sm:px-5 py-2.5">
             <button
               type="button"
-              onClick={handleEnableChatNotif}
-              title={
-                pushReady
-                  ? 'Background Push Aktif (Ketuk untuk perbarui)'
-                  : 'Aktifkan notifikasi saat aplikasi ditutup'
-              }
-              className="relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery('');
+              }}
+              aria-label="Tutup pencarian"
+              className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white shrink-0 cursor-pointer"
             >
-              {notifPermission === 'denied' ? (
-                <BellOff className="h-4 w-4 text-amber-200" />
-              ) : (
-                <Bell className="h-4 w-4" />
-              )}
-              <span
-                className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-[#3B665A] ${
-                  pushReady ? 'bg-emerald-300' : 'bg-amber-300'
-                }`}
-              />
+              <ArrowLeft size={18} weight="bold" />
             </button>
+            <div className="flex-1 flex items-center gap-2 rounded-full bg-white/15 px-3.5 py-1.5 border border-white/15">
+              <MagnifyingGlass size={15} weight="bold" className="text-white/80" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari pesan atau nama pengirim..."
+                className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder:text-white/70 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="text-white/80 hover:text-white cursor-pointer"
+                >
+                  <X size={14} weight="bold" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Link
+                href="/beranda"
+                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors shrink-0 md:hidden"
+                aria-label="Kembali ke Beranda"
+              >
+                <ArrowLeft size={18} weight="bold" />
+              </Link>
+
+              <div className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/15 border border-white/20 text-emerald-100 shrink-0">
+                <Users size={18} weight="duotone" />
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-sm sm:text-base font-bold text-white truncate">
+                    Obrolan Keluarga
+                  </h1>
+                  <span
+                    title="Terenkripsi End-to-End"
+                    className="inline-flex items-center gap-0.5 rounded-full bg-white/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-100 shrink-0"
+                  >
+                    <LockSimple size={9} weight="fill" />
+                    <span>E2EE</span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-[11px] text-emerald-100/85 truncate">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                      isOnline ? 'bg-emerald-300' : 'bg-amber-300'
+                    }`}
+                  />
+                  <span className="truncate">
+                    {isOnline
+                      ? pushReady
+                        ? 'Online • Push Aktif'
+                        : 'Online'
+                      : 'Offline'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <span
+                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[10px] font-semibold text-white/90 mr-0.5"
+                title={isOnline ? 'Terhubung ke server' : 'Mode offline'}
+              >
+                {isOnline ? (
+                  <WifiHigh size={13} weight="bold" className="text-emerald-200" />
+                ) : (
+                  <WifiSlash size={13} weight="bold" className="text-amber-200" />
+                )}
+                <span>{isOnline ? 'Tersambung' : 'Offline'}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(6);
+                  setSearchOpen(true);
+                  setTimeout(() => searchInputRef.current?.focus(), 60);
+                }}
+                title="Cari pesan"
+                aria-label="Cari pesan"
+                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+              >
+                <MagnifyingGlass size={17} weight="bold" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleEnableChatNotif}
+                title={
+                  pushReady
+                    ? 'Background Push Aktif (Ketuk untuk perbarui)'
+                    : 'Aktifkan notifikasi saat aplikasi ditutup'
+                }
+                className="relative flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+              >
+                {notifPermission === 'denied' ? (
+                  <BellSlash size={17} weight="bold" className="text-amber-200" />
+                ) : (
+                  <Bell size={17} weight="bold" />
+                )}
+                <span
+                  className={`absolute top-1.5 right-1.5 h-2 w-2 rounded-full ring-2 ring-[#3B665A] ${
+                    pushReady ? 'bg-emerald-300' : 'bg-amber-300'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Bar Filter Saluran Topik */}
         <div className="flex items-center gap-1.5 overflow-x-auto px-3 sm:px-5 pb-2 pt-0.5 no-scrollbar">
@@ -1504,8 +1583,11 @@ export default function ObrolanKeluargaPage() {
               <button
                 key={t.key}
                 type="button"
-                onClick={() => setActiveTopic(t.key)}
-                className={`rounded-full px-3 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setActiveTopic(t.key);
+                }}
+                className={`rounded-full px-3.5 py-1 text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
                   active
                     ? 'bg-white text-[#2F5249] shadow-2xs'
                     : 'bg-white/12 text-white/85 hover:bg-white/20'
@@ -1529,9 +1611,9 @@ export default function ObrolanKeluargaPage() {
             title="Ketuk untuk menuju pesan yang disematkan"
             className="flex items-center gap-2.5 min-w-0 flex-1 text-left border-l-2 border-[#3B665A] pl-2.5 hover:bg-[#EFF5F2] rounded-r-lg py-0.5 transition-colors cursor-pointer"
           >
-            <Pin className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
+            <PushPin size={14} weight="fill" className="text-[#3B665A] shrink-0" />
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-semibold text-[#2F5249]">
+              <p className="text-[10px] font-bold text-[#2F5249]">
                 Disematkan • {latestPinned.sender_name}
                 {pinnedMessages.length > 1
                   ? ` (+${pinnedMessages.length - 1} lainnya)`
@@ -1549,324 +1631,381 @@ export default function ObrolanKeluargaPage() {
             title="Lepas sematan"
             className="p-1.5 rounded-full text-stone-400 hover:bg-stone-200/60 hover:text-stone-700 shrink-0 cursor-pointer"
           >
-            <X className="h-3.5 w-3.5" />
+            <X size={14} weight="bold" />
           </button>
         </div>
       )}
 
-      {/* 2. KANVAS PESAN BERGULIR INDEPENDEN */}
-      <div
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-3 space-y-1.5"
-        style={{
-          backgroundImage:
-            'radial-gradient(rgba(59, 102, 90, 0.07) 1px, transparent 1px)',
-          backgroundSize: '18px 18px',
-        }}
-      >
-        <div className="flex justify-center mb-2.5">
-          <div className="max-w-sm rounded-2xl bg-[#FFFDF7]/95 border border-amber-200/60 px-3.5 py-2 text-center shadow-2xs">
-            <p className="text-[11px] text-stone-600 leading-relaxed flex items-center justify-center gap-1.5">
-              <Lock className="h-3 w-3 text-[#3B665A] shrink-0" />
-              <span>
-                Teks & foto dienkripsi end-to-end. Geser kanan untuk balas,
-                tekan lama untuk opsi.
-              </span>
-            </p>
-          </div>
-        </div>
-
-        {visibleMessages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center py-10 px-4">
-            <div className="rounded-3xl bg-white/90 border border-stone-200/70 p-6 max-w-xs shadow-2xs">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A] mx-auto mb-3">
-                <MessageSquareHeart className="h-5 w-5" strokeWidth={1.75} />
+      {/* 2. KANVAS PESAN BERGULIR */}
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleChatScroll}
+          className="h-full overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-3 space-y-1.5"
+          style={{
+            backgroundImage:
+              'radial-gradient(rgba(59, 102, 90, 0.07) 1px, transparent 1px)',
+            backgroundSize: '18px 18px',
+          }}
+        >
+          {!searchQuery && (
+            <div className="flex justify-center mb-2.5">
+              <div className="max-w-sm rounded-2xl bg-[#FFFDF7]/95 border border-amber-200/60 px-3.5 py-2 text-center shadow-2xs">
+                <p className="text-[11px] text-stone-600 leading-relaxed flex items-center justify-center gap-1.5">
+                  <LockSimple
+                    size={12}
+                    weight="fill"
+                    className="text-[#3B665A] shrink-0"
+                  />
+                  <span>
+                    Teks & foto dienkripsi end-to-end. Geser kanan untuk balas,
+                    tekan lama untuk opsi.
+                  </span>
+                </p>
               </div>
-              <p className="text-sm font-semibold text-stone-800">
-                Belum ada pesan di saluran ini
-              </p>
-              <p className="text-xs text-stone-500 mt-1 leading-relaxed">
-                Kirim sapaan hangat, foto terenkripsi, atau koordinasi jadwal
-                keluarga.
-              </p>
             </div>
-          </div>
-        ) : (
-          visibleMessages.map((msg, index) => {
-            const isMine = msg.sender_id === profile.userId;
-            const prevMsg = index > 0 ? visibleMessages[index - 1] : null;
-            const nextMsg =
-              index < visibleMessages.length - 1
-                ? visibleMessages[index + 1]
-                : null;
+          )}
 
-            const showDateHeader =
-              !prevMsg ||
-              new Date(prevMsg.created_at).toDateString() !==
-                new Date(msg.created_at).toDateString();
+          {visibleMessages.length === 0 ? (
+            <div className="flex flex-col items-center justify-center text-center py-10 px-4">
+              <div className="rounded-3xl bg-white/90 border border-stone-200/70 p-6 max-w-xs shadow-2xs">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A] mx-auto mb-3">
+                  <ChatCircleDots size={24} weight="duotone" />
+                </div>
+                <p className="text-sm font-bold text-stone-800">
+                  {searchQuery
+                    ? 'Pesan tidak ditemukan'
+                    : 'Belum ada pesan di saluran ini'}
+                </p>
+                <p className="text-xs text-stone-500 mt-1 leading-relaxed">
+                  {searchQuery
+                    ? `Tidak ada pesan yang cocok dengan "${searchQuery}".`
+                    : 'Kirim sapaan hangat, foto terenkripsi, atau koordinasi jadwal keluarga.'}
+                </p>
+              </div>
+            </div>
+          ) : (
+            visibleMessages.map((msg, index) => {
+              const isMine = msg.sender_id === profile.userId;
+              const prevMsg = index > 0 ? visibleMessages[index - 1] : null;
+              const nextMsg =
+                index < visibleMessages.length - 1
+                  ? visibleMessages[index + 1]
+                  : null;
 
-            const isFirstInGroup =
-              showDateHeader || prevMsg?.sender_id !== msg.sender_id;
-            const isLastInGroup =
-              !nextMsg ||
-              nextMsg.sender_id !== msg.sender_id ||
-              new Date(nextMsg.created_at).toDateString() !==
-                new Date(msg.created_at).toDateString();
+              const showDateHeader =
+                !prevMsg ||
+                new Date(prevMsg.created_at).toDateString() !==
+                  new Date(msg.created_at).toDateString();
 
-            const topicShort =
-              TOPIC_OPTIONS.find((t) => t.key === msg.topic)?.short || 'Umum';
-            const isHighlighted = highlightedMsgId === msg.id;
-            const parsedContent = parseChatContent(msg.content);
+              const isFirstInGroup =
+                showDateHeader || prevMsg?.sender_id !== msg.sender_id;
+              const isLastInGroup =
+                !nextMsg ||
+                nextMsg.sender_id !== msg.sender_id ||
+                new Date(nextMsg.created_at).toDateString() !==
+                  new Date(msg.created_at).toDateString();
 
-            const isThisSwiping = swipingMsgId === msg.id;
-            const currentTranslateX = isThisSwiping ? swipeOffsetX : 0;
-            const swipeReady = isThisSwiping && swipeOffsetX >= 52;
+              const topicShort =
+                TOPIC_OPTIONS.find((t) => t.key === msg.topic)?.short || 'Umum';
+              const isHighlighted = highlightedMsgId === msg.id;
+              const parsedContent = parseChatContent(msg.content);
 
-            return (
-              <div
-                key={msg.id}
-                ref={(el) => {
-                  messageRefs.current[msg.id] = el;
-                }}
-                className={`relative rounded-2xl transition-colors duration-500 ${
-                  isHighlighted ? 'bg-[#3B665A]/15 py-1 px-1 -mx-1' : ''
-                }`}
-              >
-                {showDateHeader && (
-                  <div className="flex justify-center my-2.5">
-                    <span className="rounded-full bg-white/90 border border-stone-200/70 px-3 py-1 text-[11px] font-medium text-stone-600 shadow-2xs">
-                      {formatChatDayLabel(msg.created_at)}
-                    </span>
-                  </div>
-                )}
+              const isThisSwiping = swipingMsgId === msg.id;
+              const currentTranslateX = isThisSwiping ? swipeOffsetX : 0;
+              const swipeReady = isThisSwiping && swipeOffsetX >= 52;
 
-                {isThisSwiping && currentTranslateX > 6 && (
-                  <div
-                    style={{
-                      opacity: Math.min(currentTranslateX / 45, 1),
-                      transform: `translateY(-50%) scale(${
-                        swipeReady ? 1.15 : 0.9
-                      })`,
-                    }}
-                    className={`pointer-events-none absolute left-1.5 top-1/2 flex h-7 w-7 items-center justify-center rounded-full shadow-xs transition-colors ${
-                      swipeReady
-                        ? 'bg-[#3B665A] text-white'
-                        : 'bg-white/90 text-[#3B665A]'
-                    }`}
-                  >
-                    <CornerUpLeft className="h-3.5 w-3.5" />
-                  </div>
-                )}
-
+              return (
                 <div
-                  style={{
-                    transform:
-                      currentTranslateX > 0
-                        ? `translateX(${currentTranslateX}px)`
-                        : undefined,
-                    transition: isThisSwiping
-                      ? 'none'
-                      : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  key={msg.id}
+                  ref={(el) => {
+                    messageRefs.current[msg.id] = el;
                   }}
-                  className={`flex items-end gap-2 ${
-                    isMine ? 'justify-end' : 'justify-start'
-                  } ${isFirstInGroup ? 'mt-2' : 'mt-0.5'}`}
+                  className={`relative rounded-2xl transition-colors duration-500 ${
+                    isHighlighted ? 'bg-[#3B665A]/15 py-1 px-1 -mx-1' : ''
+                  }`}
                 >
-                  {!isMine && (
-                    <div className="w-7 shrink-0">
-                      {isLastInGroup && (
-                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#3B665A] text-[11px] font-semibold text-white shadow-2xs">
-                          {msg.sender_name.charAt(0).toUpperCase()}
-                        </div>
-                      )}
+                  {showDateHeader && (
+                    <div className="flex justify-center my-2.5">
+                      <span className="rounded-full bg-white/90 border border-stone-200/70 px-3 py-1 text-[11px] font-bold text-stone-600 shadow-2xs">
+                        {formatChatDayLabel(msg.created_at)}
+                      </span>
+                    </div>
+                  )}
+
+                  {isThisSwiping && currentTranslateX > 6 && (
+                    <div
+                      style={{
+                        opacity: Math.min(currentTranslateX / 45, 1),
+                        transform: `translateY(-50%) scale(${
+                          swipeReady ? 1.15 : 0.9
+                        })`,
+                      }}
+                      className={`pointer-events-none absolute left-1.5 top-1/2 flex h-7 w-7 items-center justify-center rounded-full shadow-xs transition-colors ${
+                        swipeReady
+                          ? 'bg-[#3B665A] text-white'
+                          : 'bg-white/90 text-[#3B665A]'
+                      }`}
+                    >
+                      <ArrowBendUpLeft size={14} weight="bold" />
                     </div>
                   )}
 
                   <div
-                    onTouchStart={(e) => handleBubbleTouchStart(e, msg)}
-                    onTouchMove={handleBubbleTouchMove}
-                    onTouchEnd={handleBubbleTouchEnd}
-                    onTouchCancel={handleBubbleTouchEnd}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setSelectedMessage(msg);
+                    style={{
+                      transform:
+                        currentTranslateX > 0
+                          ? `translateX(${currentTranslateX}px)`
+                          : undefined,
+                      transition: isThisSwiping
+                        ? 'none'
+                        : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
                     }}
-                    className={`group relative max-w-[82%] sm:max-w-[68%] px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.06)] select-none sm:select-text ${
-                      isMine
-                        ? `bg-[#D9EDE6] text-stone-800 rounded-2xl ${
-                            isFirstInGroup ? 'rounded-tr-sm' : ''
-                          } ${isLastInGroup ? 'rounded-br-sm' : ''}`
-                        : `bg-white text-stone-800 rounded-2xl ${
-                            isFirstInGroup ? 'rounded-tl-sm' : ''
-                          } ${isLastInGroup ? 'rounded-bl-sm' : ''}`
-                    }`}
+                    className={`flex items-end gap-2 ${
+                      isMine ? 'justify-end' : 'justify-start'
+                    } ${isFirstInGroup ? 'mt-2' : 'mt-0.5'}`}
                   >
-                    {isFirstInGroup ? (
-                      <div className="flex items-center justify-between gap-3 mb-1">
-                        {!isMine ? (
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className={`text-xs font-semibold truncate ${getSenderAccent(
-                                msg.sender_id
-                              )}`}
-                            >
-                              {msg.sender_name}
-                            </span>
-                            <span className="text-[10px] text-stone-400 shrink-0">
-                              • {formatRoleBadge(msg.sender_role, profile.role)}
-                            </span>
+                    {!isMine && (
+                      <div className="w-7 shrink-0">
+                        {isLastInGroup && (
+                          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#3B665A] text-[11px] font-bold text-white shadow-2xs">
+                            {msg.sender_name.charAt(0).toUpperCase()}
                           </div>
-                        ) : (
-                          <span className="text-[10px] font-medium text-[#2F5249]/80">
-                            #{topicShort}
-                          </span>
                         )}
+                      </div>
+                    )}
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          {!isMine && msg.topic !== 'umum' && (
-                            <span className="text-[10px] font-medium text-stone-400">
+                    <div
+                      onTouchStart={(e) => handleBubbleTouchStart(e, msg)}
+                      onTouchMove={handleBubbleTouchMove}
+                      onTouchEnd={handleBubbleTouchEnd}
+                      onTouchCancel={handleBubbleTouchEnd}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setSelectedMessage(msg);
+                      }}
+                      className={`group relative max-w-[82%] sm:max-w-[68%] px-3 py-2 shadow-[0_1px_1px_rgba(0,0,0,0.06)] select-none sm:select-text ${
+                        isMine
+                          ? `bg-[#D9EDE6] text-stone-800 rounded-2xl ${
+                              isFirstInGroup ? 'rounded-tr-sm' : ''
+                            } ${isLastInGroup ? 'rounded-br-sm' : ''}`
+                          : `bg-white text-stone-800 rounded-2xl ${
+                              isFirstInGroup ? 'rounded-tl-sm' : ''
+                            } ${isLastInGroup ? 'rounded-bl-sm' : ''}`
+                      }`}
+                    >
+                      {isFirstInGroup ? (
+                        <div className="flex items-center justify-between gap-3 mb-1">
+                          {!isMine ? (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`text-xs font-bold truncate ${getSenderAccent(
+                                  msg.sender_id
+                                )}`}
+                              >
+                                {msg.sender_name}
+                              </span>
+                              <span className="text-[10px] text-stone-400 shrink-0">
+                                - {formatRoleBadge(msg.sender_role, profile.role)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-[#2F5249]/80">
                               #{topicShort}
                             </span>
                           )}
 
-                          {msg.is_pinned && (
-                            <Pin className="h-3 w-3 text-[#3B665A]" />
-                          )}
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!isMine && msg.topic !== 'umum' && (
+                              <span className="text-[10px] font-semibold text-stone-400">
+                                #{topicShort}
+                              </span>
+                            )}
 
+                            {msg.is_pinned && (
+                              <PushPin
+                                size={12}
+                                weight="fill"
+                                className="text-[#3B665A]"
+                              />
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => triggerReplyToMessage(msg)}
+                              aria-label="Balas pesan"
+                              title="Balas pesan"
+                              className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 p-0.5 rounded-full text-stone-400 hover:text-[#3B665A] hover:bg-black/5 transition-all cursor-pointer"
+                            >
+                              <ArrowBendUpLeft size={13} weight="bold" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedMessage(msg)}
+                              aria-label="Opsi pesan"
+                              className="p-0.5 rounded-full text-stone-400 hover:text-stone-700 hover:bg-black/5 transition-colors cursor-pointer"
+                            >
+                              <DotsThreeVertical size={14} weight="bold" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-full bg-white/90 px-1 py-0.5 shadow-2xs transition-opacity">
                           <button
                             type="button"
                             onClick={() => triggerReplyToMessage(msg)}
                             aria-label="Balas pesan"
-                            title="Balas pesan"
-                            className="hidden sm:inline-flex opacity-0 group-hover:opacity-100 p-0.5 rounded-md text-stone-400 hover:text-[#3B665A] hover:bg-black/5 transition-all cursor-pointer"
+                            className="p-0.5 text-stone-500 hover:text-[#3B665A] cursor-pointer"
                           >
-                            <Reply className="h-3.5 w-3.5" />
+                            <ArrowBendUpLeft size={12} weight="bold" />
                           </button>
-
                           <button
                             type="button"
                             onClick={() => setSelectedMessage(msg)}
                             aria-label="Opsi pesan"
-                            className="p-0.5 rounded-md text-stone-400 hover:text-stone-700 hover:bg-black/5 transition-colors cursor-pointer"
+                            className="p-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
                           >
-                            <MoreVertical className="h-3.5 w-3.5" />
+                            <DotsThreeVertical size={12} weight="bold" />
                           </button>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 absolute top-1.5 right-1.5 z-10 flex items-center gap-0.5 rounded-md bg-white/90 px-1 py-0.5 shadow-2xs transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => triggerReplyToMessage(msg)}
-                          aria-label="Balas pesan"
-                          className="p-0.5 text-stone-500 hover:text-[#3B665A] cursor-pointer"
-                        >
-                          <Reply className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedMessage(msg)}
-                          aria-label="Opsi pesan"
-                          className="p-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
-                        >
-                          <MoreVertical className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
+                      )}
 
-                    {parsedContent.replyTo && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleJumpToMessageById(parsedContent.replyTo!.id)
-                        }
-                        className={`w-full text-left mb-1.5 rounded-xl px-2.5 py-1.5 border-l-3 border-[#3B665A] transition-colors cursor-pointer ${
-                          isMine
-                            ? 'bg-[#C8E3D9]/80 hover:bg-[#BFE0D4]'
-                            : 'bg-[#F4F2ED] hover:bg-[#EAE7DF]'
-                        }`}
-                      >
-                        <p className="text-[10.5px] font-semibold text-[#2F5249] truncate">
-                          {parsedContent.replyTo.senderName}
-                        </p>
-                        <p className="text-[11px] text-stone-600 line-clamp-2 leading-snug">
-                          {parsedContent.replyTo.snippet}
-                        </p>
-                      </button>
-                    )}
-
-                    {parsedContent.isPhoto && parsedContent.imageUrl ? (
-                      <div className="space-y-1.5">
+                      {parsedContent.replyTo && (
                         <button
                           type="button"
                           onClick={() =>
-                            setLightboxPhoto({
-                              imageUrl: parsedContent.imageUrl!,
-                              caption: parsedContent.caption,
-                              senderName: msg.sender_name,
-                              dateTime: formatFullChatDateTime(msg.created_at),
-                            })
+                            handleJumpToMessageById(parsedContent.replyTo!.id)
                           }
-                          className="group/photo relative block w-full max-w-[240px] sm:max-w-[270px] overflow-hidden rounded-xl bg-stone-200/70 cursor-pointer"
+                          className={`w-full text-left mb-1.5 rounded-xl px-2.5 py-1.5 border-l-3 border-[#3B665A] transition-colors cursor-pointer ${
+                            isMine
+                              ? 'bg-[#C8E3D9]/80 hover:bg-[#BFE0D4]'
+                              : 'bg-[#F4F2ED] hover:bg-[#EAE7DF]'
+                          }`}
                         >
-                          <img
-                            src={parsedContent.imageUrl}
-                            alt={parsedContent.caption || 'Foto terenkripsi'}
-                            className="w-full max-h-60 object-cover transition-transform duration-200 group-hover/photo:scale-[1.02]"
-                          />
-                          <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-black/50 backdrop-blur-xs px-2 py-0.5 text-[9.5px] font-medium text-white">
-                            <Lock className="h-2.5 w-2.5 text-emerald-300" />
-                            <span>E2EE</span>
-                          </span>
-                          <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white">
-                            <ZoomIn className="h-3 w-3" />
-                          </span>
+                          <p className="text-[10.5px] font-bold text-[#2F5249] truncate">
+                            {parsedContent.replyTo.senderName}
+                          </p>
+                          <p className="text-[11px] text-stone-600 line-clamp-2 leading-snug">
+                            {parsedContent.replyTo.snippet}
+                          </p>
                         </button>
+                      )}
 
+                      {parsedContent.isPhoto && parsedContent.imageUrl ? (
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxPhoto({
+                                imageUrl: parsedContent.imageUrl!,
+                                caption: parsedContent.caption,
+                                senderName: msg.sender_name,
+                                dateTime: formatFullChatDateTime(msg.created_at),
+                              })
+                            }
+                            className="group/photo relative block w-full max-w-[240px] sm:max-w-[270px] overflow-hidden rounded-xl bg-stone-200/70 cursor-pointer"
+                          >
+                            <img
+                              src={parsedContent.imageUrl}
+                              alt={parsedContent.caption || 'Foto terenkripsi'}
+                              className="w-full max-h-60 object-cover transition-transform duration-200 group-hover/photo:scale-[1.02]"
+                            />
+                            <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-black/50 backdrop-blur-xs px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                              <LockSimple
+                                size={9}
+                                weight="fill"
+                                className="text-emerald-300"
+                              />
+                              <span>E2EE</span>
+                            </span>
+                            <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white">
+                              <MagnifyingGlassPlus size={12} weight="bold" />
+                            </span>
+                          </button>
+
+                          <div className="text-[13.5px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words">
+                            {parsedContent.caption && (
+                              <span>{parsedContent.caption}</span>
+                            )}
+                            <span className="inline-flex items-center gap-1 float-right ml-2.5 mt-1 text-[10px] text-stone-500/90 select-none tabular-nums">
+                              {msg.is_pinned && !isFirstInGroup && (
+                                <PushPin
+                                  size={10}
+                                  weight="fill"
+                                  className="text-[#3B665A]"
+                                />
+                              )}
+                              <span>{formatChatTime(msg.created_at)}</span>
+                              {isMine &&
+                                (msg.pendingSync ? (
+                                  <Clock
+                                    size={12}
+                                    weight="bold"
+                                    className="text-amber-600"
+                                  />
+                                ) : (
+                                  <Checks
+                                    size={14}
+                                    weight="bold"
+                                    className="text-[#2E7D6B]"
+                                  />
+                                ))}
+                            </span>
+                          </div>
+                        </div>
+                      ) : (
                         <div className="text-[13.5px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words">
-                          {parsedContent.caption && (
-                            <span>{parsedContent.caption}</span>
-                          )}
-                          <span className="inline-flex items-center gap-1 float-right ml-2.5 mt-1 text-[10px] text-stone-500/90 select-none">
+                          <span>{parsedContent.caption}</span>
+                          <span className="inline-flex items-center gap-1 float-right ml-2.5 mt-1.5 text-[10px] text-stone-500/90 select-none tabular-nums">
                             {msg.is_pinned && !isFirstInGroup && (
-                              <Pin className="h-2.5 w-2.5 text-[#3B665A]" />
+                              <PushPin
+                                size={10}
+                                weight="fill"
+                                className="text-[#3B665A]"
+                              />
+                            )}
+                            {msg.updated_at && (
+                              <span className="italic text-[9.5px]">diedit</span>
                             )}
                             <span>{formatChatTime(msg.created_at)}</span>
                             {isMine &&
                               (msg.pendingSync ? (
-                                <Clock className="h-3 w-3 text-amber-600" />
+                                <Clock
+                                  size={12}
+                                  weight="bold"
+                                  className="text-amber-600"
+                                />
                               ) : (
-                                <CheckCheck className="h-3.5 w-3.5 text-[#2E7D6B]" />
+                                <Checks
+                                  size={14}
+                                  weight="bold"
+                                  className="text-[#2E7D6B]"
+                                />
                               ))}
                           </span>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="text-[13.5px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words">
-                        <span>{parsedContent.caption}</span>
-                        <span className="inline-flex items-center gap-1 float-right ml-2.5 mt-1.5 text-[10px] text-stone-500/90 select-none">
-                          {msg.is_pinned && !isFirstInGroup && (
-                            <Pin className="h-2.5 w-2.5 text-[#3B665A]" />
-                          )}
-                          {msg.updated_at && (
-                            <span className="italic text-[9.5px]">diedit</span>
-                          )}
-                          <span>{formatChatTime(msg.created_at)}</span>
-                          {isMine &&
-                            (msg.pendingSync ? (
-                              <Clock className="h-3 w-3 text-amber-600" />
-                            ) : (
-                              <CheckCheck className="h-3.5 w-3.5 text-[#2E7D6B]" />
-                            ))}
-                        </span>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })
+              );
+            })
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Tombol Floating Scroll to Bottom */}
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            aria-label="Ke pesan terbaru"
+            className="absolute bottom-3 right-3.5 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#2F5249] shadow-md border border-stone-200/80 hover:bg-[#F3F7F5] transition-all cursor-pointer active:scale-95"
+          >
+            <CaretDown size={18} weight="bold" />
+          </button>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {/* 3. COMPOSER BAR RINGKAS */}
@@ -1874,9 +2013,13 @@ export default function ObrolanKeluargaPage() {
         {replyingTo && (
           <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/95 border border-[#3B665A]/30 px-3.5 py-1.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0 border-l-3 border-[#3B665A] pl-2.5">
-              <Reply className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
+              <ArrowBendUpLeft
+                size={14}
+                weight="bold"
+                className="text-[#3B665A] shrink-0"
+              />
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-[#2F5249] truncate">
+                <p className="text-[11px] font-bold text-[#2F5249] truncate">
                   Membalas {replyingTo.senderName}
                 </p>
                 <p className="text-xs text-stone-500 truncate">
@@ -1890,7 +2033,7 @@ export default function ObrolanKeluargaPage() {
               aria-label="Batal membalas"
               className="p-1 rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer shrink-0"
             >
-              <X className="h-4 w-4" />
+              <X size={15} weight="bold" />
             </button>
           </div>
         )}
@@ -1898,9 +2041,13 @@ export default function ObrolanKeluargaPage() {
         {editingMessage && (
           <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/95 border border-[#3B665A]/30 px-3.5 py-1.5 shadow-2xs">
             <div className="flex items-center gap-2 min-w-0 border-l-3 border-[#3B665A] pl-2.5">
-              <Pencil className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
+              <PencilSimple
+                size={14}
+                weight="bold"
+                className="text-[#3B665A] shrink-0"
+              />
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold text-[#2F5249]">
+                <p className="text-[11px] font-bold text-[#2F5249]">
                   Mengedit pesan
                 </p>
                 <p className="text-xs text-stone-500 truncate">
@@ -1913,20 +2060,20 @@ export default function ObrolanKeluargaPage() {
               onClick={cancelEditMessage}
               className="p-1 rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700 cursor-pointer shrink-0"
             >
-              <X className="h-4 w-4" />
+              <X size={15} weight="bold" />
             </button>
           </div>
         )}
 
         {!isInputFocused && !editingMessage && !replyingTo && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
-            <Sparkles className="h-3.5 w-3.5 text-[#3B665A] shrink-0" />
+            <Sparkle size={14} weight="fill" className="text-[#3B665A] shrink-0" />
             {QUICK_REPLIES.map((qr) => (
               <button
                 key={qr}
                 type="button"
                 onClick={() => handleSendMessage(qr)}
-                className="rounded-full bg-white/95 hover:bg-white border border-stone-200/80 px-2.5 py-1 text-[11px] font-medium text-stone-700 whitespace-nowrap shadow-2xs transition-colors cursor-pointer"
+                className="rounded-full bg-white/95 hover:bg-white border border-stone-200/80 px-3 py-1 text-[11px] font-semibold text-stone-700 whitespace-nowrap shadow-2xs transition-colors cursor-pointer"
               >
                 {qr}
               </button>
@@ -1950,15 +2097,15 @@ export default function ObrolanKeluargaPage() {
           />
 
           <div className="flex-1 flex items-end gap-1.5 rounded-[24px] bg-white px-2.5 sm:px-3 py-1.5 shadow-2xs border border-stone-200/75 min-w-0">
-            <div className="flex items-center gap-0.5 bg-[#F4F2ED] rounded-full px-2 py-1 mb-0.5 shrink-0">
-              <Hash className="h-3 w-3 text-[#3B665A]" />
+            <div className="flex items-center gap-0.5 bg-[#F4F2ED] rounded-full px-2.5 py-1 mb-0.5 shrink-0">
+              <Hash size={12} weight="bold" className="text-[#3B665A]" />
               <select
                 value={composerTopic}
                 onChange={(e) =>
                   setComposerTopic(e.target.value as Exclude<ChatTopic, 'all'>)
                 }
                 aria-label="Pilih topik pesan"
-                className="bg-transparent text-[11px] font-medium text-stone-700 focus:outline-none cursor-pointer"
+                className="bg-transparent text-[11px] font-semibold text-stone-700 focus:outline-none cursor-pointer"
               >
                 <option value="umum">Umum</option>
                 <option value="belanja">Belanja</option>
@@ -2003,7 +2150,7 @@ export default function ObrolanKeluargaPage() {
                 aria-label="Kirim foto terenkripsi"
                 className="flex h-8 w-8 items-center justify-center rounded-full text-stone-500 hover:bg-[#EBF3EF] hover:text-[#3B665A] transition-colors cursor-pointer shrink-0 mb-0.5"
               >
-                <ImagePlus className="h-4 w-4" />
+                <ImageIcon size={18} weight="duotone" />
               </button>
             )}
           </div>
@@ -2013,12 +2160,12 @@ export default function ObrolanKeluargaPage() {
             onMouseDown={(e) => e.preventDefault()}
             disabled={!draftText.trim() || sending}
             aria-label={editingMessage ? 'Simpan perubahan' : 'Kirim pesan'}
-            className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-[#3B665A] hover:bg-[#31554B] text-white shadow-sm disabled:opacity-45 transition-all cursor-pointer shrink-0"
+            className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-[#3B665A] hover:bg-[#31554B] text-white shadow-sm disabled:opacity-45 transition-all cursor-pointer shrink-0 active:scale-95"
           >
             {editingMessage ? (
-              <Check className="h-5 w-5" />
+              <Check size={18} weight="bold" />
             ) : (
-              <Send className="h-4 w-4 translate-x-[1px]" />
+              <PaperPlaneRight size={17} weight="fill" />
             )}
           </button>
         </form>
@@ -2040,8 +2187,8 @@ export default function ObrolanKeluargaPage() {
             className="w-full max-w-sm rounded-3xl bg-white p-3.5 sm:p-4 shadow-2xl border border-stone-200 space-y-2.5"
           >
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2F5249]">
-                <Lock className="h-3.5 w-3.5 text-[#3B665A]" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#2F5249]">
+                <LockSimple size={14} weight="fill" className="text-[#3B665A]" />
                 <span>
                   {replyingTo
                     ? `Kirim Foto Membalas ${replyingTo.senderName}`
@@ -2053,7 +2200,7 @@ export default function ObrolanKeluargaPage() {
                 onClick={() => setPendingPhotoDataUrl(null)}
                 className="p-1 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X size={16} weight="bold" />
               </button>
             </div>
 
@@ -2081,14 +2228,14 @@ export default function ObrolanKeluargaPage() {
                 value={pendingPhotoCaption}
                 onChange={(e) => setPendingPhotoCaption(e.target.value)}
                 placeholder="Tambah keterangan foto (opsional)..."
-                className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:outline-none focus:border-[#3B665A]"
+                className="flex-1 rounded-full border border-stone-200 bg-[#F8F7F4] px-4 py-2 text-xs text-stone-800 focus:bg-white focus:outline-none focus:border-[#3B665A]"
               />
               <button
                 type="submit"
                 disabled={sending}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-medium text-white cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-bold text-white cursor-pointer shrink-0 active:scale-95"
               >
-                <Send className="h-3.5 w-3.5" />
+                <PaperPlaneRight size={13} weight="fill" />
                 <span>Kirim</span>
               </button>
             </div>
@@ -2117,12 +2264,12 @@ export default function ObrolanKeluargaPage() {
                 onClick={() => setLightboxPhoto(null)}
                 className="absolute top-3 right-3 rounded-full bg-black/55 p-2 text-white hover:bg-black/75 cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X size={16} weight="bold" />
               </button>
             </div>
             <div className="p-4 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#2F5249]">
+                <p className="text-xs font-bold text-[#2F5249]">
                   {lightboxPhoto.senderName} • {lightboxPhoto.dateTime}
                 </p>
                 {lightboxPhoto.caption && (
@@ -2131,8 +2278,8 @@ export default function ObrolanKeluargaPage() {
                   </p>
                 )}
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] px-2.5 py-1 text-[10px] font-medium text-[#2F5249] shrink-0">
-                <Lock className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] px-2.5 py-1 text-[10px] font-bold text-[#2F5249] shrink-0">
+                <LockSimple size={11} weight="fill" />
                 <span>Terenkripsi E2EE</span>
               </span>
             </div>
@@ -2151,7 +2298,7 @@ export default function ObrolanKeluargaPage() {
             className="w-full max-w-sm rounded-3xl bg-white p-4 shadow-xl border border-stone-200 space-y-2.5"
           >
             <div className="rounded-2xl bg-[#F5F3EE] px-3.5 py-2.5 border-l-3 border-[#3B665A]">
-              <p className="text-[11px] font-semibold text-[#2F5249]">
+              <p className="text-[11px] font-bold text-[#2F5249]">
                 {selectedMessage.sender_name} •{' '}
                 {formatChatTime(selectedMessage.created_at)}
               </p>
@@ -2164,25 +2311,25 @@ export default function ObrolanKeluargaPage() {
               <button
                 type="button"
                 onClick={() => triggerReplyToMessage(selectedMessage)}
-                className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-semibold text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
               >
-                <Reply className="h-4 w-4 text-[#3B665A]" />
+                <ArrowBendUpLeft size={16} weight="bold" className="text-[#3B665A]" />
                 <span>Balas Pesan</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleTogglePin(selectedMessage)}
-                className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-semibold text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
               >
                 {selectedMessage.is_pinned ? (
                   <>
-                    <PinOff className="h-4 w-4 text-[#3B665A]" />
+                    <PushPinSlash size={16} weight="bold" className="text-[#3B665A]" />
                     <span>Lepas Sematan Pesan</span>
                   </>
                 ) : (
                   <>
-                    <Pin className="h-4 w-4 text-[#3B665A]" />
+                    <PushPin size={16} weight="fill" className="text-[#3B665A]" />
                     <span>Sematkan di Atas</span>
                   </>
                 )}
@@ -2191,9 +2338,9 @@ export default function ObrolanKeluargaPage() {
               <button
                 type="button"
                 onClick={() => handleCopyMessage(selectedMessage)}
-                className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
+                className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-semibold text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
               >
-                <Copy className="h-4 w-4 text-stone-500" />
+                <Copy size={16} weight="bold" className="text-stone-500" />
                 <span>Salin Teks</span>
               </button>
 
@@ -2203,9 +2350,9 @@ export default function ObrolanKeluargaPage() {
                     <button
                       type="button"
                       onClick={() => startEditMessage(selectedMessage)}
-                      className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-medium text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
+                      className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-semibold text-stone-800 hover:bg-stone-50 rounded-xl transition-colors cursor-pointer"
                     >
-                      <Pencil className="h-4 w-4 text-stone-600" />
+                      <PencilSimple size={16} weight="bold" className="text-stone-600" />
                       <span>Edit Pesan</span>
                     </button>
                   )}
@@ -2213,9 +2360,9 @@ export default function ObrolanKeluargaPage() {
                   <button
                     type="button"
                     onClick={() => handleDeleteMessage(selectedMessage)}
-                    className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-3 px-2 py-2.5 text-left text-sm font-semibold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash size={16} weight="bold" />
                     <span>Hapus Pesan</span>
                   </button>
                 </>
@@ -2225,7 +2372,7 @@ export default function ObrolanKeluargaPage() {
             <button
               type="button"
               onClick={() => setSelectedMessage(null)}
-              className="w-full rounded-2xl bg-[#F3F1EC] hover:bg-stone-200/70 py-2.5 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
+              className="w-full rounded-full bg-[#F3F1EC] hover:bg-stone-200/70 py-2.5 text-xs font-bold text-stone-700 transition-colors cursor-pointer"
             >
               Tutup
             </button>

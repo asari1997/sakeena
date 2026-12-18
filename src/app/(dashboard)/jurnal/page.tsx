@@ -5,23 +5,23 @@ import Link from 'next/link';
 import { v4 as uuidv4 } from 'uuid';
 import {
   ArrowLeft,
-  BookHeart,
+  BookOpenText,
   Plus,
-  Trash2,
-  Smile,
+  Trash,
+  Smiley,
   Heart,
-  Sparkles,
+  Sparkle,
   Sun,
   Check,
-  Search,
-  Pin,
-  ImagePlus,
-  Pencil,
+  MagnifyingGlass,
+  PushPin,
+  Image as ImageIcon,
+  PencilSimple,
   X,
-  Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
-} from 'lucide-react';
+  CalendarBlank,
+  CaretLeft,
+  CaretRight,
+} from '@phosphor-icons/react';
 
 interface MemberProfile {
   memberId: string;
@@ -58,7 +58,7 @@ const MOOD_OPTIONS: Record<
   },
   bahagia: {
     label: 'Bahagia',
-    icon: Smile,
+    icon: Smiley,
     badge: 'bg-amber-50/90 text-amber-800',
     dot: 'bg-amber-500',
   },
@@ -70,7 +70,7 @@ const MOOD_OPTIONS: Record<
   },
   berkesan: {
     label: 'Berkesan',
-    icon: Sparkles,
+    icon: Sparkle,
     badge: 'bg-[#F7ECEE] text-[#7A4B53]',
     dot: 'bg-[#B56E79]',
   },
@@ -85,6 +85,16 @@ const TAG_SUGGESTIONS = [
 ];
 
 const WEEKDAY_LABELS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function compressJournalPhoto(
   file: File,
@@ -142,13 +152,16 @@ export default function JurnalKeluargaPage() {
   const [photo, setPhoto] = useState<string | null>(null);
 
   // State Kalender Mini Bulanan
-  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(
-    () => {
-      const now = new Date();
-      return { year: now.getFullYear(), month: now.getMonth() };
-    }
+  const [calendarMonth, setCalendarMonth] = useState<{
+    year: number;
+    month: number;
+  }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(
+    null
   );
-  const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
 
   // State UI Mobile & Filter
@@ -213,6 +226,7 @@ export default function JurnalKeluargaPage() {
     try {
       const compressed = await compressJournalPhoto(file, 520, 0.72);
       setPhoto(compressed);
+      triggerHaptic(8);
     } catch {
       showToast('Gagal memproses foto');
     }
@@ -222,6 +236,7 @@ export default function JurnalKeluargaPage() {
     e.preventDefault();
     if (!content.trim() || !profile) return;
 
+    triggerHaptic(12);
     const cleanDate = dateStr || new Date().toISOString().split('T')[0];
 
     if (editingId) {
@@ -261,6 +276,7 @@ export default function JurnalKeluargaPage() {
   };
 
   const handleStartEdit = (entry: JournalEntry) => {
+    triggerHaptic(8);
     setEditingId(entry.id);
     setTitle(entry.title);
     setContent(entry.content);
@@ -273,6 +289,7 @@ export default function JurnalKeluargaPage() {
   };
 
   const handleTogglePin = (id: string) => {
+    triggerHaptic(8);
     const updated = entries.map((item) =>
       item.id === id ? { ...item, isPinned: !item.isPinned } : item
     );
@@ -280,12 +297,12 @@ export default function JurnalKeluargaPage() {
   };
 
   const handleDelete = (id: string) => {
+    triggerHaptic(10);
     persistEntries(entries.filter((item) => item.id !== id));
     if (editingId === id) resetComposer();
     showToast('Catatan dihapus');
   };
 
-  // Peta tanggal -> daftar mood untuk indikator titik kalender
   const entriesByDateMap = useMemo(() => {
     const map: Record<string, JournalMood[]> = {};
     for (const item of entries) {
@@ -296,7 +313,6 @@ export default function JurnalKeluargaPage() {
     return map;
   }, [entries]);
 
-  // Struktur grid hari kalender bulanan
   const calendarDays = useMemo(() => {
     const { year, month } = calendarMonth;
     const firstWeekday = new Date(year, month, 1).getDay();
@@ -332,6 +348,7 @@ export default function JurnalKeluargaPage() {
   }, [calendarMonth, entriesByDateMap]);
 
   const handlePrevMonth = () => {
+    triggerHaptic(6);
     setCalendarMonth((prev) =>
       prev.month === 0
         ? { year: prev.year - 1, month: 11 }
@@ -340,6 +357,7 @@ export default function JurnalKeluargaPage() {
   };
 
   const handleNextMonth = () => {
+    triggerHaptic(6);
     setCalendarMonth((prev) =>
       prev.month === 11
         ? { year: prev.year + 1, month: 0 }
@@ -348,6 +366,7 @@ export default function JurnalKeluargaPage() {
   };
 
   const handleSelectCalendarDate = (dateKey: string) => {
+    triggerHaptic(6);
     if (selectedDateFilter === dateKey) {
       setSelectedDateFilter(null);
     } else {
@@ -399,10 +418,10 @@ export default function JurnalKeluargaPage() {
     <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-sm font-semibold text-stone-800 capitalize">
+          <h2 className="text-sm font-bold text-stone-900 capitalize">
             {monthTitleLabel}
           </h2>
-          <p className="text-[11px] font-normal text-stone-400">
+          <p className="text-[11px] text-stone-400 tabular-nums">
             {monthActiveDaysCount} hari tercatat bulan ini
           </p>
         </div>
@@ -412,17 +431,17 @@ export default function JurnalKeluargaPage() {
             type="button"
             onClick={handlePrevMonth}
             aria-label="Bulan sebelumnya"
-            className="p-1.5 rounded-xl text-stone-500 hover:bg-stone-100 transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-stone-500 hover:bg-stone-100 transition-colors cursor-pointer"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <CaretLeft size={16} weight="bold" />
           </button>
           <button
             type="button"
             onClick={handleNextMonth}
             aria-label="Bulan berikutnya"
-            className="p-1.5 rounded-xl text-stone-500 hover:bg-stone-100 transition-colors cursor-pointer"
+            className="p-1.5 rounded-full text-stone-500 hover:bg-stone-100 transition-colors cursor-pointer"
           >
-            <ChevronRight className="h-4 w-4" />
+            <CaretRight size={16} weight="bold" />
           </button>
         </div>
       </div>
@@ -432,7 +451,7 @@ export default function JurnalKeluargaPage() {
         {WEEKDAY_LABELS.map((dayName) => (
           <span
             key={dayName}
-            className="text-[10px] font-medium text-stone-400 py-1"
+            className="text-[10px] font-bold text-stone-400 py-1"
           >
             {dayName}
           </span>
@@ -456,19 +475,18 @@ export default function JurnalKeluargaPage() {
               key={cell.dateKey}
               type="button"
               onClick={() => handleSelectCalendarDate(cell.dateKey)}
-              className={`relative h-9 rounded-xl flex flex-col items-center justify-center text-xs transition-colors cursor-pointer ${
+              className={`relative h-9 rounded-full flex flex-col items-center justify-center text-xs transition-colors cursor-pointer tabular-nums ${
                 isSelected
-                  ? 'bg-[#3B665A] text-white font-medium'
+                  ? 'bg-[#3B665A] text-white font-bold'
                   : isToday
-                  ? 'bg-[#EBF3EF] text-[#2F5249] font-medium'
+                  ? 'bg-[#EBF3EF] text-[#2F5249] font-bold'
                   : hasEntries
-                  ? 'bg-[#F8F7F4] text-stone-800 font-medium hover:bg-stone-100'
-                  : 'text-stone-500 font-normal hover:bg-stone-50'
+                  ? 'bg-[#F6F5F1] text-stone-800 font-semibold hover:bg-stone-100'
+                  : 'text-stone-500 hover:bg-stone-50'
               }`}
             >
               <span className="leading-none">{cell.day}</span>
 
-              {/* Titik Warna Mood */}
               {hasEntries && (
                 <span className="mt-1 flex items-center gap-0.5">
                   {moodsOnDay.slice(0, 3).map((m, i) => (
@@ -491,14 +509,17 @@ export default function JurnalKeluargaPage() {
       {selectedDateFilter && (
         <div className="pt-2 border-t border-stone-100 flex items-center justify-between text-[11px]">
           <span className="text-stone-500">
-            Filter: <strong className="font-medium text-stone-700">{formatReadableDate(selectedDateFilter)}</strong>
+            Filter:{' '}
+            <strong className="font-semibold text-stone-700">
+              {formatReadableDate(selectedDateFilter)}
+            </strong>
           </span>
           <button
             type="button"
             onClick={() => setSelectedDateFilter(null)}
-            className="text-[#3B665A] font-medium hover:underline cursor-pointer"
+            className="text-[#3B665A] font-bold hover:underline cursor-pointer"
           >
-            Tampilkan semua
+            Semua
           </button>
         </div>
       )}
@@ -509,37 +530,39 @@ export default function JurnalKeluargaPage() {
     <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Header Navigasi & Tajuk Adaptif */}
+      {/* Header Navigasi */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex items-center justify-between">
           <Link
             href="/beranda"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 px-3.5 py-2 text-xs font-bold text-stone-600 hover:bg-stone-50 transition-colors"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+            <ArrowLeft size={14} weight="bold" />
             <span>Beranda</span>
           </Link>
 
-          {/* Tombol Buka Form di Mobile */}
           <button
             type="button"
-            onClick={() => setMobileComposerOpen((prev) => !prev)}
-            className="lg:hidden inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] px-3.5 py-2 text-xs font-medium text-white shadow-2xs cursor-pointer"
+            onClick={() => {
+              triggerHaptic(8);
+              setMobileComposerOpen((prev) => !prev);
+            }}
+            className="lg:hidden inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] px-4 py-2 text-xs font-bold text-white shadow-2xs cursor-pointer active:scale-95"
           >
             {mobileComposerOpen ? (
               <>
-                <X className="h-3.5 w-3.5" />
+                <X size={14} weight="bold" />
                 <span>Tutup Form</span>
               </>
             ) : (
               <>
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 <span>Tulis Catatan</span>
               </>
             )}
@@ -547,18 +570,18 @@ export default function JurnalKeluargaPage() {
         </div>
 
         <div className="sm:text-right">
-          <h1 className="text-xl sm:text-2xl font-semibold text-stone-800 tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-bold text-stone-900 tracking-tight">
             Jurnal Keluarga
           </h1>
-          <p className="text-xs font-normal text-stone-500 mt-0.5">
+          <p className="text-xs text-stone-500 mt-0.5">
             Ruang menyimpan cerita kecil, perkembangan anak & rasa syukur
           </p>
         </div>
       </div>
 
-      {/* GRID UTAMA 2 KOLOM: Form + Kalender Kiri (5 Kolom) & Linimasa Kanan (7 Kolom) */}
+      {/* GRID UTAMA */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* KOLOM KIRI: Ruang Tulis Jurnal + Kalender Mini Desktop */}
+        {/* KOLOM KIRI */}
         <div className="lg:col-span-5 lg:sticky lg:top-8 space-y-5">
           <div className={mobileComposerOpen ? 'block' : 'hidden lg:block'}>
             <form
@@ -566,14 +589,14 @@ export default function JurnalKeluargaPage() {
               className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4"
             >
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-stone-800">
+                <h2 className="text-sm font-bold text-stone-900">
                   {editingId ? 'Sunting Catatan' : 'Tulis Cerita Baru'}
                 </h2>
                 {editingId && (
                   <button
                     type="button"
                     onClick={resetComposer}
-                    className="text-xs font-medium text-stone-400 hover:text-stone-600 cursor-pointer"
+                    className="text-xs font-semibold text-stone-400 hover:text-stone-600 cursor-pointer"
                   >
                     Batal Edit
                   </button>
@@ -582,7 +605,7 @@ export default function JurnalKeluargaPage() {
 
               {/* Pilihan Suasana Hati */}
               <div>
-                <label className="block text-[11px] font-medium text-stone-500 mb-1.5">
+                <label className="block text-[11px] font-semibold text-stone-500 mb-1.5">
                   Suasana Hati
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -594,14 +617,17 @@ export default function JurnalKeluargaPage() {
                       <button
                         key={key}
                         type="button"
-                        onClick={() => setMood(key)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium border transition-colors cursor-pointer ${
+                        onClick={() => {
+                          triggerHaptic(6);
+                          setMood(key);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold border transition-colors cursor-pointer active:scale-95 ${
                           active
                             ? 'bg-[#3B665A] text-white border-[#3B665A]'
-                            : 'bg-[#F8F7F4] text-stone-600 border-stone-200/80 hover:bg-stone-100'
+                            : 'bg-[#F6F5F1] text-stone-600 border-stone-200/80 hover:bg-stone-100'
                         }`}
                       >
-                        <Icon className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <Icon size={14} weight={active ? 'fill' : 'duotone'} />
                         <span>{info.label}</span>
                       </button>
                     );
@@ -616,14 +642,14 @@ export default function JurnalKeluargaPage() {
                   placeholder="Judul singkat momen (opsional)"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-medium text-stone-800 placeholder:font-normal placeholder:text-stone-400 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm font-medium text-stone-800 placeholder:font-normal placeholder:text-stone-400 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                 />
 
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={tag}
                     onChange={(e) => setTag(e.target.value)}
-                    className="rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-700 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    className="min-h-[40px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-700 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   >
                     {TAG_SUGGESTIONS.map((t) => (
                       <option key={t} value={t}>
@@ -636,7 +662,7 @@ export default function JurnalKeluargaPage() {
                     type="date"
                     value={dateStr}
                     onChange={(e) => setDateStr(e.target.value)}
-                    className="rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-normal text-stone-700 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    className="min-h-[40px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs text-stone-700 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   />
                 </div>
               </div>
@@ -648,10 +674,10 @@ export default function JurnalKeluargaPage() {
                 placeholder="Tuliskan cerita hari ini, kata-kata lucu anak, atau hal sederhana yang disyukuri..."
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#4D7C72] focus:outline-none leading-relaxed"
+                className="w-full rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 py-3 text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:border-[#4D7C72] focus:outline-none leading-relaxed"
               />
 
-              {/* Lampiran Foto Opsional */}
+              {/* Lampiran Foto */}
               <div>
                 <input
                   ref={photoInputRef}
@@ -671,81 +697,89 @@ export default function JurnalKeluargaPage() {
                     <button
                       type="button"
                       onClick={() => setPhoto(null)}
-                      className="absolute top-2 right-2 rounded-full bg-black/50 p-1.5 text-white hover:bg-black/70 cursor-pointer"
+                      className="absolute top-2 right-2 rounded-full bg-black/55 p-1.5 text-white hover:bg-black/75 cursor-pointer"
                       title="Hapus foto"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X size={14} weight="bold" />
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => photoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F8F7F4] hover:bg-stone-100 border border-stone-200/80 px-3 py-2 text-xs font-normal text-stone-600 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F5F1] hover:bg-stone-100 border border-stone-200/80 px-3.5 py-2 text-xs font-semibold text-stone-600 transition-colors cursor-pointer"
                   >
-                    <ImagePlus className="h-3.5 w-3.5 text-[#3B665A]" />
-                    <span>Sematkan foto momen (opsional)</span>
+                    <ImageIcon size={15} weight="duotone" className="text-[#3B665A]" />
+                    <span>Sematkan foto (opsional)</span>
                   </button>
                 )}
               </div>
 
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer"
+                className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus size={15} weight="bold" />
                 <span>{editingId ? 'Simpan Perubahan' : 'Simpan ke Jurnal'}</span>
               </button>
             </form>
           </div>
 
-          {/* Kalender Mini Permanen di Desktop */}
+          {/* Kalender Mini Desktop */}
           <div className="hidden lg:block">{renderCalendarCard()}</div>
         </div>
 
-        {/* KOLOM KANAN: Filter, Kalender Toggle Mobile & Linimasa Catatan Jurnal */}
+        {/* KOLOM KANAN */}
         <div className="lg:col-span-7 space-y-4">
-          {/* Bar Pencarian & Filter Suasana Hati */}
+          {/* Bar Pencarian & Filter */}
           <div className="rounded-2xl bg-white p-3.5 border border-stone-200/75 space-y-3">
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search
-                  className="h-4 w-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
-                  strokeWidth={1.75}
+                <MagnifyingGlass
+                  size={15}
+                  weight="bold"
+                  className="text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2"
                 />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Cari kenangan, cerita anak, atau kata kunci..."
-                  className="w-full rounded-xl bg-[#F8F7F4] pl-9 pr-3.5 py-2 text-xs font-normal text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
+                  className="w-full min-h-[40px] rounded-full bg-[#F6F5F1] pl-9 pr-4 text-xs text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
                 />
               </div>
 
-              {/* Tombol Kalender Khusus Mobile */}
               <button
                 type="button"
-                onClick={() => setMobileCalendarOpen((v) => !v)}
+                onClick={() => {
+                  triggerHaptic(6);
+                  setMobileCalendarOpen((v) => !v);
+                }}
                 aria-label="Buka kalender jurnal"
-                className={`lg:hidden flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium border transition-colors cursor-pointer shrink-0 ${
+                className={`lg:hidden flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold border transition-colors cursor-pointer shrink-0 ${
                   mobileCalendarOpen || selectedDateFilter
                     ? 'bg-[#EBF3EF] text-[#3B665A] border-[#B6D0C7]'
-                    : 'bg-[#F8F7F4] text-stone-600 border-transparent'
+                    : 'bg-[#F6F5F1] text-stone-600 border-transparent'
                 }`}
               >
-                <CalendarIcon className="h-3.5 w-3.5" />
-                <span>{selectedDateFilter ? selectedDateFilter.slice(5) : 'Tanggal'}</span>
+                <CalendarBlank size={14} weight="bold" />
+                <span>
+                  {selectedDateFilter ? selectedDateFilter.slice(5) : 'Tanggal'}
+                </span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
               <button
                 type="button"
-                onClick={() => setFilterMood('all')}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setFilterMood('all');
+                }}
+                className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   filterMood === 'all'
                     ? 'bg-stone-800 text-white'
-                    : 'bg-[#F5F3EE] text-stone-600 hover:bg-stone-200/70'
+                    : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-200/70'
                 }`}
               >
                 Semua ({entries.length})
@@ -758,11 +792,14 @@ export default function JurnalKeluargaPage() {
                   <button
                     key={key}
                     type="button"
-                    onClick={() => setFilterMood(key)}
-                    className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setFilterMood(key);
+                    }}
+                    className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                       active
                         ? 'bg-[#3B665A] text-white'
-                        : 'bg-[#F5F3EE] text-stone-600 hover:bg-stone-200/70'
+                        : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-200/70'
                     }`}
                   >
                     {info.label}
@@ -772,24 +809,22 @@ export default function JurnalKeluargaPage() {
             </div>
           </div>
 
-          {/* Kalender Laci Mobile */}
           {mobileCalendarOpen && (
             <div className="lg:hidden">{renderCalendarCard()}</div>
           )}
 
-          {/* Banner Info Filter Tanggal Aktif */}
           {selectedDateFilter && (
             <div className="flex items-center justify-between rounded-2xl bg-[#EBF3EF] border border-[#CFE2DB] px-4 py-2.5 text-xs text-[#2F5249]">
               <span>
                 Menampilkan catatan tanggal{' '}
-                <strong className="font-medium">
+                <strong className="font-bold">
                   {formatReadableDate(selectedDateFilter)}
                 </strong>
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedDateFilter(null)}
-                className="font-medium underline cursor-pointer"
+                className="font-bold underline cursor-pointer"
               >
                 Reset
               </button>
@@ -799,18 +834,19 @@ export default function JurnalKeluargaPage() {
           {/* Daftar Kartu Jurnal */}
           {filteredEntries.length === 0 ? (
             <div className="rounded-[26px] bg-white border border-dashed border-stone-200 p-10 text-center space-y-2">
-              <BookHeart
-                className="h-8 w-8 text-stone-300 mx-auto"
-                strokeWidth={1.5}
+              <BookOpenText
+                size={34}
+                weight="duotone"
+                className="text-stone-300 mx-auto"
               />
-              <p className="text-sm font-medium text-stone-700">
+              <p className="text-sm font-bold text-stone-700">
                 {selectedDateFilter
                   ? 'Belum ada catatan pada tanggal ini'
                   : entries.length === 0
                   ? 'Belum ada catatan jurnal keluarga'
                   : 'Tidak ada catatan yang cocok dengan pencarian'}
               </p>
-              <p className="text-xs font-normal text-stone-500 max-w-sm mx-auto">
+              <p className="text-xs text-stone-500 max-w-sm mx-auto">
                 {selectedDateFilter
                   ? 'Ketuk tombol di bawah untuk mulai menulis cerita pada tanggal yang dipilih.'
                   : entries.length === 0
@@ -824,9 +860,9 @@ export default function JurnalKeluargaPage() {
                     if (selectedDateFilter) setDateStr(selectedDateFilter);
                     setMobileComposerOpen(true);
                   }}
-                  className="lg:hidden mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+                  className="lg:hidden mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] px-4 py-2 text-xs font-bold text-white cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus size={14} weight="bold" />
                   <span>Tulis Catatan</span>
                 </button>
               )}
@@ -834,7 +870,8 @@ export default function JurnalKeluargaPage() {
           ) : (
             <div className="space-y-3.5">
               {filteredEntries.map((entry) => {
-                const moodInfo = MOOD_OPTIONS[entry.mood] || MOOD_OPTIONS.bersyukur;
+                const moodInfo =
+                  MOOD_OPTIONS[entry.mood] || MOOD_OPTIONS.bersyukur;
 
                 return (
                   <article
@@ -845,71 +882,72 @@ export default function JurnalKeluargaPage() {
                         : 'border-stone-200/75'
                     }`}
                   >
-                    {/* Header Kartu */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium ${moodInfo.badge}`}
+                          className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold ${moodInfo.badge}`}
                         >
                           {moodInfo.label}
                         </span>
                         {entry.tag && (
-                          <span className="inline-block rounded-full bg-[#F5F3EE] px-2.5 py-0.5 text-[11px] font-normal text-stone-600">
+                          <span className="inline-block rounded-full bg-[#F6F5F1] px-2.5 py-0.5 text-[11px] font-semibold text-stone-600">
                             {entry.tag}
                           </span>
                         )}
                         {entry.isPinned && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                            <Pin className="h-2.5 w-2.5" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            <PushPin size={10} weight="fill" />
                             Disematkan
                           </span>
                         )}
                       </div>
 
-                      {/* Aksi Pin, Edit & Hapus */}
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => handleTogglePin(entry.id)}
-                          title={entry.isPinned ? 'Lepas sematan' : 'Sematkan di atas'}
-                          className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                          title={
+                            entry.isPinned ? 'Lepas sematan' : 'Sematkan di atas'
+                          }
+                          className={`p-1.5 rounded-full transition-colors cursor-pointer ${
                             entry.isPinned
                               ? 'text-[#3B665A] bg-[#EBF3EF]'
                               : 'text-stone-400 hover:text-stone-700 hover:bg-stone-100'
                           }`}
                         >
-                          <Pin className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          <PushPin
+                            size={14}
+                            weight={entry.isPinned ? 'fill' : 'bold'}
+                          />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleStartEdit(entry)}
                           title="Sunting catatan"
-                          className="p-1.5 rounded-lg text-stone-400 hover:text-[#3B665A] hover:bg-stone-100 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-full text-stone-400 hover:text-[#3B665A] hover:bg-stone-100 transition-colors cursor-pointer"
                         >
-                          <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          <PencilSimple size={14} weight="bold" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDelete(entry.id)}
                           title="Hapus catatan"
-                          className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-full text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                         >
-                          <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          <Trash size={14} weight="bold" />
                         </button>
                       </div>
                     </div>
 
-                    {/* Judul & Isi Cerita */}
                     <div className="space-y-1.5">
-                      <h3 className="text-base font-semibold text-stone-800 leading-snug">
+                      <h3 className="text-base font-bold text-stone-900 leading-snug">
                         {entry.title}
                       </h3>
-                      <p className="text-sm font-normal text-stone-600 leading-relaxed whitespace-pre-line">
+                      <p className="text-sm text-stone-600 leading-relaxed whitespace-pre-line">
                         {entry.content}
                       </p>
                     </div>
 
-                    {/* Foto Lampiran Jika Ada */}
                     {entry.photo && (
                       <div className="overflow-hidden rounded-2xl border border-stone-200/70 bg-stone-50">
                         <img
@@ -920,8 +958,7 @@ export default function JurnalKeluargaPage() {
                       </div>
                     )}
 
-                    {/* Footer Meta */}
-                    <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between text-[11px] font-normal text-stone-400">
+                    <div className="pt-2.5 border-t border-stone-100 flex items-center justify-between text-[11px] text-stone-400">
                       <span>Ditulis oleh {entry.authorName}</span>
                       <span>{formatReadableDate(entry.dateStr)}</span>
                     </div>

@@ -11,21 +11,21 @@ import {
   ZikirSection,
 } from '@/data/zikir24JamData';
 import {
+  ArrowCounterClockwise,
   ArrowLeft,
   Bell,
-  BookOpen,
+  BookOpenText,
   Check,
-  CheckCircle2,
+  CheckCircle,
   Clock,
+  MagnifyingGlass,
   Moon,
-  RotateCcw,
-  Search,
   SlidersHorizontal,
-  Sparkles,
+  Sparkle,
   Sun,
-  Sunrise,
+  SunHorizon,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 
 interface ZikirReminderConfig {
   pagiEnabled: boolean;
@@ -61,6 +61,16 @@ const DEFAULT_DISPLAY: ZikirDisplayPrefs = {
   showTranslation: true,
   arabicSize: 'lg',
 };
+
+function triggerHaptic(ms: number | number[] = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function getLocalDateStr(date = new Date()): string {
   const yyyy = date.getFullYear();
@@ -119,7 +129,6 @@ export default function ZikirPagiPetangPage() {
       const sectionLabel = section === 'pagi' ? 'Zikir Pagi' : 'Zikir Petang';
 
       try {
-        // 1. Update cache lokal Sakeena Tracker (agar widget /beranda & /tracker langsung tercentang)
         const cachedRaw = localStorage.getItem(TRACKER_LOGS_CACHE_KEY);
         const existingLogs: Array<{
           id: string;
@@ -158,7 +167,6 @@ export default function ZikirPagiPetangPage() {
           );
         }
 
-        // 2. Sinkronkan ke Supabase jika pengguna login
         const {
           data: { user },
         } = await supabase.auth.getUser();
@@ -188,7 +196,6 @@ export default function ZikirPagiPetangPage() {
           `MasyaAllah, ${sectionLabel} selesai & tercatat di Sakeena Tracker!`
         );
       } catch {
-        // Tetap aman jika offline; cache lokal sudah tersimpan
         showToast(`${sectionLabel} selesai & tersimpan secara lokal`);
       }
     },
@@ -301,14 +308,12 @@ export default function ZikirPagiPetangPage() {
 
   const updateCount = (item: ZikirItem, nextVal: number) => {
     const clamped = Math.max(0, Math.min(item.repeatCount, nextVal));
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate(clamped === item.repeatCount ? [20, 40, 20] : 12);
-    }
+    triggerHaptic(clamped === item.repeatCount ? [20, 40, 20] : 12);
+
     const updated = { ...counts, [item.id]: clamped };
     setCounts(updated);
     localStorage.setItem(todayKey, JSON.stringify(updated));
 
-    // Cek apakah seluruh item di section 'pagi' atau 'petang' telah selesai dibaca
     if (
       clamped >= item.repeatCount &&
       (item.section === 'pagi' || item.section === 'petang')
@@ -324,43 +329,6 @@ export default function ZikirPagiPetangPage() {
         syncZikirCompletionToTracker(item.section);
       }
     }
-  };
-
-  const handleResetSectionProgress = () => {
-    const updated = { ...counts };
-    for (const item of filteredItems) {
-      delete updated[item.id];
-    }
-    setCounts(updated);
-    localStorage.setItem(todayKey, JSON.stringify(updated));
-    showToast('Hitungan bacaan di tab ini direset');
-  };
-
-  const updateDisplayPref = <K extends keyof ZikirDisplayPrefs>(
-    key: K,
-    val: ZikirDisplayPrefs[K]
-  ) => {
-    const next = { ...displayPrefs, [key]: val };
-    setDisplayPrefs(next);
-    localStorage.setItem(DISPLAY_KEY, JSON.stringify(next));
-  };
-
-  const handleSaveReminders = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (
-      (reminders.pagiEnabled ||
-        reminders.petangEnabled ||
-        reminders.tidurEnabled) &&
-      typeof window !== 'undefined' &&
-      'Notification' in window &&
-      Notification.permission === 'default'
-    ) {
-      await Notification.requestPermission();
-    }
-
-    localStorage.setItem(REMINDER_KEY, JSON.stringify(reminders));
-    setShowReminderModal(false);
-    showToast('Jadwal pengingat zikir disimpan');
   };
 
   const filteredItems = useMemo(() => {
@@ -387,6 +355,46 @@ export default function ZikirPagiPetangPage() {
     });
   }, [activeSection, selectedDailyCat, searchQuery]);
 
+  const handleResetSectionProgress = () => {
+    triggerHaptic(10);
+    const updated = { ...counts };
+    for (const item of filteredItems) {
+      delete updated[item.id];
+    }
+    setCounts(updated);
+    localStorage.setItem(todayKey, JSON.stringify(updated));
+    showToast('Hitungan bacaan di tab ini direset');
+  };
+
+  const updateDisplayPref = <K extends keyof ZikirDisplayPrefs>(
+    key: K,
+    val: ZikirDisplayPrefs[K]
+  ) => {
+    triggerHaptic(5);
+    const next = { ...displayPrefs, [key]: val };
+    setDisplayPrefs(next);
+    localStorage.setItem(DISPLAY_KEY, JSON.stringify(next));
+  };
+
+  const handleSaveReminders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    triggerHaptic(12);
+    if (
+      (reminders.pagiEnabled ||
+        reminders.petangEnabled ||
+        reminders.tidurEnabled) &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'default'
+    ) {
+      await Notification.requestPermission();
+    }
+
+    localStorage.setItem(REMINDER_KEY, JSON.stringify(reminders));
+    setShowReminderModal(false);
+    showToast('Jadwal pengingat zikir disimpan');
+  };
+
   const completedInView = useMemo(() => {
     return filteredItems.filter(
       (item) => (counts[item.id] || 0) >= item.repeatCount
@@ -409,11 +417,11 @@ export default function ZikirPagiPetangPage() {
   }, [reminders]);
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5 pb-28 md:pb-10 antialiased">
+    <div className="max-w-4xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {/* Toast Feedback */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200 shrink-0" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -423,13 +431,13 @@ export default function ZikirPagiPetangPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/beranda"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50 transition-colors"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50 transition-colors shrink-0"
             aria-label="Kembali ke Beranda"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft size={16} weight="bold" />
           </Link>
           <div>
-            <h1 className="text-lg sm:text-xl font-semibold text-stone-800">
+            <h1 className="text-lg sm:text-xl font-bold text-stone-800">
               Zikir & Doa 24 Jam
             </h1>
             <p className="text-xs font-normal text-stone-500">
@@ -441,23 +449,29 @@ export default function ZikirPagiPetangPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setShowDisplayBar((prev) => !prev)}
+            onClick={() => {
+              triggerHaptic(5);
+              setShowDisplayBar((prev) => !prev);
+            }}
             title="Atur tampilan tulisan"
-            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+            className={`flex h-9 w-9 items-center justify-center rounded-full border transition-colors cursor-pointer ${
               showDisplayBar
                 ? 'bg-[#3B665A] text-white border-[#3B665A]'
                 : 'bg-white text-stone-600 border-stone-200/80 hover:bg-stone-50'
             }`}
           >
-            <SlidersHorizontal className="h-4 w-4" />
+            <SlidersHorizontal size={16} weight="bold" />
           </button>
 
           <button
             type="button"
-            onClick={() => setShowReminderModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 hover:border-[#3B665A] px-3 py-2 text-xs font-medium text-[#3B665A] transition-colors cursor-pointer"
+            onClick={() => {
+              triggerHaptic(5);
+              setShowReminderModal(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 hover:border-[#3B665A] px-3.5 py-2 text-xs font-semibold text-[#3B665A] transition-colors cursor-pointer active:scale-95"
           >
-            <Bell className="h-3.5 w-3.5" />
+            <Bell size={14} weight="duotone" />
             <span>Pengingat</span>
           </button>
         </div>
@@ -465,14 +479,14 @@ export default function ZikirPagiPetangPage() {
 
       {/* Bar Pengaturan Tampilan Tulisan (Collapsible) */}
       {showDisplayBar && (
-        <div className="rounded-2xl bg-white p-4 border border-stone-200/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-[24px] bg-white p-4 border border-stone-200/75 shadow-2xs flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() =>
                 updateDisplayPref('showLatin', !displayPrefs.showLatin)
               }
-              className={`rounded-xl px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer ${
                 displayPrefs.showLatin
                   ? 'bg-[#EBF3EF] text-[#2F5249] border-[#3B665A]/30'
                   : 'bg-stone-50 text-stone-500 border-stone-200'
@@ -489,7 +503,7 @@ export default function ZikirPagiPetangPage() {
                   !displayPrefs.showTranslation
                 )
               }
-              className={`rounded-xl px-3 py-1.5 text-xs font-medium border transition-colors cursor-pointer ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer ${
                 displayPrefs.showTranslation
                   ? 'bg-[#EBF3EF] text-[#2F5249] border-[#3B665A]/30'
                   : 'bg-stone-50 text-stone-500 border-stone-200'
@@ -506,10 +520,10 @@ export default function ZikirPagiPetangPage() {
                 key={sz}
                 type="button"
                 onClick={() => updateDisplayPref('arabicSize', sz)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
                   displayPrefs.arabicSize === sz
                     ? 'bg-[#3B665A] text-white'
-                    : 'bg-stone-100 text-stone-600'
+                    : 'bg-stone-100 text-stone-600 hover:bg-stone-200/70'
                 }`}
               >
                 {sz === 'md' ? 'Sedang' : sz === 'lg' ? 'Besar' : 'Ekstra'}
@@ -530,10 +544,13 @@ export default function ZikirPagiPetangPage() {
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowReminderModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-medium text-white border border-white/15 transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(5);
+                  setShowReminderModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-[11px] font-medium text-white border border-white/15 transition-colors cursor-pointer tabular-nums"
               >
-                <Clock className="h-3 w-3" />
+                <Clock size={12} weight="bold" />
                 <span>{activeReminderSummary}</span>
               </button>
 
@@ -541,7 +558,7 @@ export default function ZikirPagiPetangPage() {
                 href="/tracker"
                 className="inline-flex items-center gap-1 rounded-full bg-emerald-200/20 hover:bg-emerald-200/30 px-3 py-1 text-[11px] font-medium text-emerald-50 border border-emerald-200/25 transition-colors"
               >
-                <Sparkles className="h-3 w-3" />
+                <Sparkle size={12} weight="fill" />
                 <span>Terhubung ke Sakeena Tracker</span>
               </Link>
             </div>
@@ -550,7 +567,7 @@ export default function ZikirPagiPetangPage() {
           <div className="flex items-center gap-3 rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 px-4 py-3 shrink-0">
             <div>
               <p className="text-[11px] text-white/80">Progres Bacaan</p>
-              <p className="text-lg font-semibold tabular-nums">
+              <p className="text-lg font-bold tabular-nums">
                 {completedInView} / {filteredItems.length}{' '}
                 <span className="text-xs font-normal text-white/80">selesai</span>
               </p>
@@ -560,9 +577,9 @@ export default function ZikirPagiPetangPage() {
                 type="button"
                 onClick={handleResetSectionProgress}
                 title="Ulangi hitungan dari 0"
-                className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer active:scale-95"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <ArrowCounterClockwise size={14} weight="bold" />
               </button>
             )}
           </div>
@@ -570,52 +587,55 @@ export default function ZikirPagiPetangPage() {
       </section>
 
       {/* Tab Navigasi Utama: Zikir Pagi | Zikir Petang | Doa 24 Jam */}
-      <div className="grid grid-cols-3 gap-2 rounded-2xl bg-white p-1.5 border border-stone-200/75">
+      <div className="grid grid-cols-3 gap-2 rounded-full bg-white p-1.5 border border-stone-200/75 shadow-2xs">
         <button
           type="button"
           onClick={() => {
+            triggerHaptic(5);
             setActiveSection('pagi');
             setSearchQuery('');
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
             activeSection === 'pagi' && !searchQuery
               ? 'bg-[#3B665A] text-white shadow-2xs'
               : 'text-stone-600 hover:bg-stone-50'
           }`}
         >
-          <Sunrise className="h-4 w-4" />
+          <SunHorizon size={16} weight="duotone" />
           <span>Zikir Pagi</span>
         </button>
 
         <button
           type="button"
           onClick={() => {
+            triggerHaptic(5);
             setActiveSection('petang');
             setSearchQuery('');
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
             activeSection === 'petang' && !searchQuery
               ? 'bg-[#3B665A] text-white shadow-2xs'
               : 'text-stone-600 hover:bg-stone-50'
           }`}
         >
-          <Moon className="h-4 w-4" />
+          <Moon size={16} weight="duotone" />
           <span>Zikir Petang</span>
         </button>
 
         <button
           type="button"
           onClick={() => {
+            triggerHaptic(5);
             setActiveSection('harian');
             setSearchQuery('');
           }}
-          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs sm:text-sm font-medium transition-colors cursor-pointer ${
+          className={`flex items-center justify-center gap-1.5 rounded-full py-2.5 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
             activeSection === 'harian' && !searchQuery
               ? 'bg-[#3B665A] text-white shadow-2xs'
               : 'text-stone-600 hover:bg-stone-50'
           }`}
         >
-          <BookOpen className="h-4 w-4" />
+          <BookOpenText size={16} weight="duotone" />
           <span>Doa 24 Jam</span>
         </button>
       </div>
@@ -623,13 +643,17 @@ export default function ZikirPagiPetangPage() {
       {/* Kotak Pencarian Cepat & Filter Kategori Doa 24 Jam */}
       <div className="space-y-2.5">
         <div className="relative">
-          <Search className="h-4 w-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <MagnifyingGlass
+            size={16}
+            weight="bold"
+            className="text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+          />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Cari doa (misal: tidur, makan, kendaraan, utang, sakit, marah)..."
-            className="w-full rounded-2xl border border-stone-200/85 bg-white pl-10 pr-9 py-2.5 text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#4D7C72] focus:outline-none"
+            className="w-full rounded-full border border-stone-200/80 bg-white pl-10 pr-9 py-2.5 text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 focus:border-[#4D7C72] focus:outline-none shadow-2xs"
           />
           {searchQuery && (
             <button
@@ -637,7 +661,7 @@ export default function ZikirPagiPetangPage() {
               onClick={() => setSearchQuery('')}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <X size={15} weight="bold" />
             </button>
           )}
         </div>
@@ -646,8 +670,11 @@ export default function ZikirPagiPetangPage() {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             <button
               type="button"
-              onClick={() => setSelectedDailyCat('all')}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              onClick={() => {
+                triggerHaptic(5);
+                setSelectedDailyCat('all');
+              }}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                 selectedDailyCat === 'all'
                   ? 'bg-[#3B665A] text-white'
                   : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50'
@@ -660,8 +687,11 @@ export default function ZikirPagiPetangPage() {
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => setSelectedDailyCat(cat)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  onClick={() => {
+                    triggerHaptic(5);
+                    setSelectedDailyCat(cat);
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     selectedDailyCat === cat
                       ? 'bg-[#3B665A] text-white'
                       : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50'
@@ -684,7 +714,7 @@ export default function ZikirPagiPetangPage() {
           return (
             <article
               key={item.id}
-              className={`rounded-[24px] bg-white p-5 sm:p-6 border transition-all ${
+              className={`rounded-[26px] bg-white p-5 sm:p-6 border shadow-2xs transition-all ${
                 isDone
                   ? 'border-[#5B8275]/45 bg-[#FAFDFB]'
                   : 'border-stone-200/75'
@@ -694,7 +724,7 @@ export default function ZikirPagiPetangPage() {
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
                 <div className="flex items-center gap-2.5">
                   <span
-                    className={`flex h-6 w-6 items-center justify-center rounded-lg text-xs font-semibold shrink-0 ${
+                    className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold shrink-0 tabular-nums ${
                       isDone
                         ? 'bg-[#3B665A] text-white'
                         : 'bg-[#F3F1EC] text-stone-600'
@@ -702,12 +732,12 @@ export default function ZikirPagiPetangPage() {
                   >
                     {idx + 1}
                   </span>
-                  <h2 className="text-sm sm:text-base font-semibold text-stone-800">
+                  <h2 className="text-sm sm:text-base font-bold text-stone-800">
                     {item.title}
                   </h2>
                 </div>
 
-                <span className="rounded-full bg-[#EBF3EF] px-2.5 py-0.5 text-[11px] font-medium text-[#2F5249] shrink-0">
+                <span className="rounded-full bg-[#EBF3EF] px-2.5 py-0.5 text-[11px] font-semibold text-[#2F5249] shrink-0 tabular-nums">
                   Dibaca {item.repeatCount}×
                 </span>
               </div>
@@ -751,9 +781,9 @@ export default function ZikirPagiPetangPage() {
                   type="button"
                   onClick={() => updateCount(item, 0)}
                   disabled={currentCount === 0}
-                  className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-stone-400 hover:text-stone-600 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-stone-400 hover:text-stone-600 hover:bg-stone-100 disabled:opacity-40 cursor-pointer transition-colors"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
+                  <ArrowCounterClockwise size={13} weight="bold" />
                   <span>Ulang</span>
                 </button>
 
@@ -762,7 +792,7 @@ export default function ZikirPagiPetangPage() {
                   onClick={() =>
                     updateCount(item, isDone ? item.repeatCount : currentCount + 1)
                   }
-                  className={`inline-flex items-center gap-2 rounded-2xl px-5 py-2.5 text-xs sm:text-sm font-semibold transition-all active:scale-95 cursor-pointer ${
+                  className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs sm:text-sm font-bold transition-all active:scale-95 cursor-pointer tabular-nums ${
                     isDone
                       ? 'bg-[#EBF3EF] text-[#2F5249] border border-[#3B665A]/30'
                       : 'bg-[#3B665A] hover:bg-[#31554B] text-white shadow-xs'
@@ -770,14 +800,18 @@ export default function ZikirPagiPetangPage() {
                 >
                   {isDone ? (
                     <>
-                      <CheckCircle2 className="h-4 w-4 text-[#3B665A]" />
+                      <CheckCircle
+                        size={17}
+                        weight="fill"
+                        className="text-[#3B665A]"
+                      />
                       <span>
                         Selesai ({currentCount}/{item.repeatCount})
                       </span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkle size={16} weight="fill" />
                       <span>
                         Ketuk Hitung ({currentCount}/{item.repeatCount})
                       </span>
@@ -792,11 +826,17 @@ export default function ZikirPagiPetangPage() {
 
       {/* Modal Pengaturan Pengingat Harian */}
       {showReminderModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
+        <div
+          onClick={() => setShowReminderModal(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl border border-stone-200"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div>
-                <h3 className="text-base font-semibold text-stone-800">
+                <h3 className="text-base font-bold text-stone-800">
                   Pengingat Zikir & Doa Harian
                 </h3>
                 <p className="text-xs font-normal text-stone-500">
@@ -806,9 +846,9 @@ export default function ZikirPagiPetangPage() {
               <button
                 type="button"
                 onClick={() => setShowReminderModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X size={18} weight="bold" />
               </button>
             </div>
 
@@ -828,8 +868,8 @@ export default function ZikirPagiPetangPage() {
                     className="h-4 w-4 rounded accent-[#3B665A]"
                   />
                   <div>
-                    <p className="text-xs font-semibold text-stone-800 flex items-center gap-1">
-                      <Sun className="h-3.5 w-3.5 text-amber-600" />
+                    <p className="text-xs font-bold text-stone-800 flex items-center gap-1">
+                      <Sun size={14} weight="fill" className="text-amber-500" />
                       <span>Zikir Pagi</span>
                     </p>
                     <p className="text-[11px] text-stone-500">
@@ -844,7 +884,7 @@ export default function ZikirPagiPetangPage() {
                   onChange={(e) =>
                     setReminders({ ...reminders, pagiTime: e.target.value })
                   }
-                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 disabled:opacity-50"
+                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 disabled:opacity-50 tabular-nums"
                 />
               </div>
 
@@ -863,8 +903,12 @@ export default function ZikirPagiPetangPage() {
                     className="h-4 w-4 rounded accent-[#3B665A]"
                   />
                   <div>
-                    <p className="text-xs font-semibold text-stone-800 flex items-center gap-1">
-                      <Moon className="h-3.5 w-3.5 text-[#3B665A]" />
+                    <p className="text-xs font-bold text-stone-800 flex items-center gap-1">
+                      <Moon
+                        size={14}
+                        weight="fill"
+                        className="text-[#3B665A]"
+                      />
                       <span>Zikir Petang</span>
                     </p>
                     <p className="text-[11px] text-stone-500">
@@ -879,7 +923,7 @@ export default function ZikirPagiPetangPage() {
                   onChange={(e) =>
                     setReminders({ ...reminders, petangTime: e.target.value })
                   }
-                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 disabled:opacity-50"
+                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 disabled:opacity-50 tabular-nums"
                 />
               </div>
 
@@ -898,7 +942,7 @@ export default function ZikirPagiPetangPage() {
                     className="h-4 w-4 rounded accent-[#3B665A]"
                   />
                   <div>
-                    <p className="text-xs font-semibold text-stone-800">
+                    <p className="text-xs font-bold text-stone-800">
                       Doa Sebelum Tidur
                     </p>
                     <p className="text-[11px] text-stone-500">
@@ -913,7 +957,7 @@ export default function ZikirPagiPetangPage() {
                   onChange={(e) =>
                     setReminders({ ...reminders, tidurTime: e.target.value })
                   }
-                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-800 disabled:opacity-50"
+                  className="rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-800 disabled:opacity-50 tabular-nums"
                 />
               </div>
 
@@ -921,13 +965,13 @@ export default function ZikirPagiPetangPage() {
                 <button
                   type="button"
                   onClick={() => setShowReminderModal(false)}
-                  className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  className="rounded-full px-4 py-2.5 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#3B665A] px-5 py-2.5 text-xs font-medium text-white hover:bg-[#31554B] transition-colors cursor-pointer"
+                  className="rounded-full bg-[#3B665A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#31554B] transition-all cursor-pointer active:scale-95"
                 >
                   Simpan Pengingat
                 </button>

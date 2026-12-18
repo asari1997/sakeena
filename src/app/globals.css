@@ -1,20 +1,41 @@
 @import "tailwindcss";
 
 @layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
-    background-color: #FAF8F5;
+    background-color: #F6F5F1;
     color: #292524;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow-x: clip;
   }
 }
 
 .font-arabic {
-  font-family: var(--font-arabic-uthmani), 'KFGQPC Uthmanic Script HAFS',
-    'Traditional Arabic', 'Scheherazade New', serif;
+  font-family: var(--font-arabic-uthmani), var(--font-arabic-naskh),
+    'KFGQPC Uthmanic Script HAFS', 'Traditional Arabic', serif;
   font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+  text-rendering: optimizeLegibility;
 }
 
 .font-arabic-naskh {
-  font-family: var(--font-arabic-naskh), 'Traditional Arabic', 'Amiri', serif;
+  font-family: var(--font-arabic-naskh), var(--font-arabic-uthmani),
+    'Traditional Arabic', serif;
   font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+  text-rendering: optimizeLegibility;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

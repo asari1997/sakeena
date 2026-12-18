@@ -25,20 +25,20 @@ import {
 import {
   ArrowLeft,
   Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  CheckCircle,
+  CaretDown,
+  CaretUp,
   Compass,
-  ExternalLink,
+  ArrowSquareOut,
   Leaf,
   Plus,
-  RefreshCw,
+  ArrowsClockwise,
   ShieldCheck,
   ShoppingBag,
-  ShoppingBasket,
-  Sparkles,
-  Trash2,
-} from 'lucide-react';
+  Basket,
+  Sparkle,
+  Trash,
+} from '@phosphor-icons/react';
 
 interface HobbyProject {
   id: string;
@@ -92,6 +92,16 @@ interface MemberProfile {
   familyId: string;
   fullName: string;
   role: string;
+}
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
 }
 
 export default function HobbyWorkspacePage() {
@@ -179,6 +189,7 @@ export default function HobbyWorkspacePage() {
   }, [projectId, loadWorkspaceData]);
 
   const handleSelectPhase = (idx: number) => {
+    triggerHaptic(8);
     setActivePhaseIndex(idx);
     localStorage.setItem(`sakeena_hobby_phase_${projectId}`, String(idx));
     showToast('Tahapan proyek diperbarui');
@@ -188,6 +199,7 @@ export default function HobbyWorkspacePage() {
     e.preventDefault();
     if (!profile || !project) return;
 
+    triggerHaptic(12);
     const metricNum = Math.max(0, Number(logMetric) || 0);
     const cleanNote =
       logNote.trim() ||
@@ -195,7 +207,6 @@ export default function HobbyWorkspacePage() {
         ? `Panen ${project.title}`
         : `Aktivitas ${project.title}`);
 
-    // Bersihkan field metadata yang kosong sebelum disimpan
     const cleanedMeta: Record<string, string> = {};
     Object.entries(metaValues).forEach(([k, v]) => {
       if (v && v.trim() !== '') cleanedMeta[k] = v.trim();
@@ -262,6 +273,7 @@ export default function HobbyWorkspacePage() {
     keyword?: string
   ) => {
     if (!profile || !project || !name.trim()) return;
+    triggerHaptic(8);
 
     const item: HobbySupplyItem = {
       id: uuidv4(),
@@ -298,9 +310,9 @@ export default function HobbyWorkspacePage() {
     setSupplyPrice('');
   };
 
-  // Kirim Keperluan Hobi ke /belanja pada POS RUMAH + Link Affiliate Shopee
   const handlePushToShoppingList = async (supply: HobbySupplyItem) => {
     if (!profile || !project) return;
+    triggerHaptic(10);
     const def = HOBBY_CATEGORIES[project.category] || HOBBY_CATEGORIES.berkebun;
 
     const activePockets = getFamilyActivePockets(profile.familyId);
@@ -356,11 +368,12 @@ export default function HobbyWorkspacePage() {
       .eq('id', supply.id);
 
     showToast(
-      `"${supply.item_name}" masuk ke Pos ${rumahPocket.shortLabel} dalam Menu Belanja`
+      `"${supply.item_name}" masuk ke Pos ${rumahPocket.shortLabel} di Menu Belanja`
     );
   };
 
   const handleToggleSupplyAcquired = async (supply: HobbySupplyItem) => {
+    triggerHaptic(8);
     const nextVal = !supply.is_acquired;
     setSupplies((prev) =>
       prev.map((s) =>
@@ -374,13 +387,13 @@ export default function HobbyWorkspacePage() {
   };
 
   const handleDeleteSupply = async (id: string) => {
+    triggerHaptic(10);
     setSupplies((prev) => prev.filter((s) => s.id !== id));
     await supabase.from('hobby_supplies').delete().eq('id', id);
   };
 
   const totalMetric = useMemo(
-    () =>
-      logs.reduce((sum, item) => sum + Number(item.metric_value || 0), 0),
+    () => logs.reduce((sum, item) => sum + Number(item.metric_value || 0), 0),
     [logs]
   );
 
@@ -390,9 +403,9 @@ export default function HobbyWorkspacePage() {
         <p className="text-sm text-stone-500">Memuat ruang kerja proyek...</p>
         <Link
           href="/hobi"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#3B665A]"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3B665A]"
         >
-          <ArrowLeft className="h-3.5 w-3.5" />
+          <ArrowLeft size={14} weight="bold" />
           <span>Kembali ke Daftar Hobi</span>
         </Link>
       </div>
@@ -405,21 +418,21 @@ export default function HobbyWorkspacePage() {
   return (
     <div className="max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-full bg-stone-900/90 text-white px-4 py-2 text-xs font-medium shadow-lg">
+        <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-full bg-stone-900/90 text-white px-4 py-2 text-xs font-semibold shadow-lg">
           {toastMsg}
         </div>
       )}
 
       {/* Header Ruang Kerja Proyek */}
-      <section className="rounded-[26px] bg-gradient-to-br from-[#4D7C6E] to-[#3B665A] text-white p-5 sm:p-7 shadow-xs">
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2.5">
               <Link
                 href="/hobi"
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-xs font-medium text-white transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 px-3 py-1 text-xs font-semibold text-white transition-colors"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft size={13} weight="bold" />
                 <span>Semua Hobi</span>
               </Link>
               <span className="text-xs text-emerald-100/85">{def.label}</span>
@@ -446,23 +459,26 @@ export default function HobbyWorkspacePage() {
         </div>
       </section>
 
-      {/* Pelacak Fase & Pilar Tata Kelola, Keberlanjutan, Keberlangsungan */}
+      {/* Pelacak Fase & Pilar Tata Kelola */}
       <section className="rounded-3xl bg-white p-4 sm:p-5 ring-1 ring-stone-200/80 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-stone-700">
+          <p className="text-xs font-bold text-stone-800">
             Tahapan Pengerjaan ({def.label})
           </p>
           <button
             type="button"
-            onClick={() => setShowPillars((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F3EE] hover:bg-[#EBF3EF] text-[#2F5249] px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer"
+            onClick={() => {
+              triggerHaptic(6);
+              setShowPillars((v) => !v);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F5F1] hover:bg-[#EBF3EF] text-[#2F5249] px-3.5 py-1.5 text-[11px] font-bold transition-colors cursor-pointer active:scale-95"
           >
-            <Compass className="h-3.5 w-3.5" />
-            <span>Panduan Tata Kelola & Keberlanjutan</span>
+            <Compass size={14} weight="duotone" />
+            <span>Panduan & Pilar</span>
             {showPillars ? (
-              <ChevronUp className="h-3 w-3" />
+              <CaretUp size={12} weight="bold" />
             ) : (
-              <ChevronDown className="h-3 w-3" />
+              <CaretDown size={12} weight="bold" />
             )}
           </button>
         </div>
@@ -476,7 +492,7 @@ export default function HobbyWorkspacePage() {
                 key={phaseName}
                 type="button"
                 onClick={() => handleSelectPhase(idx)}
-                className={`rounded-2xl p-3 text-left transition-all cursor-pointer border ${
+                className={`rounded-2xl p-3 text-left transition-all cursor-pointer border active:scale-[0.98] ${
                   isCurrent
                     ? 'bg-[#EBF3EF] border-[#3B665A] text-[#2F5249]'
                     : isPassed
@@ -484,21 +500,20 @@ export default function HobbyWorkspacePage() {
                     : 'bg-white border-stone-200/70 text-stone-600 hover:bg-stone-50'
                 }`}
               >
-                <span className="text-[10px] font-semibold uppercase tracking-wider opacity-70">
+                <span className="text-[10px] font-bold uppercase tracking-wider opacity-70">
                   Tahap {idx + 1}
                 </span>
-                <p className="text-xs font-semibold mt-0.5">{phaseName}</p>
+                <p className="text-xs font-bold mt-0.5">{phaseName}</p>
               </button>
             );
           })}
         </div>
 
-        {/* Panel 3 Pilar: Tata Kelola, Keberlanjutan & Keberlangsungan */}
         {showPillars && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-stone-100">
-            <div className="rounded-2xl bg-[#F8F7F4] p-3.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-800">
-                <ShieldCheck className="h-4 w-4 text-[#3B665A]" />
+            <div className="rounded-2xl bg-[#F6F5F1] p-3.5 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-stone-800">
+                <ShieldCheck size={16} weight="duotone" className="text-[#3B665A]" />
                 <span>Tata Kelola & SOP</span>
               </div>
               <ul className="space-y-1.5 text-[11px] text-stone-600 list-disc pl-4 leading-relaxed">
@@ -509,9 +524,9 @@ export default function HobbyWorkspacePage() {
             </div>
 
             <div className="rounded-2xl bg-[#F3F8F5] p-3.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#2F5249]">
-                <Leaf className="h-4 w-4 text-emerald-700" />
-                <span>Keberlanjutan (Zero-Waste)</span>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-[#2F5249]">
+                <Leaf size={16} weight="duotone" className="text-emerald-700" />
+                <span>Keberlanjutan</span>
               </div>
               <ul className="space-y-1.5 text-[11px] text-stone-600 list-disc pl-4 leading-relaxed">
                 {def.pillars.sustainability.map((item) => (
@@ -521,9 +536,9 @@ export default function HobbyWorkspacePage() {
             </div>
 
             <div className="rounded-2xl bg-amber-50/60 p-3.5 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900">
-                <RefreshCw className="h-4 w-4 text-amber-700" />
-                <span>Keberlangsungan & Regenerasi</span>
+              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                <ArrowsClockwise size={16} weight="duotone" className="text-amber-700" />
+                <span>Keberlangsungan</span>
               </div>
               <ul className="space-y-1.5 text-[11px] text-stone-600 list-disc pl-4 leading-relaxed">
                 {def.pillars.continuity.map((item) => (
@@ -537,13 +552,13 @@ export default function HobbyWorkspacePage() {
 
       {/* Grid Utama 2 Kolom */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* KOLOM KIRI: CATAT AKTIVITAS & RIWAYAT PROYEK */}
+        {/* KOLOM KIRI: CATAT AKTIVITAS & RIWAYAT */}
         <div className="lg:col-span-7 space-y-4">
           <form
             onSubmit={handleAddWorkLog}
             className="rounded-3xl bg-white p-5 ring-1 ring-stone-200/80 space-y-3.5"
           >
-            <h2 className="text-sm font-semibold text-stone-800">
+            <h2 className="text-sm font-bold text-stone-900">
               Catat Aktivitas & Progres ({def.label})
             </h2>
 
@@ -553,13 +568,14 @@ export default function HobbyWorkspacePage() {
                   key={ql.label}
                   type="button"
                   onClick={() => {
+                    triggerHaptic(6);
                     setLogType(ql.type);
                     setLogNote(ql.placeholderNote);
                   }}
-                  className={`rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                  className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
                     logType === ql.type && logNote === ql.placeholderNote
                       ? 'bg-[#3B665A] text-white'
-                      : 'bg-[#F5F3EE] hover:bg-[#EBF3EF] text-stone-700'
+                      : 'bg-[#F6F5F1] hover:bg-[#EBF3EF] text-stone-700'
                   }`}
                 >
                   + {ql.label}
@@ -575,7 +591,7 @@ export default function HobbyWorkspacePage() {
                   placeholder="Tulis catatan aktivitas, kondisi, atau hasil..."
                   value={logNote}
                   onChange={(e) => setLogNote(e.target.value)}
-                  className="w-full rounded-xl bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-2xl bg-[#F6F5F1] px-4 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
                 />
               </div>
               <div className="sm:col-span-4">
@@ -586,24 +602,21 @@ export default function HobbyWorkspacePage() {
                   placeholder={`Jumlah (${project.target_unit})`}
                   value={logMetric}
                   onChange={(e) => setLogMetric(e.target.value)}
-                  className="w-full rounded-xl bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-2xl bg-[#F6F5F1] px-4 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none tabular-nums"
                 />
               </div>
             </div>
 
-            {/* Field Input Spesifik Per Kategori Hobi */}
             {specificFields.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 {specificFields.map((field) => (
                   <div
                     key={field.key}
                     className={
-                      field.colSpan === 'full'
-                        ? 'sm:col-span-2'
-                        : 'sm:col-span-1'
+                      field.colSpan === 'full' ? 'sm:col-span-2' : 'sm:col-span-1'
                     }
                   >
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       {field.label}
                     </label>
                     {field.type === 'select' ? (
@@ -615,7 +628,7 @@ export default function HobbyWorkspacePage() {
                             [field.key]: e.target.value,
                           }))
                         }
-                        className="w-full rounded-xl bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+                        className="w-full min-h-[40px] rounded-2xl bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
                       >
                         <option value="">Pilih {field.label}...</option>
                         {field.options?.map((opt) => (
@@ -635,7 +648,7 @@ export default function HobbyWorkspacePage() {
                             [field.key]: e.target.value,
                           }))
                         }
-                        className="w-full rounded-xl bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+                        className="w-full min-h-[40px] rounded-2xl bg-[#F6F5F1] px-3.5 text-xs text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
                       />
                     )}
                   </div>
@@ -652,16 +665,16 @@ export default function HobbyWorkspacePage() {
                     type="checkbox"
                     checked={sendHarvestToKitchen}
                     onChange={(e) => setSendHarvestToKitchen(e.target.checked)}
-                    className="rounded border-stone-300 text-[#3B665A]"
+                    className="rounded border-stone-300 accent-[#3B665A]"
                   />
-                  <ShoppingBasket className="h-3.5 w-3.5 text-[#3B665A]" />
+                  <Basket size={15} weight="duotone" className="text-[#3B665A]" />
                   <span>Otomatis masukkan hasil panen ke Stok Dapur (/dapur)</span>
                 </label>
               )}
 
             <button
               type="submit"
-              className="w-full sm:w-auto rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] rounded-full bg-[#3B665A] hover:bg-[#31554B] px-6 text-xs font-bold text-white transition-all cursor-pointer active:scale-95"
             >
               Simpan Catatan Proyek
             </button>
@@ -669,7 +682,7 @@ export default function HobbyWorkspacePage() {
 
           {/* Riwayat Catatan Proyek */}
           <div className="rounded-3xl bg-white p-5 ring-1 ring-stone-200/80 space-y-3">
-            <h3 className="text-sm font-semibold text-stone-800">
+            <h3 className="text-sm font-bold text-stone-900">
               Linimasa Pengerjaan ({logs.length})
             </h3>
             {logs.length === 0 ? (
@@ -684,7 +697,7 @@ export default function HobbyWorkspacePage() {
                     className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-medium text-stone-800">
+                      <p className="text-xs sm:text-sm font-semibold text-stone-800">
                         {item.note}
                       </p>
                       <p className="text-[11px] text-stone-400 mt-0.5">
@@ -697,7 +710,7 @@ export default function HobbyWorkspacePage() {
                             .map(([k, val]) => (
                               <span
                                 key={k}
-                                className="rounded-md bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-stone-600"
+                                className="rounded-full bg-stone-100 px-2.5 py-0.5 text-[10px] font-semibold text-stone-600"
                               >
                                 {String(val)}
                               </span>
@@ -706,7 +719,7 @@ export default function HobbyWorkspacePage() {
                       )}
                     </div>
                     {item.metric_value > 0 && (
-                      <span className="rounded-full bg-[#EBF3EF] text-[#2F5249] px-2.5 py-0.5 text-xs font-semibold tabular-nums shrink-0">
+                      <span className="rounded-full bg-[#EBF3EF] text-[#2F5249] px-2.5 py-0.5 text-xs font-bold tabular-nums shrink-0">
                         +{item.metric_value} {item.metric_unit}
                       </span>
                     )}
@@ -717,23 +730,23 @@ export default function HobbyWorkspacePage() {
           </div>
         </div>
 
-        {/* KOLOM KANAN: KEPERLUAN HOBI -> /BELANJA (POS RUMAH) & SHOPEE AFFILIATE */}
+        {/* KOLOM KANAN: KEPERLUAN HOBI */}
         <aside className="lg:col-span-5 rounded-3xl bg-white p-5 ring-1 ring-stone-200/80 space-y-4 lg:sticky lg:top-6">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm sm:text-base font-semibold text-stone-800">
+              <h2 className="text-sm sm:text-base font-bold text-stone-900">
                 Keperluan & Perlengkapan
               </h2>
               <p className="text-[11px] text-stone-500">
-                Masuk ke Pos Rumah di Menu Belanja atau cek di Shopee
+                Masuk Pos Rumah di Belanja atau cek Shopee
               </p>
             </div>
             <Link
               href="/belanja"
-              className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] hover:bg-[#DFECE6] text-[#2F5249] px-3 py-1.5 text-[11px] font-semibold transition-colors shrink-0"
+              className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] hover:bg-[#DFECE6] text-[#2F5249] px-3 py-1.5 text-[11px] font-bold transition-colors shrink-0"
             >
-              <ShoppingBag className="h-3 w-3" />
-              <span>Buka Menu Belanja</span>
+              <ShoppingBag size={13} weight="bold" />
+              <span>Belanja</span>
             </Link>
           </div>
 
@@ -741,10 +754,10 @@ export default function HobbyWorkspacePage() {
             <input
               type="text"
               required
-              placeholder="Tambah keperluan (misal: Pupuk Organik, Sekam)..."
+              placeholder="Pupuk Organik, Sekam..."
               value={supplyName}
               onChange={(e) => setSupplyName(e.target.value)}
-              className="w-full rounded-xl bg-[#F8F7F4] px-3.5 py-2 text-xs text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+              className="w-full min-h-[42px] rounded-2xl bg-[#F6F5F1] px-4 text-xs text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
             />
             <div className="grid grid-cols-12 gap-2">
               <input
@@ -752,14 +765,14 @@ export default function HobbyWorkspacePage() {
                 min="1"
                 value={supplyQty}
                 onChange={(e) => setSupplyQty(e.target.value)}
-                className="col-span-3 rounded-xl bg-[#F8F7F4] px-2.5 py-2 text-xs text-stone-800 ring-1 ring-stone-200"
+                className="col-span-3 min-h-[40px] rounded-2xl bg-[#F6F5F1] px-3 text-xs text-stone-800 ring-1 ring-stone-200 tabular-nums"
               />
               <input
                 type="text"
                 placeholder="pcs"
                 value={supplyUnit}
                 onChange={(e) => setSupplyUnit(e.target.value)}
-                className="col-span-3 rounded-xl bg-[#F8F7F4] px-2.5 py-2 text-xs text-stone-800 ring-1 ring-stone-200"
+                className="col-span-3 min-h-[40px] rounded-2xl bg-[#F6F5F1] px-3 text-xs text-stone-800 ring-1 ring-stone-200"
               />
               <input
                 type="number"
@@ -768,14 +781,14 @@ export default function HobbyWorkspacePage() {
                 placeholder="Est. Harga"
                 value={supplyPrice}
                 onChange={(e) => setSupplyPrice(e.target.value)}
-                className="col-span-4 rounded-xl bg-[#F8F7F4] px-2.5 py-2 text-xs text-stone-800 ring-1 ring-stone-200"
+                className="col-span-4 min-h-[40px] rounded-2xl bg-[#F6F5F1] px-3 text-xs text-stone-800 ring-1 ring-stone-200 tabular-nums"
               />
               <button
                 type="submit"
-                className="col-span-2 flex items-center justify-center rounded-xl bg-[#3B665A] hover:bg-[#31554B] text-white cursor-pointer"
+                className="col-span-2 flex items-center justify-center rounded-2xl bg-[#3B665A] hover:bg-[#31554B] text-white cursor-pointer active:scale-95"
                 title="Tambah keperluan"
               >
-                <Plus className="h-4 w-4" />
+                <Plus size={16} weight="bold" />
               </button>
             </div>
           </form>
@@ -797,8 +810,10 @@ export default function HobbyWorkspacePage() {
                         onClick={() => handleToggleSupplyAcquired(sup)}
                         className="flex items-start gap-2 text-left cursor-pointer"
                       >
-                        <CheckCircle2
-                          className={`h-4 w-4 mt-0.5 shrink-0 ${
+                        <CheckCircle
+                          size={18}
+                          weight={sup.is_acquired ? 'fill' : 'regular'}
+                          className={`mt-0.5 shrink-0 ${
                             sup.is_acquired
                               ? 'text-[#3B665A]'
                               : 'text-stone-300'
@@ -806,7 +821,7 @@ export default function HobbyWorkspacePage() {
                         />
                         <div>
                           <p
-                            className={`text-xs font-medium ${
+                            className={`text-xs font-bold ${
                               sup.is_acquired
                                 ? 'line-through text-stone-400'
                                 : 'text-stone-800'
@@ -814,7 +829,7 @@ export default function HobbyWorkspacePage() {
                           >
                             {sup.item_name}
                           </p>
-                          <p className="text-[10.5px] text-stone-500">
+                          <p className="text-[10.5px] text-stone-500 tabular-nums">
                             {sup.quantity} {sup.unit}
                             {sup.estimated_price > 0 &&
                               ` • ~Rp ${Number(
@@ -827,9 +842,9 @@ export default function HobbyWorkspacePage() {
                       <button
                         type="button"
                         onClick={() => handleDeleteSupply(sup.id)}
-                        className="p-1 text-stone-300 hover:text-rose-600 cursor-pointer"
+                        className="p-1.5 rounded-full text-stone-300 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash size={14} weight="bold" />
                       </button>
                     </div>
 
@@ -838,20 +853,20 @@ export default function HobbyWorkspacePage() {
                         type="button"
                         disabled={sup.is_in_shopping_list}
                         onClick={() => handlePushToShoppingList(sup)}
-                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer active:scale-95 ${
                           sup.is_in_shopping_list
                             ? 'bg-emerald-50 text-emerald-700 cursor-default'
-                            : 'bg-[#F5F3EE] hover:bg-[#EBF3EF] text-[#2F5249]'
+                            : 'bg-[#F6F5F1] hover:bg-[#EBF3EF] text-[#2F5249]'
                         }`}
                       >
                         {sup.is_in_shopping_list ? (
                           <>
-                            <Check className="h-3 w-3" />
+                            <Check size={12} weight="bold" />
                             <span>Masuk Pos Rumah</span>
                           </>
                         ) : (
                           <>
-                            <Plus className="h-3 w-3" />
+                            <Plus size={12} weight="bold" />
                             <span>Pos Rumah</span>
                           </>
                         )}
@@ -861,10 +876,10 @@ export default function HobbyWorkspacePage() {
                         href={shopeeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#C46D3B] hover:bg-[#B05E30] px-2.5 py-1 text-[11px] font-medium text-white transition-colors"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#C46D3B] hover:bg-[#B05E30] px-3 py-1 text-[11px] font-bold text-white transition-colors"
                       >
                         <span>Shopee</span>
-                        <ExternalLink className="h-2.5 w-2.5" />
+                        <ArrowSquareOut size={12} weight="bold" />
                       </a>
                     </div>
                   </div>
@@ -873,11 +888,11 @@ export default function HobbyWorkspacePage() {
             </div>
           )}
 
-          {/* Rekomendasi Perlengkapan Spesifik Kategori Hobi */}
+          {/* Rekomendasi Perlengkapan */}
           <div className="pt-2 border-t border-stone-100 space-y-2">
-            <p className="text-[11px] font-semibold text-stone-600 flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              <span>Rekomendasi Perlengkapan {def.label}</span>
+            <p className="text-[11px] font-bold text-stone-700 flex items-center gap-1.5">
+              <Sparkle size={14} weight="fill" className="text-amber-500" />
+              <span>Rekomendasi {def.label}</span>
             </p>
             <div className="space-y-1.5">
               {def.supplyPresets.map((preset: HobbySupplyPreset) => {
@@ -889,13 +904,13 @@ export default function HobbyWorkspacePage() {
                 return (
                   <div
                     key={preset.name}
-                    className="flex items-center justify-between gap-2 rounded-2xl bg-[#F8F7F4] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-2xl bg-[#F6F5F1] px-3 py-2"
                   >
                     <div className="min-w-0">
-                      <p className="text-[11.5px] font-medium text-stone-800 truncate">
+                      <p className="text-[11.5px] font-semibold text-stone-800 truncate">
                         {preset.name}
                       </p>
-                      <p className="text-[10px] text-stone-500">
+                      <p className="text-[10px] text-stone-500 tabular-nums">
                         ~Rp {preset.estimatedPrice.toLocaleString('id-ID')} /{' '}
                         {preset.unit}
                       </p>
@@ -913,18 +928,18 @@ export default function HobbyWorkspacePage() {
                           )
                         }
                         title="Simpan ke daftar keperluan"
-                        className="rounded-lg bg-white ring-1 ring-stone-200 hover:ring-[#3B665A] p-1.5 text-[#3B665A] cursor-pointer"
+                        className="rounded-full bg-white ring-1 ring-stone-200 hover:ring-[#3B665A] p-1.5 text-[#3B665A] cursor-pointer active:scale-90"
                       >
-                        <Plus className="h-3 w-3" />
+                        <Plus size={13} weight="bold" />
                       </button>
                       <a
                         href={presetShopeeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         title="Lihat produk di Shopee"
-                        className="rounded-lg bg-[#C46D3B] hover:bg-[#B05E30] p-1.5 text-white"
+                        className="rounded-full bg-[#C46D3B] hover:bg-[#B05E30] p-1.5 text-white"
                       >
-                        <ExternalLink className="h-3 w-3" />
+                        <ArrowSquareOut size={13} weight="bold" />
                       </a>
                     </div>
                   </div>

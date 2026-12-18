@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@supabase/supabase-js": "^2.120.0",
     "adhan": "^4.4.6",
     "dexie": "^4.4.7",

@@ -254,16 +254,43 @@ export const ZIKIR_24_JAM_DATA: ZikirItem[] = [
     repeatCount: 1,
     source: "HR. An-Nasa'i dalam Amal Al-Yaum wa Al-Lailah no. 100",
   },
+  
   {
-    id: 'petang-muawwidzat',
+    id: 'petang-al-ikhlas',
     section: 'petang',
-    title: 'Al-Ikhlas, Al-Falaq & An-Nas',
+    title: 'Surah Al-Ikhlas',
     arabic:
-      'قُلْ هُوَ اللَّهُ أَحَدٌ ۝ قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ ۝ قُلْ أَعُوذُ بِرَبِّ النَّاسِ',
+      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ قُلْ هُوَ اللَّهُ أَحَدٌ ۝ اللَّهُ الصَّمَدُ ۝ لَمْ يَلِدْ وَلَمْ يُولَدْ ۝ وَلَمْ يَكُنْ لَهُ كُفُوًا أَحَدٌ',
     latin:
-      "Qul huwallaahu ahad (3x) • Qul a'uudzu birabbil falaq (3x) • Qul a'uudzu birabbin naas (3x).",
+      'Qul huwallaahu ahad. Allaahush shamad. Lam yalid wa lam yuulad. Wa lam yakul lahuu kufuwan ahad.',
     translation:
-      'Membaca Surah Al-Ikhlas, Al-Falaq, dan An-Nas masing-masing 3 kali sebagai perlindungan menyeluruh di waktu petang dan malam hari.',
+      'Katakanlah (Muhammad), "Dialah Allah, Yang Maha Esa. Allah tempat meminta segala sesuatu. (Allah) tidak beranak dan tidak pula diperanakkan. Dan tidak ada sesuatu yang setara dengan Dia."',
+    repeatCount: 3,
+    source: 'HR. Abu Dawud 4/322 & At-Tirmidzi 5/567',
+  },
+  {
+    id: 'petang-al-falaq',
+    section: 'petang',
+    title: 'Surah Al-Falaq',
+    arabic:
+      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ ۝ مِنْ شَرِّ مَا خَلَقَ ۝ وَمِنْ شَرِّ غَاسِقٍ إِذَا وَقَبَ ۝ وَمِنْ شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ ۝ وَمِنْ شَرِّ حَاسِدٍ إِذَا حَسَدَ',
+    latin:
+      "Qul a'uudzu birabbil falaq. Min syarri maa khalaq. Wa min syarri ghaasiqin idzaa waqab. Wa min syarrin naffaatsaati fil 'uqad. Wa min syarri haasidin idzaa hasad.",
+    translation:
+      'Katakanlah, "Aku berlindung kepada Tuhan yang menguasai subuh (fajar), dari kejahatan (makhluk yang) Dia ciptakan, dan dari kejahatan malam apabila telah gelap gulita, dan dari kejahatan (perempuan-perempuan) penyihir yang meniup pada buhul-buhul (talinya), dan dari kejahatan orang yang dengki apabila dia dengki."',
+    repeatCount: 3,
+    source: 'HR. Abu Dawud 4/322 & At-Tirmidzi 5/567',
+  },
+  {
+    id: 'petang-an-nas',
+    section: 'petang',
+    title: 'Surah An-Nas',
+    arabic:
+      'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ۝ قُلْ أَعُوذُ بِرَبِّ النَّاسِ ۝ مَلِكِ النَّاسِ ۝ إِلَٰهِ النَّاسِ ۝ مِنْ شَرِّ الْوَسْوَاسِ الْخَنَّاسِ ۝ الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ ۝ مِنَ الْجِنَّةِ وَالنَّاسِ',
+    latin:
+      "Qul a'uudzu birabbin naas. Malikin naas. Ilaahin naas. Min syarril waswaasil khannaas. Alladzii yuwaswisu fii shuduurin naas. Minal jinnati wan naas.",
+    translation:
+      'Katakanlah, "Aku berlindung kepada Tuhannya manusia, Raja manusia, sembahan manusia, dari kejahatan (bisikan) setan yang bersembunyi, yang membisikkan (kejahatan) ke dalam dada manusia, dari (golongan) jin dan manusia."',
     repeatCount: 3,
     source: 'HR. Abu Dawud 4/322 & At-Tirmidzi 5/567',
   },

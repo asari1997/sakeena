@@ -11,20 +11,20 @@ import {
   Clock,
   Compass,
   Feather,
-  HeartHandshake,
-  Layers,
+  Handshake,
+  Stack,
   Lock,
   Plus,
-  Search,
-  Settings2,
-  ShieldAlert,
-  Sparkles,
-  Trash2,
-  Unlock,
+  MagnifyingGlass,
+  SlidersHorizontal,
+  ShieldWarning,
+  Sparkle,
+  Trash,
+  LockOpen,
   Users,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+  SpeakerHigh,
+  SpeakerSlash,
+} from '@phosphor-icons/react';
 import { useGameSound } from '@/components/games/gameSound';
 import {
   MEMORY_THEMES,
@@ -96,7 +96,21 @@ type ActiveGameId =
   | 'memory'
   | 'snakes';
 
-type GameCategoryFilter = 'all' | 'toddler_sensory' | 'montessori_logic' | 'learn_family';
+type GameCategoryFilter =
+  | 'all'
+  | 'toddler_sensory'
+  | 'montessori_logic'
+  | 'learn_family';
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function formatSeconds(totalSec: number): string {
   const safe = Math.max(0, totalSec);
@@ -246,6 +260,7 @@ export default function GameKeluargaPage() {
   }, [endTimestamp]);
 
   const openParentGateModal = () => {
+    triggerHaptic(8);
     setChallenge(generateMathChallenge());
     setParentAnswer('');
     setParentUnlocked(false);
@@ -255,6 +270,7 @@ export default function GameKeluargaPage() {
   const handleVerifyParentGate = (e: React.FormEvent) => {
     e.preventDefault();
     if (Number(parentAnswer) === challenge.answer) {
+      triggerHaptic(12);
       setParentUnlocked(true);
       setParentAnswer('');
     } else {
@@ -264,6 +280,7 @@ export default function GameKeluargaPage() {
 
   const handleApplyNewSession = (mins: number) => {
     if (!profile) return;
+    triggerHaptic(12);
     const nextEnd = Date.now() + mins * 60 * 1000;
     setSessionMinutes(mins);
     setEndTimestamp(nextEnd);
@@ -279,6 +296,7 @@ export default function GameKeluargaPage() {
     e.preventDefault();
     const trimmed = newGuestName.trim();
     if (!trimmed || snakesPlayers.length >= 4) return;
+    triggerHaptic(8);
     setSnakesPlayers((prev) => [
       ...prev,
       {
@@ -292,6 +310,7 @@ export default function GameKeluargaPage() {
   };
 
   const handleRemoveSnakesPlayer = (id: string) => {
+    triggerHaptic(8);
     if (snakesPlayers.length <= 2) {
       showToast('Minimal 2 pemain untuk bermain bersama');
       return;
@@ -301,6 +320,11 @@ export default function GameKeluargaPage() {
         .filter((p) => p.id !== id)
         .map((p, idx) => ({ ...p, tokenIdx: idx % PLAYER_TOKENS.length }))
     );
+  };
+
+  const startGame = (id: Exclude<ActiveGameId, 'lobby'>) => {
+    triggerHaptic(10);
+    setActiveGame(id);
   };
 
   const GAME_TITLES: Record<Exclude<ActiveGameId, 'lobby'>, string> = {
@@ -331,15 +355,15 @@ export default function GameKeluargaPage() {
   return (
     <div
       className={
-  isPlaying
-    ? 'fixed inset-0 z-50 flex flex-col bg-[#F5F4F0] p-2 sm:p-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] gap-2 overflow-hidden antialiased'
-    : 'max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased'
-}
+        isPlaying
+          ? 'fixed inset-0 z-50 flex flex-col bg-[#F6F5F1] p-2 sm:p-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] gap-2 overflow-hidden antialiased'
+          : 'max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased'
+      }
     >
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#233E37] text-white px-4 py-2 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#233E37] text-white px-4 py-2 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -349,11 +373,11 @@ export default function GameKeluargaPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#233E37]/96 backdrop-blur-md p-4">
           <div className="w-full max-w-md rounded-[30px] bg-white p-6 sm:p-8 text-center shadow-2xl space-y-5">
             <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#EBF3EF] text-[#3B665A]">
-              <Clock className="h-8 w-8" />
+              <Clock size={32} weight="duotone" />
             </div>
 
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-stone-800">
+              <h2 className="text-xl font-bold text-stone-900">
                 Waktunya Istirahat Mata
               </h2>
               <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
@@ -367,9 +391,9 @@ export default function GameKeluargaPage() {
               <button
                 type="button"
                 onClick={openParentGateModal}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] hover:bg-[#2F5249] py-3.5 px-5 text-xs sm:text-sm font-semibold text-white cursor-pointer"
+                className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full bg-[#3B665A] hover:bg-[#2F5249] px-5 text-xs sm:text-sm font-bold text-white cursor-pointer active:scale-[0.98]"
               >
-                <Lock className="h-4 w-4" />
+                <Lock size={16} weight="bold" />
                 <span>Buka Kunci Orang Tua</span>
               </button>
             </div>
@@ -384,11 +408,15 @@ export default function GameKeluargaPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {parentUnlocked ? (
-                  <Unlock className="h-4 w-4 text-[#3B665A]" />
+                  <LockOpen size={18} weight="bold" className="text-[#3B665A]" />
                 ) : (
-                  <ShieldAlert className="h-4 w-4 text-[#B56E79]" />
+                  <ShieldWarning
+                    size={18}
+                    weight="bold"
+                    className="text-[#B56E79]"
+                  />
                 )}
-                <h3 className="text-sm font-bold text-stone-800">
+                <h3 className="text-sm font-bold text-stone-900">
                   {parentUnlocked
                     ? 'Atur Durasi Sesi Baru'
                     : 'Verifikasi Orang Tua'}
@@ -398,7 +426,7 @@ export default function GameKeluargaPage() {
               <button
                 type="button"
                 onClick={() => setShowParentGate(false)}
-                className="text-xs font-medium text-stone-400 hover:text-stone-700 cursor-pointer"
+                className="text-xs font-semibold text-stone-400 hover:text-stone-700 cursor-pointer"
               >
                 Tutup
               </button>
@@ -409,7 +437,7 @@ export default function GameKeluargaPage() {
                 <p className="text-xs text-stone-600">
                   Selesaikan hitungan berikut untuk membuka pengaturan waktu:
                 </p>
-                <div className="rounded-2xl bg-[#F8F7F4] p-3 text-center text-lg font-bold text-[#2F5249]">
+                <div className="rounded-2xl bg-[#F6F5F1] p-3 text-center text-lg font-bold text-[#2F5249] tabular-nums">
                   {challenge.a} + {challenge.b} = ?
                 </div>
                 <div className="flex items-center gap-2">
@@ -420,11 +448,11 @@ export default function GameKeluargaPage() {
                     value={parentAnswer}
                     onChange={(e) => setParentAnswer(e.target.value)}
                     placeholder="Hasil..."
-                    className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-semibold text-stone-800 focus:bg-white focus:outline-none"
+                    className="flex-1 min-h-[44px] rounded-full border border-stone-200 bg-[#F6F5F1] px-4 text-sm font-bold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-[#3B665A] hover:bg-[#2F5249] px-4 py-2.5 text-xs font-semibold text-white cursor-pointer"
+                    className="min-h-[44px] rounded-full bg-[#3B665A] hover:bg-[#2F5249] px-5 text-xs font-bold text-white cursor-pointer active:scale-95"
                   >
                     Lanjut
                   </button>
@@ -441,10 +469,10 @@ export default function GameKeluargaPage() {
                       key={mins}
                       type="button"
                       onClick={() => handleApplyNewSession(mins)}
-                      className={`rounded-2xl py-2.5 text-xs font-bold border transition-colors cursor-pointer ${
+                      className={`rounded-full py-2.5 text-xs font-bold border transition-colors cursor-pointer active:scale-95 ${
                         sessionMinutes === mins
                           ? 'bg-[#3B665A] text-white border-[#3B665A]'
-                          : 'bg-[#F8F7F4] text-stone-700 border-stone-200 hover:bg-[#EBF3EF]'
+                          : 'bg-[#F6F5F1] text-stone-700 border-stone-200 hover:bg-[#EBF3EF]'
                       }`}
                     >
                       {mins} Menit
@@ -471,23 +499,26 @@ export default function GameKeluargaPage() {
               <Link
                 href="/beranda"
                 aria-label="Kembali ke Beranda"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F4F0] hover:bg-stone-200/70 text-stone-700 transition-colors shrink-0"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F5F1] hover:bg-stone-200/70 text-stone-700 transition-colors shrink-0"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft size={16} weight="bold" />
               </Link>
             ) : (
               <button
                 type="button"
-                onClick={() => setActiveGame('lobby')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5F4F0] hover:bg-stone-200/70 px-3 py-2 text-xs font-semibold text-stone-700 transition-colors cursor-pointer shrink-0"
+                onClick={() => {
+                  triggerHaptic(8);
+                  setActiveGame('lobby');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F5F1] hover:bg-stone-200/70 px-3.5 py-2 text-xs font-bold text-stone-700 transition-colors cursor-pointer shrink-0 active:scale-95"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft size={14} weight="bold" />
                 <span>Etalase</span>
               </button>
             )}
 
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-bold text-stone-800 truncate">
+              <h1 className="text-sm sm:text-base font-bold text-stone-900 truncate">
                 {activeGame === 'lobby'
                   ? 'Arena Bermain Keluarga'
                   : GAME_TITLES[activeGame]}
@@ -504,30 +535,33 @@ export default function GameKeluargaPage() {
             {/* Tombol Suara */}
             <button
               type="button"
-              onClick={() => setSoundEnabled((s) => !s)}
+              onClick={() => {
+                triggerHaptic(6);
+                setSoundEnabled((s) => !s);
+              }}
               title={soundEnabled ? 'Matikan suara' : 'Nyalakan suara'}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F4F0] hover:bg-stone-200/70 text-stone-700 transition-colors cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F6F5F1] hover:bg-stone-200/70 text-stone-700 transition-colors cursor-pointer active:scale-90"
             >
               {soundEnabled ? (
-                <Volume2 className="h-4 w-4 text-[#2F574D]" />
+                <SpeakerHigh size={17} weight="bold" className="text-[#2F574D]" />
               ) : (
-                <VolumeX className="h-4 w-4 text-stone-400" />
+                <SpeakerSlash size={17} weight="bold" className="text-stone-400" />
               )}
             </button>
 
             {/* Pill Timer Screen-Time Terkunci */}
             <div
-              className={`flex items-center gap-2.5 rounded-xl border px-3 py-1.5 ${
+              className={`flex items-center gap-2.5 rounded-full border px-3 py-1.5 ${
                 isLowTime
                   ? 'bg-amber-50 border-amber-300 text-amber-900'
-                  : 'bg-[#F8F7F4] border-stone-200/80 text-stone-800'
+                  : 'bg-[#F6F5F1] border-stone-200/80 text-stone-800'
               }`}
             >
               <div className="flex items-center gap-1.5">
                 <Clock
-                  className={`h-3.5 w-3.5 ${
-                    isLowTime ? 'text-amber-600' : 'text-[#2F574D]'
-                  }`}
+                  size={14}
+                  weight="bold"
+                  className={isLowTime ? 'text-amber-600' : 'text-[#2F574D]'}
                 />
                 <span className="text-xs sm:text-sm font-bold tabular-nums tracking-wide">
                   {formatSeconds(remainingSeconds)}
@@ -547,9 +581,9 @@ export default function GameKeluargaPage() {
                 type="button"
                 onClick={openParentGateModal}
                 title="Pengaturan Timer (Khusus Orang Tua)"
-                className="inline-flex items-center gap-1 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 px-2 py-1 text-[11px] font-semibold text-stone-700 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-white hover:bg-stone-100 border border-stone-200 px-2.5 py-1 text-[11px] font-bold text-stone-700 cursor-pointer active:scale-95"
               >
-                <Settings2 className="h-3 w-3" />
+                <SlidersHorizontal size={12} weight="bold" />
                 <span className="hidden sm:inline">Atur</span>
               </button>
             </div>
@@ -557,11 +591,11 @@ export default function GameKeluargaPage() {
         </div>
       </header>
 
-      {/* ETALASE GAME (LOBI PROFESIONAL) */}
+      {/* ETALASE GAME */}
       {activeGame === 'lobby' && (
         <div className="space-y-5">
-          {/* FILTER KATEGORI ETALASE */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {/* FILTER KATEGORI */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             {[
               { id: 'all', label: 'Semua Game (9)' },
               { id: 'montessori_logic', label: 'Montessori & Eksplorasi' },
@@ -573,10 +607,11 @@ export default function GameKeluargaPage() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() =>
-                    setCategoryFilter(tab.id as GameCategoryFilter)
-                  }
-                  className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setCategoryFilter(tab.id as GameCategoryFilter);
+                  }}
+                  className={`rounded-full px-4 py-1.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer active:scale-95 ${
                     active
                       ? 'bg-[#2F574D] text-white'
                       : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50'
@@ -590,7 +625,7 @@ export default function GameKeluargaPage() {
 
           {/* GRID KARTU ETALASE */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {/* 1. BARU: SAFARI CARI HEWAN & BENDA */}
+            {/* 1. SAFARI CARI HEWAN & BENDA */}
             {showCategory('montessori_logic') && (
               <div className="rounded-[26px] bg-white border border-stone-200/80 hover:border-[#7EA698] p-5 flex flex-col justify-between gap-4 transition-all">
                 <div className="space-y-3">
@@ -609,7 +644,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Safari Cari Hewan & Benda
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -622,7 +657,7 @@ export default function GameKeluargaPage() {
                     {['Hutan', 'Kebun', 'Rumah'].map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-lg bg-[#F8F7F4] border border-stone-200/70 px-2.5 py-1 text-[10px] font-semibold text-stone-600"
+                        className="rounded-full bg-[#F6F5F1] border border-stone-200/70 px-2.5 py-1 text-[10px] font-semibold text-stone-600"
                       >
                         {tag}
                       </span>
@@ -632,16 +667,16 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('safari')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#2F574D] hover:bg-[#23423A] py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('safari')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2F574D] hover:bg-[#23423A] text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Compass className="h-3.5 w-3.5" />
+                  <Compass size={15} weight="bold" />
                   <span>Mulai Petualangan</span>
                 </button>
               </div>
             )}
 
-            {/* 2. BARU: TAMAN MONTESSORI */}
+            {/* 2. TAMAN MONTESSORI */}
             {showCategory('montessori_logic') && (
               <div className="rounded-[26px] bg-white border border-stone-200/80 hover:border-[#7EA698] p-5 flex flex-col justify-between gap-4 transition-all">
                 <div className="space-y-3">
@@ -660,7 +695,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Taman Montessori
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -673,7 +708,7 @@ export default function GameKeluargaPage() {
                     {['Menara Ukuran', 'Klasifikasi', 'Bayangan'].map((tag) => (
                       <span
                         key={tag}
-                        className="rounded-lg bg-[#F8F7F4] border border-stone-200/70 px-2.5 py-1 text-[10px] font-semibold text-stone-600"
+                        className="rounded-full bg-[#F6F5F1] border border-stone-200/70 px-2.5 py-1 text-[10px] font-semibold text-stone-600"
                       >
                         {tag}
                       </span>
@@ -683,16 +718,16 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('montessori')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#2F574D] hover:bg-[#23423A] py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('montessori')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2F574D] hover:bg-[#23423A] text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Layers className="h-3.5 w-3.5" />
+                  <Stack size={15} weight="bold" />
                   <span>Main Montessori</span>
                 </button>
               </div>
             )}
 
-            {/* 3. BARU: TAMAN SENSORI TENANG */}
+            {/* 3. TAMAN SENSORI TENANG */}
             {showCategory('toddler_sensory') && (
               <div className="rounded-[26px] bg-white border border-stone-200/80 hover:border-sky-300 p-5 flex flex-col justify-between gap-4 transition-all">
                 <div className="space-y-3">
@@ -711,7 +746,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Taman Sensori Tenang
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -725,7 +760,7 @@ export default function GameKeluargaPage() {
                       (tag) => (
                         <span
                           key={tag}
-                          className="rounded-lg bg-[#F8F7F4] border border-stone-200/70 px-2.5 py-1 text-[10px] font-semibold text-stone-600"
+                          className="rounded-full bg-[#F6F5F1] border border-stone-200/70 px-2.5 py-1 text-[10px] font-semibold text-stone-600"
                         >
                           {tag}
                         </span>
@@ -736,10 +771,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('sensory')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-sky-700 hover:bg-sky-800 py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('sensory')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-sky-700 hover:bg-sky-800 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Feather className="h-3.5 w-3.5" />
+                  <Feather size={15} weight="bold" />
                   <span>Masuk Taman Sensori</span>
                 </button>
               </div>
@@ -759,7 +794,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Sentuh & Kenali
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -775,11 +810,14 @@ export default function GameKeluargaPage() {
                       <button
                         key={key}
                         type="button"
-                        onClick={() => setToddlerCategory(key)}
-                        className={`rounded-xl py-1.5 px-2 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        onClick={() => {
+                          triggerHaptic(6);
+                          setToddlerCategory(key);
+                        }}
+                        className={`rounded-full py-1.5 px-2 text-[11px] font-bold border transition-colors cursor-pointer ${
                           toddlerCategory === key
                             ? 'bg-amber-50 border-amber-400 text-amber-900'
-                            : 'bg-[#F8F7F4] border-stone-200/70 text-stone-600'
+                            : 'bg-[#F6F5F1] border-stone-200/70 text-stone-600'
                         }`}
                       >
                         {TODDLER_CATEGORIES[key].name}
@@ -790,10 +828,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('toddler')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-600 hover:bg-amber-700 py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('toddler')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-amber-600 hover:bg-amber-700 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Baby className="h-3.5 w-3.5" />
+                  <Baby size={15} weight="bold" />
                   <span>Main Sentuh & Kenali</span>
                 </button>
               </div>
@@ -817,7 +855,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Petualangan Hijaiyah
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -833,11 +871,14 @@ export default function GameKeluargaPage() {
                       <button
                         key={m}
                         type="button"
-                        onClick={() => setHijaiyahMode(m)}
-                        className={`rounded-xl py-1.5 px-2 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                        onClick={() => {
+                          triggerHaptic(6);
+                          setHijaiyahMode(m);
+                        }}
+                        className={`rounded-full py-1.5 px-2 text-[11px] font-bold border transition-colors cursor-pointer ${
                           hijaiyahMode === m
                             ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
-                            : 'bg-[#F8F7F4] border-stone-200/70 text-stone-600'
+                            : 'bg-[#F6F5F1] border-stone-200/70 text-stone-600'
                         }`}
                       >
                         {HIJAIYAH_MODE_LABELS[m].label}
@@ -848,10 +889,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('hijaiyah')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-700 hover:bg-emerald-800 py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('hijaiyah')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-700 hover:bg-emerald-800 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <BookOpen className="h-3.5 w-3.5" />
+                  <BookOpen size={15} weight="bold" />
                   <span>Main Hijaiyah</span>
                 </button>
               </div>
@@ -871,7 +912,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Cocok Kartu Memori 3D
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -886,11 +927,14 @@ export default function GameKeluargaPage() {
                         <button
                           key={key}
                           type="button"
-                          onClick={() => setMemoryTheme(key)}
-                          className={`flex-1 rounded-xl py-1.5 px-2 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setMemoryTheme(key);
+                          }}
+                          className={`flex-1 rounded-full py-1.5 px-2 text-[11px] font-bold border transition-colors cursor-pointer ${
                             memoryTheme === key
                               ? 'bg-[#EBF3EF] border-[#3B665A] text-[#2F5249]'
-                              : 'bg-[#F8F7F4] border-stone-200/70 text-stone-600'
+                              : 'bg-[#F6F5F1] border-stone-200/70 text-stone-600'
                           }`}
                         >
                           {MEMORY_THEMES[key].name}
@@ -899,12 +943,13 @@ export default function GameKeluargaPage() {
                     )}
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        triggerHaptic(6);
                         setMemoryDifficulty((d) =>
                           d === 'easy' ? 'medium' : 'easy'
-                        )
-                      }
-                      className="rounded-xl bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-700 cursor-pointer"
+                        );
+                      }}
+                      className="rounded-full bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-700 cursor-pointer tabular-nums"
                       title="Ganti jumlah kartu"
                     >
                       {memoryDifficulty === 'easy' ? '12x' : '16x'}
@@ -914,10 +959,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('memory')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#3B665A] hover:bg-[#2F5249] py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('memory')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#2F5249] text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkle size={15} weight="fill" />
                   <span>Main Cocok Kartu</span>
                 </button>
               </div>
@@ -937,7 +982,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Berhitung Ceria Visual
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -952,11 +997,14 @@ export default function GameKeluargaPage() {
                         <button
                           key={m}
                           type="button"
-                          onClick={() => setMathMode(m)}
-                          className={`flex-1 rounded-xl py-1.5 px-2 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setMathMode(m);
+                          }}
+                          className={`flex-1 rounded-full py-1.5 px-2 text-[11px] font-bold border transition-colors cursor-pointer ${
                             mathMode === m
                               ? 'bg-teal-50 border-teal-600 text-teal-900'
-                              : 'bg-[#F8F7F4] border-stone-200/70 text-stone-600'
+                              : 'bg-[#F6F5F1] border-stone-200/70 text-stone-600'
                           }`}
                         >
                           {MATH_MODE_LABELS[m].label}
@@ -969,7 +1017,7 @@ export default function GameKeluargaPage() {
                       onChange={(e) =>
                         setMathDifficulty(e.target.value as MathDifficultyLevel)
                       }
-                      className="rounded-xl border border-stone-200 bg-stone-100 px-2 py-1.5 text-[10px] font-bold text-stone-700 cursor-pointer"
+                      className="rounded-full border border-stone-200 bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-700 cursor-pointer"
                     >
                       {(
                         Object.keys(
@@ -986,10 +1034,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('math')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-teal-700 hover:bg-teal-800 py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('math')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-teal-700 hover:bg-teal-800 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Calculator className="h-3.5 w-3.5" />
+                  <Calculator size={15} weight="bold" />
                   <span>Main Berhitung</span>
                 </button>
               </div>
@@ -1009,7 +1057,7 @@ export default function GameKeluargaPage() {
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Detektif Pola & Bayangan
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -1024,11 +1072,14 @@ export default function GameKeluargaPage() {
                         <button
                           key={m}
                           type="button"
-                          onClick={() => setLogicMode(m)}
-                          className={`flex-1 rounded-xl py-1.5 px-2 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setLogicMode(m);
+                          }}
+                          className={`flex-1 rounded-full py-1.5 px-2 text-[11px] font-bold border transition-colors cursor-pointer ${
                             logicMode === m
                               ? 'bg-indigo-50 border-indigo-600 text-indigo-900'
-                              : 'bg-[#F8F7F4] border-stone-200/70 text-stone-600'
+                              : 'bg-[#F6F5F1] border-stone-200/70 text-stone-600'
                           }`}
                         >
                           {LOGIC_MODE_LABELS[m].label}
@@ -1037,12 +1088,13 @@ export default function GameKeluargaPage() {
                     )}
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        triggerHaptic(6);
                         setLogicDifficulty((d) =>
                           d === 'junior' ? 'senior' : 'junior'
-                        )
-                      }
-                      className="rounded-xl bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-700 cursor-pointer"
+                        );
+                      }}
+                      className="rounded-full bg-stone-100 px-2.5 py-1.5 text-[10px] font-bold text-stone-700 cursor-pointer"
                     >
                       {LOGIC_DIFFICULTY_LABELS[logicDifficulty].label}
                     </button>
@@ -1051,10 +1103,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('logic')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('logic')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <Search className="h-3.5 w-3.5" />
+                  <MagnifyingGlass size={15} weight="bold" />
                   <span>Main Detektif Pola</span>
                 </button>
               </div>
@@ -1068,14 +1120,14 @@ export default function GameKeluargaPage() {
                     <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-2xl border border-rose-100">
                       🎲
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-800 px-2.5 py-0.5 text-[10px] font-semibold">
-                      <Users className="h-3 w-3" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 text-rose-800 px-2.5 py-0.5 text-[10px] font-bold">
+                      <Users size={12} weight="bold" />
                       <span>2–4 Pemain</span>
                     </span>
                   </div>
 
                   <div>
-                    <h2 className="text-base font-bold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-900">
                       Ular Tangga Keluarga
                     </h2>
                     <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -1089,7 +1141,7 @@ export default function GameKeluargaPage() {
                       {snakesPlayers.map((p, idx) => (
                         <span
                           key={p.id}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#FAF8F6] border border-stone-200/80 px-2 py-1 text-[11px] font-medium text-stone-700"
+                          className="inline-flex items-center gap-1 rounded-full bg-[#FAF8F6] border border-stone-200/80 px-2.5 py-1 text-[11px] font-semibold text-stone-700"
                         >
                           <span>
                             {PLAYER_TOKENS[idx % PLAYER_TOKENS.length].emoji}
@@ -1101,7 +1153,7 @@ export default function GameKeluargaPage() {
                               onClick={() => handleRemoveSnakesPlayer(p.id)}
                               className="text-stone-400 hover:text-rose-600 cursor-pointer"
                             >
-                              <Trash2 className="h-2.5 w-2.5" />
+                              <Trash size={11} weight="bold" />
                             </button>
                           )}
                         </span>
@@ -1118,14 +1170,14 @@ export default function GameKeluargaPage() {
                           value={newGuestName}
                           onChange={(e) => setNewGuestName(e.target.value)}
                           placeholder="Tambah pemain..."
-                          className="flex-1 min-w-0 rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-1.5 text-[11px] font-medium text-stone-800 focus:bg-white focus:outline-none"
+                          className="flex-1 min-w-0 min-h-[36px] rounded-full border border-stone-200 bg-[#F6F5F1] px-3 text-[11px] font-semibold text-stone-800 focus:bg-white focus:border-[#B56E79] focus:outline-none"
                         />
                         <button
                           type="submit"
                           aria-label="Tambah pemain"
-                          className="rounded-xl bg-[#F3F1EC] hover:bg-stone-200 p-1.5 text-stone-700 cursor-pointer"
+                          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F3F1EC] hover:bg-stone-200 text-stone-700 cursor-pointer shrink-0 active:scale-90"
                         >
-                          <Plus className="h-3.5 w-3.5" />
+                          <Plus size={14} weight="bold" />
                         </button>
                       </form>
                     )}
@@ -1134,10 +1186,10 @@ export default function GameKeluargaPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveGame('snakes')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#B56E79] hover:bg-[#9E5964] py-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  onClick={() => startGame('snakes')}
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#B56E79] hover:bg-[#9E5964] text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
                 >
-                  <HeartHandshake className="h-3.5 w-3.5" />
+                  <Handshake size={15} weight="bold" />
                   <span>Main Bareng</span>
                 </button>
               </div>
@@ -1146,7 +1198,7 @@ export default function GameKeluargaPage() {
         </div>
       )}
 
-      {/* KANVAS GAME AKTIF (Viewport-Locked dengan Fallback Scroll Aman) */}
+      {/* KANVAS GAME AKTIF */}
       {isPlaying && (
         <main className="flex-1 min-h-0 w-full overflow-y-auto overscroll-contain">
           <div className="min-h-full w-full max-w-6xl mx-auto flex flex-col pb-4">

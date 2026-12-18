@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
@@ -19,21 +19,21 @@ import {
   CalendarHeart,
   Star,
   Plus,
-  CheckCircle2,
+  CheckCircle,
   Circle,
-  Trash2,
+  Trash,
   Check,
-  Calendar,
-  Award,
+  CalendarBlank,
+  Trophy,
   UserCheck,
-  Wand2,
-  Sparkles,
+  MagicWand,
+  Sparkle,
   X,
   Gift,
-  Edit3,
-  Settings,
-  CalendarRange,
-} from 'lucide-react';
+  PencilSimple,
+  Gear,
+  CalendarDots,
+} from '@phosphor-icons/react';
 
 interface MemberProfile {
   memberId: string;
@@ -61,6 +61,16 @@ const ROLE_LABELS: Record<string, string> = {
   wife: 'Istri',
   kid: 'Anak',
 };
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function formatRoleLabel(role: string): string {
   if (!role) return 'Anggota';
@@ -117,13 +127,79 @@ function getCurrentWeekDates() {
   });
 }
 
+function SwipeableSheet({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition:
+            dragY > 0
+              ? 'none'
+              : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className="w-full max-w-lg rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[88dvh] overflow-y-auto"
+      >
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function KeluargaPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [members, setMembers] = useState<FamilyMemberItem[]>([]);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
 
-  // Filter & Tanggal (menggunakan tanggal lokal WIB, bukan UTC)
   const todayStr = getLocalDateString();
   const tomorrowStr = useMemo(() => {
     const d = new Date();
@@ -206,7 +282,6 @@ export default function KeluargaPage() {
     }
 
     if (navigator.onLine) {
-      // 1. Sinkronkan daftar anggota keluarga
       supabase
         .from('family_members')
         .select('id, full_name, role')
@@ -223,7 +298,6 @@ export default function KeluargaPage() {
           }
         });
 
-      // 2. Sinkronkan Target Hadiah Bintang dari Supabase
       const goalId = getRewardGoalRecordId(parsed.familyId);
       supabase
         .from('family_activities')
@@ -324,6 +398,7 @@ export default function KeluargaPage() {
   const handleSaveRewardGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
+    triggerHaptic(12);
     const cleanTitle = rewardGoalTitle.trim() || 'Hadiah Keluarga';
     const cleanPoints = Math.max(10, Number(rewardGoalPoints) || 100);
 
@@ -334,7 +409,6 @@ export default function KeluargaPage() {
     setEditingRewardGoal(false);
     showToast('Target hadiah bintang diperbarui');
 
-    // Sinkronkan target hadiah ke Supabase agar terlihat oleh semua anggota
     try {
       const goalId = getRewardGoalRecordId(profile.familyId);
       await supabase.from('family_activities').upsert({
@@ -358,6 +432,7 @@ export default function KeluargaPage() {
   const handleAddActivity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !profile) return;
+    triggerHaptic(12);
 
     await localDB.family_activities.add({
       id: uuidv4(),
@@ -386,6 +461,7 @@ export default function KeluargaPage() {
 
   const handleQuickAddFamilyPreset = async (presetTitle: string) => {
     if (!profile) return;
+    triggerHaptic(8);
     await localDB.family_activities.add({
       id: uuidv4(),
       family_id: profile.familyId,
@@ -406,6 +482,7 @@ export default function KeluargaPage() {
   const handleGenerateKidRoutines = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || selectedRoutineIds.length === 0) return;
+    triggerHaptic(12);
 
     const weekDates = getCurrentWeekDates();
     const chosenTemplates = KID_ROUTINE_TEMPLATES.filter((t) =>
@@ -457,12 +534,14 @@ export default function KeluargaPage() {
   };
 
   const toggleRoutineTemplate = (id: string) => {
+    triggerHaptic(6);
     setSelectedRoutineIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
   const handleSelectAgeGroup = (group: KidAgeGroup) => {
+    triggerHaptic(6);
     setSelectedAgeGroup(group);
     const defaults = KID_ROUTINE_TEMPLATES.filter((t) =>
       t.ageGroups.includes(group)
@@ -472,6 +551,7 @@ export default function KeluargaPage() {
 
   const handleToggleComplete = async (activity: LocalFamilyActivity) => {
     if (!profile) return;
+    triggerHaptic(10);
     const nextDone = !activity.is_completed;
     await localDB.family_activities.update(activity.id, {
       is_completed: nextDone,
@@ -486,12 +566,11 @@ export default function KeluargaPage() {
 
   const handleSoftDelete = async (id: string) => {
     if (!profile) return;
+    triggerHaptic(10);
     const nowIso = new Date().toISOString();
 
-    // 1. Catat tombstone lokal agar tidak pernah muncul kembali saat sync pull
     addDeletedActivityId(profile.familyId, id);
 
-    // 2. Tandai soft-delete di IndexedDB lokal
     await localDB.family_activities.update(id, {
       deleted_at: nowIso,
       updated_at: nowIso,
@@ -500,7 +579,6 @@ export default function KeluargaPage() {
 
     showToast('Jadwal dihapus');
 
-    // 3. Sinkronkan langsung ke Supabase sebelum memicu syncAll
     try {
       const { error } = await supabase
         .from('family_activities')
@@ -511,7 +589,7 @@ export default function KeluargaPage() {
         await localDB.family_activities.update(id, { sync_status: 'synced' });
       }
     } catch {
-      // Tetap aman saat offline
+      // Offline fallback
     }
 
     syncEngine.syncAll(profile.familyId);
@@ -559,14 +637,14 @@ export default function KeluargaPage() {
     <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. HERO HEADER HIJAU SAGE + KARTU TARGET HADIAH BINTANG */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)]">
+      {/* 1. HERO HEADER */}
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
           <div className="space-y-2">
             <div className="flex items-center gap-2.5">
@@ -575,35 +653,38 @@ export default function KeluargaPage() {
                 aria-label="Kembali ke Beranda"
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors shrink-0 md:hidden"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft size={16} weight="bold" />
               </Link>
-              <p className="text-xs font-normal text-white/80">
+              <p className="text-xs text-white/80">
                 Ruang Keluarga {profile.familyName}
               </p>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-medium text-white tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               Jadwal & Tugas Keluarga
             </h1>
-            <p className="text-xs sm:text-sm font-normal text-white/80">
+            <p className="text-xs sm:text-sm text-white/80">
               Sinkronkan agenda rumah tangga dan latih kebiasaan baik anak.
             </p>
 
             <div className="pt-1 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowRoutineModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2 text-xs font-medium transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(8);
+                  setShowRoutineModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2 text-xs font-bold transition-all cursor-pointer active:scale-95"
               >
-                <Wand2 className="h-3.5 w-3.5" />
+                <MagicWand size={14} weight="bold" />
                 <span>Generate Rutinitas Anak</span>
               </button>
 
               <Link
                 href="/pengaturan"
-                className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white border border-white/15 px-3.5 py-2 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white border border-white/15 px-3.5 py-2 text-xs font-semibold transition-colors"
               >
-                <Settings className="h-3.5 w-3.5" />
+                <Gear size={14} weight="bold" />
                 <span>Kelola Anggota</span>
               </Link>
             </div>
@@ -614,13 +695,13 @@ export default function KeluargaPage() {
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-amber-200 shrink-0">
-                  <Award className="h-4 w-4" />
+                  <Trophy size={18} weight="duotone" />
                 </div>
                 <div>
-                  <p className="text-[11px] font-normal text-white/80">
+                  <p className="text-[11px] text-white/80">
                     Poin Bintang Terkumpul
                   </p>
-                  <p className="text-base sm:text-lg font-semibold text-white leading-tight">
+                  <p className="text-base sm:text-lg font-bold text-white leading-tight tabular-nums">
                     {totalEarnedPoints}{' '}
                     <span className="text-xs font-normal text-white/80">
                       / {rewardGoalPoints} Bintang
@@ -634,9 +715,9 @@ export default function KeluargaPage() {
                   type="button"
                   onClick={() => setEditingRewardGoal((v) => !v)}
                   title="Atur target hadiah"
-                  className="p-1.5 rounded-xl text-white/80 hover:bg-white/15 transition-colors cursor-pointer"
+                  className="p-1.5 rounded-full text-white/80 hover:bg-white/15 transition-colors cursor-pointer"
                 >
-                  <Edit3 className="h-3.5 w-3.5" />
+                  <PencilSimple size={14} weight="bold" />
                 </button>
               )}
             </div>
@@ -648,8 +729,8 @@ export default function KeluargaPage() {
                   style={{ width: `${rewardProgressPct}%` }}
                 />
               </div>
-              <p className="mt-2 text-[11px] font-normal text-white/85 flex items-center gap-1.5">
-                <Gift className="h-3 w-3 text-amber-200 shrink-0" />
+              <p className="mt-2 text-[11px] text-white/85 flex items-center gap-1.5">
+                <Gift size={13} weight="fill" className="text-amber-200 shrink-0" />
                 <span className="truncate">Target: {rewardGoalTitle}</span>
               </p>
             </div>
@@ -665,7 +746,7 @@ export default function KeluargaPage() {
                   value={rewardGoalTitle}
                   onChange={(e) => setRewardGoalTitle(e.target.value)}
                   placeholder="Nama hadiah (misal: Beli Buku Cerita)"
-                  className="w-full rounded-xl bg-white text-stone-800 px-2.5 py-1.5 text-xs focus:outline-none"
+                  className="w-full rounded-full bg-white text-stone-800 px-3 py-1.5 text-xs focus:outline-none"
                 />
                 <div className="flex items-center gap-2">
                   <input
@@ -675,11 +756,11 @@ export default function KeluargaPage() {
                     required
                     value={rewardGoalPoints}
                     onChange={(e) => setRewardGoalPoints(Number(e.target.value))}
-                    className="w-24 rounded-xl bg-white text-stone-800 px-2.5 py-1.5 text-xs font-semibold focus:outline-none"
+                    className="w-24 rounded-full bg-white text-stone-800 px-3 py-1.5 text-xs font-bold focus:outline-none tabular-nums"
                   />
                   <button
                     type="submit"
-                    className="flex-1 rounded-xl bg-[#2F5249] py-1.5 text-xs font-medium text-white hover:bg-[#25423A] cursor-pointer"
+                    className="flex-1 rounded-full bg-[#2F5249] py-1.5 text-xs font-bold text-white hover:bg-[#25423A] cursor-pointer"
                   >
                     Simpan Target
                   </button>
@@ -690,21 +771,24 @@ export default function KeluargaPage() {
         </div>
       </section>
 
-      {/* Tombol Buka Form di Mobile */}
+      {/* Tombol Buka Form Mobile */}
       <div className="sm:hidden">
         <button
           type="button"
-          onClick={() => setMobileFormOpen((prev) => !prev)}
-          className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] text-white py-3 px-4 text-xs font-medium shadow-2xs cursor-pointer"
+          onClick={() => {
+            triggerHaptic(8);
+            setMobileFormOpen((prev) => !prev);
+          }}
+          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-full bg-[#3B665A] text-white px-4 text-xs font-bold shadow-2xs cursor-pointer active:scale-[0.98]"
         >
           {mobileFormOpen ? (
             <>
-              <X className="h-4 w-4" />
+              <X size={15} weight="bold" />
               <span>Tutup Form</span>
             </>
           ) : (
             <>
-              <Plus className="h-4 w-4" />
+              <Plus size={15} weight="bold" />
               <span>Tambah Agenda / Tugas Anak</span>
             </>
           )}
@@ -718,38 +802,44 @@ export default function KeluargaPage() {
           className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex rounded-xl bg-[#F5F3EE] p-1">
+            <div className="inline-flex rounded-full bg-[#F6F5F1] p-1">
               <button
                 type="button"
-                onClick={() => setActivityType('schedule')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setActivityType('schedule');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                   activityType === 'schedule'
                     ? 'bg-white text-stone-800 shadow-2xs'
                     : 'text-stone-500 hover:text-stone-800'
                 }`}
               >
-                <Calendar className="h-3.5 w-3.5 text-[#3B665A]" />
+                <CalendarBlank size={14} weight="bold" className="text-[#3B665A]" />
                 <span>Agenda Keluarga</span>
               </button>
 
               <button
                 type="button"
-                onClick={() => setActivityType('kid_chore')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setActivityType('kid_chore');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                   activityType === 'kid_chore'
                     ? 'bg-white text-stone-800 shadow-2xs'
                     : 'text-stone-500 hover:text-stone-800'
                 }`}
               >
-                <Star className="h-3.5 w-3.5 text-amber-500" />
+                <Star size={14} weight="fill" className="text-amber-500" />
                 <span>Tugas Anak (Berpoin)</span>
               </button>
             </div>
           </div>
 
           {activityType === 'schedule' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              <span className="text-[11px] font-normal text-stone-400 shrink-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+              <span className="text-[11px] text-stone-400 shrink-0">
                 Tambah cepat:
               </span>
               {FAMILY_EVENT_PRESETS.map((preset) => (
@@ -757,9 +847,9 @@ export default function KeluargaPage() {
                   key={preset.id}
                   type="button"
                   onClick={() => handleQuickAddFamilyPreset(preset.title)}
-                  className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F8F7F4] hover:bg-[#EBF3EF] border border-stone-200/80 hover:border-[#8AB0A2] px-3 py-1 text-[11px] font-medium text-stone-700 transition-colors cursor-pointer"
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full bg-[#F6F5F1] hover:bg-[#EBF3EF] border border-stone-200/80 hover:border-[#8AB0A2] px-3 py-1 text-[11px] font-semibold text-stone-700 transition-colors cursor-pointer"
                 >
-                  <Plus className="h-3 w-3 text-[#3B665A]" />
+                  <Plus size={11} weight="bold" className="text-[#3B665A]" />
                   <span>{preset.title}</span>
                 </button>
               ))}
@@ -768,7 +858,7 @@ export default function KeluargaPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-5">
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
+              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                 {activityType === 'kid_chore'
                   ? 'Nama Tugas / Kebiasaan'
                   : 'Nama Kegiatan / Agenda'}
@@ -778,23 +868,23 @@ export default function KeluargaPage() {
                 required
                 placeholder={
                   activityType === 'kid_chore'
-                    ? 'Contoh: Merapikan mainan & membaca buku'
-                    : 'Contoh: Imunisasi / Bayar Listrik / Kerja Bakti'
+                    ? 'Merapikan mainan & membaca buku'
+                    : 'Imunisasi / Bayar Listrik / Kerja Bakti'
                 }
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
               />
             </div>
 
             <div className="sm:col-span-3">
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
+              <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                 Untuk Siapa
               </label>
               <select
                 value={assignedTo}
                 onChange={(e) => setAssignedTo(e.target.value)}
-                className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
               >
                 {memberList.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -810,7 +900,7 @@ export default function KeluargaPage() {
                   activityType === 'kid_chore' ? 'col-span-1' : 'col-span-2'
                 }
               >
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                   Tanggal
                 </label>
                 <input
@@ -818,13 +908,13 @@ export default function KeluargaPage() {
                   required
                   value={scheduledDate}
                   onChange={(e) => setScheduledDate(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2.5 text-xs font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-2.5 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                 />
               </div>
 
               {activityType === 'kid_chore' && (
                 <div className="col-span-1">
-                  <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                     Poin
                   </label>
                   <input
@@ -833,7 +923,7 @@ export default function KeluargaPage() {
                     max="100"
                     value={rewardPoints}
                     onChange={(e) => setRewardPoints(e.target.value)}
-                    className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2.5 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-2.5 text-xs font-bold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none tabular-nums"
                   />
                 </div>
               )}
@@ -842,9 +932,9 @@ export default function KeluargaPage() {
             <div className="sm:col-span-2 flex items-end">
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] py-2.5 px-4 text-xs font-medium text-white transition-colors cursor-pointer"
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 text-xs font-bold text-white transition-all cursor-pointer active:scale-95"
               >
-                <Plus className="h-4 w-4" />
+                <Plus size={15} weight="bold" />
                 <span>Simpan</span>
               </button>
             </div>
@@ -852,16 +942,18 @@ export default function KeluargaPage() {
         </form>
       </div>
 
-      {/* 3. GRID UTAMA: Kiri Daftar Agenda/Tugas (8 Kolom) & Kanan Rekap Bintang & Pekan Ini (4 Kolom) */}
+      {/* 3. GRID UTAMA */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 space-y-4">
-          {/* Bar Filter & Navigasi Tanggal Cepat */}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
                 type="button"
-                onClick={() => setViewFilter('selected_date')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setViewFilter('selected_date');
+                }}
+                className={`px-3.5 py-2 rounded-full text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   viewFilter === 'selected_date'
                     ? 'bg-[#3B665A] text-white'
                     : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-50'
@@ -871,8 +963,11 @@ export default function KeluargaPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setViewFilter('upcoming')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setViewFilter('upcoming');
+                }}
+                className={`px-3.5 py-2 rounded-full text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   viewFilter === 'upcoming'
                     ? 'bg-[#3B665A] text-white'
                     : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-50'
@@ -882,8 +977,11 @@ export default function KeluargaPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setViewFilter('chores')}
-                className={`px-3.5 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setViewFilter('chores');
+                }}
+                className={`px-3.5 py-2 rounded-full text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                   viewFilter === 'chores'
                     ? 'bg-[#2F5249] text-white'
                     : 'bg-white text-stone-600 border border-stone-200/80 hover:bg-stone-50'
@@ -897,8 +995,11 @@ export default function KeluargaPage() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setSelectedDate(todayStr)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setSelectedDate(todayStr);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
                     selectedDate === todayStr
                       ? 'bg-[#EBF3EF] border-[#B6D0C7] text-[#2F5249]'
                       : 'bg-white border-stone-200/80 text-stone-600'
@@ -908,8 +1009,11 @@ export default function KeluargaPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedDate(tomorrowStr)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-medium border cursor-pointer ${
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setSelectedDate(tomorrowStr);
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-bold border cursor-pointer ${
                     selectedDate === tomorrowStr
                       ? 'bg-[#EBF3EF] border-[#B6D0C7] text-[#2F5249]'
                       : 'bg-white border-stone-200/80 text-stone-600'
@@ -921,7 +1025,7 @@ export default function KeluargaPage() {
                   type="date"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
-                  className="rounded-xl border border-stone-200/80 bg-white px-2.5 py-1.5 text-xs font-medium text-stone-700 focus:border-[#4D7C72] focus:outline-none"
+                  className="rounded-full border border-stone-200/80 bg-white px-3 py-1.5 text-xs font-semibold text-stone-700 focus:border-[#4D7C72] focus:outline-none"
                 />
               </div>
             )}
@@ -930,14 +1034,16 @@ export default function KeluargaPage() {
           {displayedActivities.length === 0 ? (
             <div className="rounded-[26px] bg-white border border-dashed border-stone-200 p-10 text-center space-y-1.5">
               <CalendarHeart
-                className="h-8 w-8 text-stone-300 mx-auto"
-                strokeWidth={1.5}
+                size={34}
+                weight="duotone"
+                className="text-stone-300 mx-auto"
               />
-              <p className="text-sm font-medium text-stone-700">
+              <p className="text-sm font-bold text-stone-700">
                 Belum ada agenda atau tugas di tampilan ini
               </p>
-              <p className="text-xs font-normal text-stone-500">
-                Gunakan tombol &ldquo;Generate Rutinitas Anak&rdquo; atau tambahkan kegiatan baru.
+              <p className="text-xs text-stone-500">
+                Gunakan tombol &ldquo;Generate Rutinitas Anak&rdquo; atau
+                tambahkan kegiatan baru.
               </p>
             </div>
           ) : (
@@ -949,7 +1055,7 @@ export default function KeluargaPage() {
                     key={act.id}
                     className={`flex items-center justify-between gap-3 rounded-2xl p-4 border transition-colors ${
                       act.is_completed
-                        ? 'bg-[#F8F7F4] border-stone-200/60'
+                        ? 'bg-[#F6F5F1] border-stone-200/60'
                         : 'bg-white border-stone-200/75'
                     }`}
                   >
@@ -959,14 +1065,22 @@ export default function KeluargaPage() {
                       className="flex items-start gap-3 text-left flex-1 cursor-pointer"
                     >
                       {act.is_completed ? (
-                        <CheckCircle2 className="h-5 w-5 text-[#3B665A] shrink-0 mt-0.5" />
+                        <CheckCircle
+                          size={22}
+                          weight="fill"
+                          className="text-[#3B665A] shrink-0 mt-0.5"
+                        />
                       ) : (
-                        <Circle className="h-5 w-5 text-stone-300 hover:text-[#3B665A] shrink-0 mt-0.5" />
+                        <Circle
+                          size={22}
+                          weight="regular"
+                          className="text-stone-300 hover:text-[#3B665A] shrink-0 mt-0.5"
+                        />
                       )}
 
                       <div>
                         <p
-                          className={`text-sm font-medium ${
+                          className={`text-sm font-semibold ${
                             act.is_completed
                               ? 'line-through text-stone-400'
                               : 'text-stone-800'
@@ -976,20 +1090,20 @@ export default function KeluargaPage() {
                         </p>
 
                         <div className="flex items-center gap-2 flex-wrap mt-1">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-normal text-stone-500">
-                            <UserCheck className="h-3 w-3 text-[#3B665A]" />
+                          <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
+                            <UserCheck size={12} weight="bold" className="text-[#3B665A]" />
                             {getMemberName(act.assigned_to)}
                           </span>
 
                           <span className="text-[11px] text-stone-300">•</span>
 
-                          <span className="text-[11px] font-normal text-stone-500">
+                          <span className="text-[11px] text-stone-500">
                             {formatDateIndo(act.scheduled_date)}
                           </span>
 
                           {isChore && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                              <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 tabular-nums">
+                              <Star size={10} weight="fill" className="text-amber-500" />
                               +{act.reward_points} Poin
                             </span>
                           )}
@@ -1001,9 +1115,9 @@ export default function KeluargaPage() {
                       type="button"
                       onClick={() => handleSoftDelete(act.id)}
                       title="Hapus jadwal"
-                      className="p-1.5 text-stone-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition-colors cursor-pointer"
+                      className="p-1.5 text-stone-400 hover:text-rose-600 rounded-full hover:bg-rose-50 transition-colors cursor-pointer"
                     >
-                      <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                      <Trash size={16} weight="bold" />
                     </button>
                   </div>
                 );
@@ -1012,51 +1126,49 @@ export default function KeluargaPage() {
           )}
         </div>
 
-        {/* Kolom Kanan: Ringkasan Pekan Ini & Papan Poin Bintang */}
+        {/* Kolom Kanan */}
         <div className="lg:col-span-4 space-y-4">
-          {/* Ringkasan Aktivitas Pekan Ini */}
           <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                <CalendarRange className="h-4 w-4" />
+                <CalendarDots size={18} weight="duotone" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-stone-800">
+                <h2 className="text-sm font-bold text-stone-900">
                   Ringkasan Pekan Ini
                 </h2>
-                <p className="text-[11px] font-normal text-stone-500">
+                <p className="text-[11px] text-stone-500">
                   Capaian agenda & rutinitas anak
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60">
+              <div className="rounded-2xl bg-[#F6F5F1] p-3 border border-stone-200/60">
                 <p className="text-[11px] text-stone-500">Agenda Keluarga</p>
-                <p className="text-base font-semibold text-stone-800 mt-0.5">
+                <p className="text-base font-bold text-stone-800 mt-0.5 tabular-nums">
                   {weeklySummary.totalSchedules}
                 </p>
               </div>
-              <div className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60">
+              <div className="rounded-2xl bg-[#F6F5F1] p-3 border border-stone-200/60">
                 <p className="text-[11px] text-stone-500">Tugas Anak Selesai</p>
-                <p className="text-base font-semibold text-[#3B665A] mt-0.5">
+                <p className="text-base font-bold text-[#3B665A] mt-0.5 tabular-nums">
                   {weeklySummary.choresDone}/{weeklySummary.totalChores}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Papan Bintang Kebaikan */}
           <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-                <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+                <Star size={18} weight="fill" className="text-amber-500" />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-stone-800">
+                <h2 className="text-sm font-bold text-stone-900">
                   Papan Bintang Kebaikan
                 </h2>
-                <p className="text-[11px] font-normal text-stone-500">
+                <p className="text-[11px] text-stone-500">
                   Akumulasi poin tugas yang selesai
                 </p>
               </div>
@@ -1068,24 +1180,24 @@ export default function KeluargaPage() {
                 return (
                   <div
                     key={member.id}
-                    className="flex items-center justify-between rounded-2xl bg-[#F8F7F4] px-3.5 py-2.5 border border-stone-200/60"
+                    className="flex items-center justify-between rounded-2xl bg-[#F6F5F1] px-3.5 py-2.5 border border-stone-200/60"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EBF3EF] text-xs font-semibold text-[#2F5249] shrink-0">
+                      <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EBF3EF] text-xs font-bold text-[#2F5249] shrink-0">
                         {member.full_name.charAt(0).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-stone-800 truncate">
+                        <p className="text-xs font-bold text-stone-800 truncate">
                           {member.full_name}
                         </p>
-                        <p className="text-[10px] font-normal text-stone-500">
+                        <p className="text-[10px] text-stone-500">
                           {formatRoleLabel(member.role)}
                         </p>
                       </div>
                     </div>
 
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2.5 py-0.5 text-[11px] font-semibold shrink-0">
-                      <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2.5 py-0.5 text-[11px] font-bold shrink-0 tabular-nums">
+                      <Star size={10} weight="fill" className="text-amber-500" />
                       {earned}
                     </span>
                   </div>
@@ -1096,147 +1208,143 @@ export default function KeluargaPage() {
         </div>
       </div>
 
-      {/* MODAL GENERATOR RUTINITAS ANAK PEKANAN */}
-      {showRoutineModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[88dvh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                  <Wand2 className="h-4 w-4" />
-                </div>
-                <div>
-                  <h3 className="text-base font-semibold text-stone-800">
-                    Generator Rutinitas Anak Pekanan
-                  </h3>
-                  <p className="text-xs font-normal text-stone-500">
-                    Isi jadwal pembiasaan harian hingga akhir pekan ini
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRoutineModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
+      {/* SWIPEABLE BOTTOM SHEET: GENERATOR RUTINITAS ANAK */}
+      <SwipeableSheet
+        open={showRoutineModal}
+        onClose={() => setShowRoutineModal(false)}
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
+              <MagicWand size={18} weight="duotone" />
             </div>
-
-            <form
-              onSubmit={handleGenerateKidRoutines}
-              className="mt-4 space-y-4"
-            >
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1.5">
-                  Pilih Anggota Keluarga
-                </label>
-                <select
-                  value={targetKidId}
-                  onChange={(e) => setTargetKidId(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                >
-                  {memberList.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.full_name} ({formatRoleLabel(m.role)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1.5">
-                  Sesuaikan Tingkat Usia
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {(Object.keys(KID_AGE_GROUP_LABELS) as KidAgeGroup[]).map(
-                    (grp) => {
-                      const info = KID_AGE_GROUP_LABELS[grp];
-                      const active = selectedAgeGroup === grp;
-                      return (
-                        <button
-                          key={grp}
-                          type="button"
-                          onClick={() => handleSelectAgeGroup(grp)}
-                          className={`p-2.5 rounded-2xl border text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#EBF3EF]/80 border-[#4D7C72] text-[#2F5249]'
-                              : 'bg-[#F8F7F4] border-stone-200/80 text-stone-600 hover:bg-stone-100'
-                          }`}
-                        >
-                          <p className="text-xs font-medium">{info.label}</p>
-                          <p className="text-[10px] font-normal text-stone-500 mt-0.5">
-                            {info.desc}
-                          </p>
-                        </button>
-                      );
-                    }
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-700 mb-1.5">
-                  Pilih Kebiasaan Baik ({selectedRoutineIds.length} terpilih)
-                </label>
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                  {KID_ROUTINE_TEMPLATES.map((tpl) => {
-                    const checked = selectedRoutineIds.includes(tpl.id);
-                    return (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => toggleRoutineTemplate(tpl.id)}
-                        className={`w-full flex items-center justify-between gap-2 p-3 rounded-2xl border text-left transition-colors cursor-pointer ${
-                          checked
-                            ? 'bg-[#F3F7F5] border-[#8AB0A2]'
-                            : 'bg-white border-stone-200/75 hover:bg-[#F8F7F4]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-stone-800">
-                            {tpl.title}
-                          </p>
-                          <p className="text-[10px] font-normal text-stone-500 mt-0.5">
-                            {tpl.categoryLabel} •{' '}
-                            {tpl.frequency === 'daily'
-                              ? 'Setiap Hari'
-                              : tpl.frequency === 'weekdays'
-                              ? 'Senin–Jumat'
-                              : 'Akhir Pekan'}
-                          </p>
-                        </div>
-
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2.5 py-0.5 text-[10px] font-medium shrink-0">
-                          <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
-                          +{tpl.points}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">
-                <button
-                  type="button"
-                  onClick={() => setShowRoutineModal(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-medium text-white cursor-pointer"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Terapkan Jadwal Pekanan</span>
-                </button>
-              </div>
-            </form>
+            <div>
+              <h3 className="text-base font-bold text-stone-900">
+                Generator Rutinitas Anak Pekanan
+              </h3>
+              <p className="text-xs text-stone-500">
+                Isi jadwal pembiasaan harian hingga akhir pekan ini
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowRoutineModal(false)}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
+          >
+            <X size={18} weight="bold" />
+          </button>
         </div>
-      )}
+
+        <form onSubmit={handleGenerateKidRoutines} className="mt-4 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+              Pilih Anggota Keluarga
+            </label>
+            <select
+              value={targetKidId}
+              onChange={(e) => setTargetKidId(e.target.value)}
+              className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+            >
+              {memberList.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.full_name} ({formatRoleLabel(m.role)})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+              Sesuaikan Tingkat Usia
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(Object.keys(KID_AGE_GROUP_LABELS) as KidAgeGroup[]).map(
+                (grp) => {
+                  const info = KID_AGE_GROUP_LABELS[grp];
+                  const active = selectedAgeGroup === grp;
+                  return (
+                    <button
+                      key={grp}
+                      type="button"
+                      onClick={() => handleSelectAgeGroup(grp)}
+                      className={`p-2.5 rounded-2xl border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#EBF3EF]/80 border-[#4D7C72] text-[#2F5249]'
+                          : 'bg-[#F6F5F1] border-stone-200/80 text-stone-600 hover:bg-stone-100'
+                      }`}
+                    >
+                      <p className="text-xs font-bold">{info.label}</p>
+                      <p className="text-[10px] text-stone-500 mt-0.5">
+                        {info.desc}
+                      </p>
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1.5">
+              Pilih Kebiasaan Baik ({selectedRoutineIds.length} terpilih)
+            </label>
+            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+              {KID_ROUTINE_TEMPLATES.map((tpl) => {
+                const checked = selectedRoutineIds.includes(tpl.id);
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => toggleRoutineTemplate(tpl.id)}
+                    className={`w-full flex items-center justify-between gap-2 p-3 rounded-2xl border text-left transition-colors cursor-pointer ${
+                      checked
+                        ? 'bg-[#F3F7F5] border-[#8AB0A2]'
+                        : 'bg-white border-stone-200/75 hover:bg-[#F6F5F1]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-stone-800">
+                        {tpl.title}
+                      </p>
+                      <p className="text-[10px] text-stone-500 mt-0.5">
+                        {tpl.categoryLabel} •{' '}
+                        {tpl.frequency === 'daily'
+                          ? 'Setiap Hari'
+                          : tpl.frequency === 'weekdays'
+                          ? 'Senin–Jumat'
+                          : 'Akhir Pekan'}
+                      </p>
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 px-2.5 py-0.5 text-[10px] font-bold shrink-0 tabular-nums">
+                      <Star size={10} weight="fill" className="text-amber-500" />
+                      +{tpl.points}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={() => setShowRoutineModal(false)}
+              className="rounded-full px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-bold text-white cursor-pointer active:scale-95"
+            >
+              <Sparkle size={14} weight="fill" />
+              <span>Terapkan Jadwal Pekanan</span>
+            </button>
+          </div>
+        </form>
+      </SwipeableSheet>
     </div>
   );
 }

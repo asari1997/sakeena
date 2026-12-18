@@ -1,6 +1,6 @@
 'use client';
 
-import { CloudCheck, CloudOff, RefreshCw } from 'lucide-react';
+import { CloudCheck, CloudSlash, ArrowsClockwise } from '@phosphor-icons/react';
 
 interface SyncStatusBadgeProps {
   isOnline: boolean;
@@ -16,20 +16,20 @@ export function SyncStatusBadge({
   if (!isOnline) {
     return (
       <div
-        title="Mode Offline aktif. Semua perubahan disimpan aman di perangkat."
-        className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/90 px-2.5 py-1 text-xs font-medium text-amber-800 border border-amber-200"
+        title="Mode offline aktif. Perubahan tersimpan lokal."
+        className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700 border border-amber-200/80"
       >
-        <CloudOff className="h-3.5 w-3.5 shrink-0" />
-        <span>Offline • Lokal</span>
+        <CloudSlash size={13} weight="bold" className="shrink-0" />
+        <span>Offline</span>
       </div>
     );
   }
 
   if (isSyncing) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 border border-teal-200">
-        <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
-        <span>Sinkronisasi...</span>
+      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] px-2.5 py-1 text-[11px] font-semibold text-[#2F5249] border border-[#3B665A]/15">
+        <ArrowsClockwise size={13} weight="bold" className="shrink-0 animate-spin" />
+        <span>Sinkron...</span>
       </div>
     );
   }
@@ -38,12 +38,11 @@ export function SyncStatusBadge({
     <button
       type="button"
       onClick={onManualSync}
-      title="Klik untuk sinkronisasi manual"
-      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50/90 px-2.5 py-1 text-xs font-medium text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
+      title="Ketuk untuk sinkronisasi manual"
+      className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-[#3B665A] border border-stone-200/80 hover:bg-[#EBF3EF]/60 transition-colors cursor-pointer"
     >
-      <CloudCheck className="h-3.5 w-3.5 shrink-0" />
-      <span className="hidden sm:inline">Tersinkron</span>
-      <span className="sm:hidden">Online</span>
+      <CloudCheck size={14} weight="fill" className="shrink-0" />
+      <span className="hidden sm:inline">Online</span>
     </button>
   );
 }

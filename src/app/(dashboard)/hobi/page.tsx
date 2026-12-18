@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { v4 as uuidv4 } from 'uuid';
@@ -21,12 +21,12 @@ import {
   Lock,
   Plus,
   SlidersHorizontal,
-  Sparkles,
-  Sprout,
-  Trash2,
+  Sparkle,
+  Plant,
+  Trash,
   Users,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 
 interface HobbyProject {
   id: string;
@@ -55,21 +55,102 @@ interface MemberProfile {
 
 const CACHE_PROJECTS_KEY = 'sakeena_hobby_projects_v1';
 
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
+
 function getInterestStorageKey(memberId: string) {
   return `sakeena_hobby_interests_${memberId}`;
 }
 
-function renderCategoryIcon(cat: HobbyCategoryKey, cls = 'h-4 w-4') {
+function renderCategoryIcon(
+  cat: HobbyCategoryKey,
+  size = 16,
+  weight: 'regular' | 'bold' | 'duotone' = 'duotone'
+) {
   switch (cat) {
     case 'berkebun':
-      return <Sprout className={cls} />;
+      return <Plant size={size} weight={weight} />;
     case 'beternak':
-      return <Egg className={cls} />;
+      return <Egg size={size} weight={weight} />;
     case 'olahraga':
-      return <Footprints className={cls} />;
+      return <Footprints size={size} weight={weight} />;
     default:
-      return <BookOpen className={cls} />;
+      return <BookOpen size={size} weight={weight} />;
   }
+}
+
+function SwipeableSheet({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition:
+            dragY > 0
+              ? 'none'
+              : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className="w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[88dvh] overflow-y-auto"
+      >
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export default function HobiHubPage() {
@@ -126,7 +207,6 @@ export default function HobiHubPage() {
       return;
     }
 
-    // Muat minat pilihan user ini
     const savedInterests = localStorage.getItem(
       getInterestStorageKey(parsed.memberId)
     );
@@ -159,6 +239,7 @@ export default function HobiHubPage() {
   }, [fetchProjects]);
 
   const toggleInterestChoice = (key: HobbyCategoryKey) => {
+    triggerHaptic(6);
     setSelectedInterests((prev) =>
       prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
     );
@@ -170,6 +251,7 @@ export default function HobiHubPage() {
       showToast('Pilih minimal 1 minat hobi terlebih dahulu');
       return;
     }
+    triggerHaptic(12);
     localStorage.setItem(
       getInterestStorageKey(profile.memberId),
       JSON.stringify(selectedInterests)
@@ -183,6 +265,7 @@ export default function HobiHubPage() {
   };
 
   const openCreateModalWithCategory = (cat: HobbyCategoryKey) => {
+    triggerHaptic(8);
     const def = HOBBY_CATEGORIES[cat];
     setNewCategory(cat);
     setNewTitle('');
@@ -198,6 +281,7 @@ export default function HobiHubPage() {
     e.preventDefault();
     if (!profile || !newTitle.trim()) return;
 
+    triggerHaptic(12);
     const projectId = uuidv4();
     const created: HobbyProject = {
       id: projectId,
@@ -222,13 +306,13 @@ export default function HobiHubPage() {
     setShowCreateModal(false);
 
     await supabase.from('hobby_projects').insert(created);
-    // Langsung arahkan ke wadah ruang kerja proyek yang baru dibuat
     router.push(`/hobi/${projectId}`);
   };
 
   const handleDeleteProject = async (e: React.MouseEvent, projectId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    triggerHaptic(10);
     const next = projects.filter((p) => p.id !== projectId);
     setProjects(next);
     localStorage.setItem(CACHE_PROJECTS_KEY, JSON.stringify(next));
@@ -240,7 +324,6 @@ export default function HobiHubPage() {
     if (!profile) return [];
     return projects.filter((p) => {
       if (!p.is_shared && p.owner_id !== profile.memberId) return false;
-      // Tampilkan proyek yang sesuai minat user atau proyek yang dimiliki user sendiri
       const matchesInterest =
         selectedInterests.length === 0 ||
         selectedInterests.includes(p.category) ||
@@ -258,7 +341,7 @@ export default function HobiHubPage() {
     return (
       <div className="max-w-4xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
         {toastMsg && (
-          <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-full bg-stone-900/90 text-white px-4 py-2 text-xs font-medium shadow-lg">
+          <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-full bg-stone-900/90 text-white px-4 py-2 text-xs font-semibold shadow-lg">
             {toastMsg}
           </div>
         )}
@@ -268,11 +351,11 @@ export default function HobiHubPage() {
             href="/beranda"
             className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-stone-600 ring-1 ring-stone-200/80"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft size={16} weight="bold" />
           </Link>
           <div>
             <p className="text-xs text-stone-400">Halo, {profile.fullName}</p>
-            <h1 className="text-lg sm:text-xl font-bold text-stone-800">
+            <h1 className="text-lg sm:text-xl font-bold text-stone-900">
               Pilih Minat & Hobi Anda
             </h1>
           </div>
@@ -291,7 +374,7 @@ export default function HobiHubPage() {
                 key={cat.key}
                 type="button"
                 onClick={() => toggleInterestChoice(cat.key)}
-                className={`rounded-3xl p-5 text-left transition-all cursor-pointer border-2 ${
+                className={`rounded-3xl p-5 text-left transition-all cursor-pointer border-2 active:scale-[0.98] ${
                   selected
                     ? 'bg-[#F3F8F5] border-[#3B665A] shadow-2xs'
                     : 'bg-white border-stone-200/80 hover:border-stone-300'
@@ -301,7 +384,7 @@ export default function HobiHubPage() {
                   <div
                     className={`flex h-11 w-11 items-center justify-center rounded-2xl ${cat.badgeBg} ${cat.badgeText}`}
                   >
-                    {renderCategoryIcon(cat.key, 'h-5 w-5')}
+                    {renderCategoryIcon(cat.key, 22, 'duotone')}
                   </div>
                   <div
                     className={`flex h-6 w-6 items-center justify-center rounded-full ${
@@ -310,11 +393,11 @@ export default function HobiHubPage() {
                         : 'ring-1 ring-stone-300 bg-white'
                     }`}
                   >
-                    {selected && <Check className="h-3.5 w-3.5" />}
+                    {selected && <Check size={14} weight="bold" />}
                   </div>
                 </div>
 
-                <h2 className="text-base font-semibold text-stone-800 mt-3.5">
+                <h2 className="text-base font-bold text-stone-800 mt-3.5">
                   {cat.label}
                 </h2>
                 <p className="text-xs text-stone-500 mt-1 leading-relaxed">
@@ -329,27 +412,27 @@ export default function HobiHubPage() {
           <button
             type="button"
             onClick={handleSaveInterests}
-            className="inline-flex items-center gap-2 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-6 py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-6 py-3 text-sm font-bold text-white transition-all cursor-pointer active:scale-95"
           >
             <span>Lanjut ke Ruang Hobi</span>
-            <ArrowRight className="h-4 w-4" />
+            <ArrowRight size={16} weight="bold" />
           </button>
         </div>
       </div>
     );
   }
 
-  // TAMPILAN 2: DASHBOARD WADAH PROYEK HOBI SESUAI MINAT USER
+  // TAMPILAN 2: DASHBOARD WADAH PROYEK HOBI
   return (
     <div className="max-w-6xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-full bg-stone-900/90 text-white px-4 py-2 text-xs font-medium shadow-lg">
+        <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 rounded-full bg-stone-900/90 text-white px-4 py-2 text-xs font-semibold shadow-lg">
           {toastMsg}
         </div>
       )}
 
-      {/* Hero Banner Sage Green Seragam */}
-      <section className="rounded-[26px] bg-gradient-to-br from-[#4D7C6E] to-[#3B665A] text-white p-5 sm:p-7 shadow-xs">
+      {/* Hero Banner */}
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2.5">
@@ -358,7 +441,7 @@ export default function HobiHubPage() {
                 aria-label="Kembali ke Beranda"
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 hover:bg-white/25 text-white transition-colors md:hidden"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft size={16} weight="bold" />
               </Link>
               <p className="text-xs font-medium text-emerald-100/90">
                 Ruang Minat {profile.fullName}
@@ -377,10 +460,13 @@ export default function HobiHubPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setIsEditingInterests(true)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/20 px-4 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
+              onClick={() => {
+                triggerHaptic(8);
+                setIsEditingInterests(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 border border-white/15 px-4 py-2.5 text-xs font-semibold text-white transition-all cursor-pointer active:scale-95"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <SlidersHorizontal size={14} weight="bold" />
               <span>Atur Minat ({selectedInterests.length})</span>
             </button>
 
@@ -389,27 +475,30 @@ export default function HobiHubPage() {
               onClick={() =>
                 openCreateModalWithCategory(selectedInterests[0] || 'berkebun')
               }
-              className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#2F5249] shadow-2xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-emerald-50 px-4 py-2.5 text-xs font-bold text-[#2F5249] shadow-xs transition-all cursor-pointer active:scale-95"
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Buat Wadah Proyek</span>
+              <Plus size={14} weight="bold" />
+              <span>Buat Proyek</span>
             </button>
           </div>
         </div>
       </section>
 
-      {/* Filter Kategori Minat yang Dipilih User */}
+      {/* Filter Kategori Minat */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         <button
           type="button"
-          onClick={() => setActiveFilter('all')}
-          className={`rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+          onClick={() => {
+            triggerHaptic(6);
+            setActiveFilter('all');
+          }}
+          className={`rounded-full px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
             activeFilter === 'all'
               ? 'bg-[#3B665A] text-white'
               : 'bg-white text-stone-600 ring-1 ring-stone-200/80 hover:bg-stone-50'
           }`}
         >
-          Semua Minat Saya
+          Semua Minat
         </button>
 
         {selectedInterests.map((catKey) => {
@@ -419,14 +508,17 @@ export default function HobiHubPage() {
             <button
               key={catKey}
               type="button"
-              onClick={() => setActiveFilter(catKey)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              onClick={() => {
+                triggerHaptic(6);
+                setActiveFilter(catKey);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 active
                   ? 'bg-[#3B665A] text-white'
                   : 'bg-white text-stone-600 ring-1 ring-stone-200/80 hover:bg-stone-50'
               }`}
             >
-              {renderCategoryIcon(catKey, 'h-3.5 w-3.5')}
+              {renderCategoryIcon(catKey, 14, 'bold')}
               <span>{def.label}</span>
             </button>
           );
@@ -437,10 +529,10 @@ export default function HobiHubPage() {
       {filteredProjects.length === 0 ? (
         <div className="rounded-3xl bg-white border border-dashed border-stone-200 p-8 sm:p-12 text-center space-y-4">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A] mx-auto">
-            <Sparkles className="h-6 w-6" />
+            <Sparkle size={24} weight="duotone" />
           </div>
           <div className="max-w-md mx-auto space-y-1">
-            <p className="text-base font-semibold text-stone-800">
+            <p className="text-base font-bold text-stone-800">
               Belum ada wadah proyek di minat ini
             </p>
             <p className="text-xs text-stone-500">
@@ -456,9 +548,9 @@ export default function HobiHubPage() {
                 key={catKey}
                 type="button"
                 onClick={() => openCreateModalWithCategory(catKey)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-bold text-white cursor-pointer active:scale-95"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 <span>Buat Proyek {HOBBY_CATEGORIES[catKey].label}</span>
               </button>
             ))}
@@ -477,21 +569,21 @@ export default function HobiHubPage() {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${def.badgeBg} ${def.badgeText}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${def.badgeBg} ${def.badgeText}`}
                     >
-                      {renderCategoryIcon(proj.category, 'h-3.5 w-3.5')}
+                      {renderCategoryIcon(proj.category, 14, 'duotone')}
                       <span>{def.label}</span>
                     </span>
 
                     <div className="flex items-center gap-1">
                       {proj.is_shared ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-600">
-                          <Users className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-600">
+                          <Users size={11} weight="bold" />
                           <span>Keluarga</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] text-stone-500">
-                          <Lock className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold text-stone-500">
+                          <Lock size={11} weight="bold" />
                           <span>Pribadi</span>
                         </span>
                       )}
@@ -501,16 +593,16 @@ export default function HobiHubPage() {
                           type="button"
                           onClick={(e) => handleDeleteProject(e, proj.id)}
                           title="Hapus proyek"
-                          className="p-1 rounded-full text-stone-300 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-full text-stone-300 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash size={14} weight="bold" />
                         </button>
                       )}
                     </div>
                   </div>
 
                   <div>
-                    <h2 className="text-base font-semibold text-stone-800 group-hover:text-[#2F5249] transition-colors">
+                    <h2 className="text-base font-bold text-stone-900 group-hover:text-[#2F5249] transition-colors">
                       {proj.title}
                     </h2>
                     {proj.subtitle && (
@@ -521,15 +613,19 @@ export default function HobiHubPage() {
                   </div>
 
                   {proj.routine_label && (
-                    <p className="text-[11px] text-stone-500 bg-[#F8F7F4] rounded-xl px-3 py-2">
+                    <p className="text-[11px] text-stone-500 bg-[#F6F5F1] rounded-xl px-3 py-2">
                       Rutinitas: {proj.routine_label}
                     </p>
                   )}
                 </div>
 
-                <div className="flex items-center justify-between pt-3 border-t border-stone-100 text-xs font-semibold text-[#3B665A]">
+                <div className="flex items-center justify-between pt-3 border-t border-stone-100 text-xs font-bold text-[#3B665A]">
                   <span>Buka Ruang Kerja & Keperluan</span>
-                  <ArrowRight className="h-4 w-4 group-hover:translate-x-0.5 transition-transform" />
+                  <ArrowRight
+                    size={15}
+                    weight="bold"
+                    className="group-hover:translate-x-0.5 transition-transform"
+                  />
                 </div>
               </Link>
             );
@@ -537,129 +633,124 @@ export default function HobiHubPage() {
         </div>
       )}
 
-      {/* Modal Buat Wadah Proyek */}
-      {showCreateModal && (
-        <div
-          onClick={() => setShowCreateModal(false)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-xs p-4"
-        >
-          <form
-            onSubmit={handleCreateProject}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-stone-200 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-stone-800">
-                Buat Wadah Proyek Hobi
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {selectedInterests.map((catKey) => {
-                const def = HOBBY_CATEGORIES[catKey];
-                const active = newCategory === catKey;
-                return (
-                  <button
-                    key={catKey}
-                    type="button"
-                    onClick={() => {
-                      setNewCategory(catKey);
-                      setNewTargetUnit(def.defaultUnit);
-                      setNewRoutine(def.defaultRoutine);
-                    }}
-                    className={`flex items-center gap-2 rounded-xl py-2 px-3 text-xs font-medium transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#3B665A] text-white'
-                        : 'bg-[#F8F7F4] text-stone-600 hover:bg-stone-100'
-                    }`}
-                  >
-                    {renderCategoryIcon(catKey, 'h-3.5 w-3.5')}
-                    <span className="truncate">{def.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Nama Proyek
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="Contoh: Bedengan Cabai / Ayam Elba / Lari Pagi"
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                className="w-full rounded-2xl bg-[#F8F7F4] px-4 py-2.5 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">
-                Catatan Lokasi / Fokus (Opsional)
-              </label>
-              <input
-                type="text"
-                placeholder="Contoh: Halaman samping / Rute desa 5 km"
-                value={newSubtitle}
-                onChange={(e) => setNewSubtitle(e.target.value)}
-                className="w-full rounded-2xl bg-[#F8F7F4] px-4 py-2.5 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  {HOBBY_CATEGORIES[newCategory].metricLabel}
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={newTargetValue}
-                  onChange={(e) => setNewTargetValue(e.target.value)}
-                  className="w-full rounded-2xl bg-[#F8F7F4] px-4 py-2.5 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Satuan
-                </label>
-                <input
-                  type="text"
-                  value={newTargetUnit}
-                  onChange={(e) => setNewTargetUnit(e.target.value)}
-                  className="w-full rounded-2xl bg-[#F8F7F4] px-4 py-2.5 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 text-xs text-stone-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newShared}
-                onChange={(e) => setNewShared(e.target.checked)}
-                className="rounded border-stone-300 text-[#3B665A]"
-              />
-              <span>Bagikan wadah proyek ini dengan pasangan/keluarga</span>
-            </label>
-
+      {/* Swipeable Bottom Sheet: Buat Wadah Proyek */}
+      <SwipeableSheet
+        open={showCreateModal}
+        onClose={() => setShowCreateModal(false)}
+      >
+        <form onSubmit={handleCreateProject} className="space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+            <h3 className="text-base font-bold text-stone-900">
+              Buat Wadah Proyek Hobi
+            </h3>
             <button
-              type="submit"
-              className="w-full rounded-full bg-[#3B665A] hover:bg-[#31554B] py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
+              type="button"
+              onClick={() => setShowCreateModal(false)}
+              className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
             >
-              Buat & Masuk Ruang Kerja
+              <X size={18} weight="bold" />
             </button>
-          </form>
-        </div>
-      )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {selectedInterests.map((catKey) => {
+              const def = HOBBY_CATEGORIES[catKey];
+              const active = newCategory === catKey;
+              return (
+                <button
+                  key={catKey}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setNewCategory(catKey);
+                    setNewTargetUnit(def.defaultUnit);
+                    setNewRoutine(def.defaultRoutine);
+                  }}
+                  className={`flex items-center gap-2 rounded-full py-2 px-3.5 text-xs font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#3B665A] text-white'
+                      : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  {renderCategoryIcon(catKey, 15, active ? 'bold' : 'duotone')}
+                  <span className="truncate">{def.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Nama Proyek
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Bedengan Cabai / Ayam Elba / Lari Pagi"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="w-full min-h-[46px] rounded-2xl bg-[#F6F5F1] px-4 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Catatan Lokasi / Fokus (Opsional)
+            </label>
+            <input
+              type="text"
+              placeholder="Halaman samping / Rute desa 5 km"
+              value={newSubtitle}
+              onChange={(e) => setNewSubtitle(e.target.value)}
+              className="w-full min-h-[44px] rounded-2xl bg-[#F6F5F1] px-4 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                {HOBBY_CATEGORIES[newCategory].metricLabel}
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={newTargetValue}
+                onChange={(e) => setNewTargetValue(e.target.value)}
+                className="w-full min-h-[44px] rounded-2xl bg-[#F6F5F1] px-4 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Satuan
+              </label>
+              <input
+                type="text"
+                value={newTargetUnit}
+                onChange={(e) => setNewTargetUnit(e.target.value)}
+                className="w-full min-h-[44px] rounded-2xl bg-[#F6F5F1] px-4 text-sm text-stone-800 ring-1 ring-stone-200 focus:bg-white focus:ring-2 focus:ring-[#3B665A] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-stone-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={newShared}
+              onChange={(e) => setNewShared(e.target.checked)}
+              className="rounded border-stone-300 accent-[#3B665A]"
+            />
+            <span>Bagikan wadah proyek ini dengan pasangan/keluarga</span>
+          </label>
+
+          <button
+            type="submit"
+            className="w-full min-h-[48px] rounded-full bg-[#3B665A] hover:bg-[#31554B] text-sm font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
+          >
+            Buat & Masuk Ruang Kerja
+          </button>
+        </form>
+      </SwipeableSheet>
     </div>
   );
 }

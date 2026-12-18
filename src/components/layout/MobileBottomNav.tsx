@@ -7,36 +7,36 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BookOpen,
   CalendarHeart,
-  Home,
-  MessageSquareHeart,
-  Settings,
+  House,
+  ChatCircleText,
+  User,
   ShoppingBag,
-  UtensilsCrossed,
+  ForkKnife,
   Wallet,
-  type LucideIcon,
-} from 'lucide-react';
+  type Icon,
+} from '@phosphor-icons/react';
 import { localDB } from '@/lib/db/dexie';
 
 interface BottomNavItem {
   href: string;
   shortLabel: string;
-  icon: LucideIcon;
+  icon: Icon;
 }
 
 const PARENT_NAV_ITEMS: BottomNavItem[] = [
-  { href: '/beranda', shortLabel: 'Beranda', icon: Home },
+  { href: '/beranda', shortLabel: 'Beranda', icon: House },
   { href: '/belanja', shortLabel: 'Belanja', icon: ShoppingBag },
   { href: '/keuangan', shortLabel: 'Keuangan', icon: Wallet },
-  { href: '/dapur', shortLabel: 'Dapur', icon: UtensilsCrossed },
-  { href: '/pengaturan', shortLabel: 'Akun', icon: Settings },
+  { href: '/dapur', shortLabel: 'Dapur', icon: ForkKnife },
+  { href: '/pengaturan', shortLabel: 'Akun', icon: User },
 ];
 
 const KID_NAV_ITEMS: BottomNavItem[] = [
-  { href: '/beranda', shortLabel: 'Beranda', icon: Home },
+  { href: '/beranda', shortLabel: 'Beranda', icon: House },
   { href: '/buku', shortLabel: 'Buku', icon: BookOpen },
-  { href: '/obrolan', shortLabel: 'Obrolan', icon: MessageSquareHeart },
+  { href: '/obrolan', shortLabel: 'Obrolan', icon: ChatCircleText },
   { href: '/keluarga', shortLabel: 'Keluarga', icon: CalendarHeart },
-  { href: '/pengaturan', shortLabel: 'Akun', icon: Settings },
+  { href: '/pengaturan', shortLabel: 'Akun', icon: User },
 ];
 
 export function MobileBottomNav() {
@@ -58,8 +58,6 @@ export function MobileBottomNav() {
     };
 
     syncMemberProfile();
-
-    // Pantau jika pengguna berganti anggota/role di perangkat yang sama
     window.addEventListener('storage', syncMemberProfile);
     window.addEventListener('focus', syncMemberProfile);
     return () => {
@@ -89,14 +87,14 @@ export function MobileBottomNav() {
   );
 
   return (
-    <div className="md:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] antialiased">
+    <div className="md:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] antialiased">
       <nav
         aria-label="Navigasi Utama Mobile"
-        className="pointer-events-auto mx-auto max-w-md rounded-[26px] bg-white/92 backdrop-blur-xl border border-stone-200/80 shadow-[0_10px_28px_-10px_rgba(45,82,72,0.14)] px-1.5 py-1.5"
+        className="pointer-events-auto mx-auto max-w-md rounded-full bg-white/95 backdrop-blur-xl border border-stone-200/75 shadow-[0_8px_30px_-8px_rgba(45,82,72,0.12)] px-2 py-2"
       >
-        <div className="grid grid-cols-5 items-center gap-0.5">
+        <div className="grid grid-cols-5 items-center">
           {navItems.map((item) => {
-            const Icon = item.icon;
+            const IconComp = item.icon;
             const isActive =
               item.href === '/'
                 ? pathname === '/'
@@ -110,38 +108,29 @@ export function MobileBottomNav() {
                 key={item.href}
                 href={item.href}
                 aria-current={isActive ? 'page' : undefined}
-                className="group relative flex flex-col items-center justify-center py-1 rounded-2xl transition-colors duration-200 active:scale-95 select-none"
+                className="relative flex flex-col items-center justify-center py-1 transition-transform active:scale-95 select-none"
               >
-                <div
-                  className={`relative flex items-center justify-center h-9 w-12 rounded-2xl transition-colors duration-200 ${
-                    isActive
-                      ? 'bg-[#3B665A] text-white'
-                      : 'text-stone-400 group-hover:text-stone-700 group-hover:bg-[#F8F7F4]'
-                  }`}
-                >
-                  <Icon
-                    className="h-[18px] w-[18px]"
-                    strokeWidth={isActive ? 2 : 1.75}
+                <div className="relative flex items-center justify-center">
+                  <IconComp
+                    size={22}
+                    weight={isActive ? 'fill' : 'regular'}
+                    className={
+                      isActive ? 'text-[#3B665A]' : 'text-stone-400'
+                    }
                   />
 
                   {showCartBadge && (
-                    <span
-                      className={`absolute -top-1 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-semibold leading-none ring-2 ${
-                        isActive
-                          ? 'bg-white text-[#2F5249] ring-[#3B665A]'
-                          : 'bg-[#3B665A] text-white ring-white'
-                      }`}
-                    >
+                    <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#3B665A] px-1 text-[9px] font-bold leading-none text-white ring-2 ring-white">
                       {pendingCartCount > 9 ? '9+' : pendingCartCount}
                     </span>
                   )}
                 </div>
 
                 <span
-                  className={`mt-1 text-[10px] leading-none tracking-tight transition-colors duration-200 ${
+                  className={`mt-1 text-[10px] leading-none tracking-tight ${
                     isActive
-                      ? 'font-medium text-[#2F5249]'
-                      : 'font-normal text-stone-400 group-hover:text-stone-600'
+                      ? 'font-bold text-[#3B665A]'
+                      : 'font-medium text-stone-400'
                   }`}
                 >
                   {item.shortLabel}

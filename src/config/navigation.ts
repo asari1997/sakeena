@@ -1,28 +1,28 @@
 import {
-  Home,
+  House,
   ShoppingCart,
   Wallet,
-  UtensilsCrossed,
+  ForkKnife,
   CalendarHeart,
-  LucideIcon,
-} from 'lucide-react';
+  type Icon,
+} from '@phosphor-icons/react';
 
 export interface NavItem {
   label: string;
-  shortLabel: string; // Label singkat agar muat rapi di layar HP kecil
+  shortLabel: string;
   href: string;
-  icon: LucideIcon;
+  icon: Icon;
 }
 
 export const SAKEENA_NAV_ITEMS: NavItem[] = [
   {
-    label: 'Beranda Keluarga',
+    label: 'Beranda',
     shortLabel: 'Beranda',
     href: '/beranda',
-    icon: Home,
+    icon: House,
   },
   {
-    label: 'Kebutuhan & Keranjang',
+    label: 'Belanja & Keranjang',
     shortLabel: 'Belanja',
     href: '/belanja',
     icon: ShoppingCart,
@@ -34,10 +34,10 @@ export const SAKEENA_NAV_ITEMS: NavItem[] = [
     icon: Wallet,
   },
   {
-    label: 'Dapur & Menu Harian',
+    label: 'Dapur & Menu',
     shortLabel: 'Dapur',
     href: '/dapur',
-    icon: UtensilsCrossed,
+    icon: ForkKnife,
   },
   {
     label: 'Jadwal & Keluarga',

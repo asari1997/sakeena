@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
@@ -21,24 +21,24 @@ import {
 } from '@/lib/finance/familyFinanceSync';
 import {
   Wallet,
-  TrendingUp,
-  TrendingDown,
+  TrendUp,
+  TrendDown,
   Plus,
-  Trash2,
-  Settings,
+  Trash,
+  Gear,
   ArrowUpRight,
   ArrowDownLeft,
-  ChevronLeft,
-  ChevronRight,
+  CaretLeft,
+  CaretRight,
   X,
   Repeat,
   Check,
-  BarChart3,
-  Search,
-  Pencil,
+  ChartBar,
+  MagnifyingGlass,
+  PencilSimple,
   ShoppingBag,
-  AlertCircle,
-} from 'lucide-react';
+  WarningCircle,
+} from '@phosphor-icons/react';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
 interface MemberProfile {
@@ -58,6 +58,16 @@ interface EditableTransaction {
 }
 
 const DELETED_TX_STORAGE_PREFIX = 'sakeena_deleted_tx_ids_';
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function getDeletedTxIds(familyId: string): Set<string> {
   if (typeof window === 'undefined' || !familyId) return new Set();
@@ -95,23 +105,92 @@ function getMonthPrefix(monthOffset: number): {
   return { prefix: `${yyyy}-${mm}`, label };
 }
 
+function SwipeableSheet({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition:
+            dragY > 0
+              ? 'none'
+              : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className="w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[88dvh] overflow-y-auto"
+      >
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function KeuanganPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [monthOffset, setMonthOffset] = useState<number>(0);
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
   const [searchTxQuery, setSearchTxQuery] = useState<string>('');
-  const [sourceFilter, setSourceFilter] = useState<'all' | 'shopping' | 'manual'>('all');
+  const [sourceFilter, setSourceFilter] = useState<
+    'all' | 'shopping' | 'manual'
+  >('all');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Konfigurasi Pos Anggaran & Jadwal Rutin dari Cloud (selaras dengan /pengaturan)
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
     DEFAULT_BUDGET_POCKETS
   );
   const [pocketLimits, setPocketLimits] = useState<Record<string, number>>({});
-  const [recurringRules, setRecurringRules] = useState<RecurringFinanceRule[]>([]);
+  const [recurringRules, setRecurringRules] = useState<RecurringFinanceRule[]>(
+    []
+  );
   const [filterPocket, setFilterPocket] = useState<string>('all');
 
-  // Form transaksi baru
   const todayStr = getLocalDateString();
   const [txType, setTxType] = useState<'expense' | 'income'>('expense');
   const [title, setTitle] = useState('');
@@ -120,10 +199,8 @@ export default function KeuanganPage() {
   const [txDate, setTxDate] = useState(todayStr);
   const [showSuggestions, setShowSuggestions] = useState(false);
 
-  // Modal Edit Transaksi
   const [editingTx, setEditingTx] = useState<EditableTransaction | null>(null);
 
-  // Status Sinkronisasi Cloud
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
   const [isSyncingTx, setIsSyncingTx] = useState<boolean>(false);
 
@@ -137,7 +214,6 @@ export default function KeuanganPage() {
     setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
-  // Terapkan konfigurasi keuangan keluarga ke state
   const applyFinanceConfig = useCallback((cfg: FamilyFinanceConfig) => {
     const resolvedPockets = resolveActivePocketObjects(cfg.activePocketKeys);
     setActivePockets(resolvedPockets);
@@ -150,7 +226,6 @@ export default function KeuanganPage() {
     );
   }, []);
 
-  // Memuat dari cache lokal lalu menyinkronkan konfigurasi terbaru dari Supabase
   const loadFamilyFinanceConfig = useCallback(
     async (famId: string) => {
       if (!famId) return;
@@ -171,7 +246,6 @@ export default function KeuanganPage() {
     setProfile(parsed);
     loadFamilyFinanceConfig(parsed.familyId);
 
-    // Segarkan konfigurasi otomatis saat pengguna kembali dari tab/halaman /pengaturan
     const handleFocus = () => loadFamilyFinanceConfig(parsed.familyId);
     window.addEventListener('focus', handleFocus);
     return () => window.removeEventListener('focus', handleFocus);
@@ -179,7 +253,6 @@ export default function KeuanganPage() {
 
   const familyId = profile?.familyId || '';
 
-  // Query Reaktif Transaksi Bulan Terpilih
   const monthlyTransactions = useLiveQuery(
     async () => {
       if (!familyId) return [];
@@ -197,14 +270,15 @@ export default function KeuanganPage() {
       return rows.sort((a, b) => {
         const dateCmp = b.transaction_date.localeCompare(a.transaction_date);
         if (dateCmp !== 0) return dateCmp;
-        return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+        return (
+          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        );
       });
     },
     [familyId, monthPrefix],
     []
   );
 
-  // Sinkronisasi Push & Pull Transaksi dengan Supabase
   const syncTransactionsWithCloud = useCallback(
     async (targetFamilyId: string, showFeedback = false) => {
       if (!targetFamilyId) return;
@@ -237,7 +311,10 @@ export default function KeuanganPage() {
           if (error && error.message.toLowerCase().includes('foreign key')) {
             const retry = await supabase
               .from('transactions')
-              .upsert({ ...dbPayload, recorded_by: null }, { onConflict: 'id' });
+              .upsert(
+                { ...dbPayload, recorded_by: null },
+                { onConflict: 'id' }
+              );
             error = retry.error;
           }
 
@@ -287,7 +364,6 @@ export default function KeuanganPage() {
     [showToast]
   );
 
-  // Realtime listener untuk transaksi & konfigurasi keuangan keluarga (pagu + rutinitas)
   useEffect(() => {
     if (!profile?.familyId) return;
 
@@ -331,13 +407,8 @@ export default function KeuanganPage() {
       supabase.removeChannel(txChannel);
       supabase.removeChannel(settingsChannel);
     };
-  }, [
-    profile?.familyId,
-    syncTransactionsWithCloud,
-    applyFinanceConfig,
-  ]);
+  }, [profile?.familyId, syncTransactionsWithCloud, applyFinanceConfig]);
 
-  // Query Katalog Master untuk Autocomplete
   const allCatalog = useLiveQuery(
     async () => await localDB.catalog_items.toArray(),
     [],
@@ -353,7 +424,6 @@ export default function KeuanganPage() {
       .slice(0, 6);
   }, [title, txType, allCatalog]);
 
-  // Kalkulasi Arus Kas & Realisasi Pagu
   const {
     totalIncome,
     totalExpense,
@@ -417,13 +487,13 @@ export default function KeuanganPage() {
     });
   }, [monthlyTransactions, filterPocket, sourceFilter, searchTxQuery]);
 
-  // Chip pintasan cepat diambil langsung dari jadwal rutinitas aktif di /pengaturan
   const visibleRoutineChips = useMemo(
     () => recurringRules.filter((r) => r.isActive && r.type === txType),
     [recurringRules, txType]
   );
 
   const handleApplyRoutineChip = (routine: RecurringFinanceRule) => {
+    triggerHaptic(6);
     setTxType(routine.type);
     setTitle(routine.title);
     setAmount(Number(routine.amount || 0));
@@ -436,6 +506,7 @@ export default function KeuanganPage() {
   };
 
   const handleSelectCatalogExpense = (item: LocalCatalogItem) => {
+    triggerHaptic(6);
     setTxType('expense');
     setTitle(item.name);
     setAmount(Number(item.estimated_price || 0));
@@ -455,6 +526,7 @@ export default function KeuanganPage() {
       return;
     }
 
+    triggerHaptic(12);
     const resolvedPocket = txType === 'income' ? 'pemasukan' : budgetPocket;
 
     await localDB.transactions.add({
@@ -494,6 +566,7 @@ export default function KeuanganPage() {
       return;
     }
 
+    triggerHaptic(12);
     const nowIso = new Date().toISOString();
     const resolvedPocket =
       editingTx.type === 'income' ? 'pemasukan' : editingTx.budget_pocket;
@@ -517,6 +590,7 @@ export default function KeuanganPage() {
 
   const handleSoftDelete = async (id: string) => {
     if (!profile) return;
+    triggerHaptic(10);
     const nowIso = new Date().toISOString();
 
     addDeletedTxId(profile.familyId, id);
@@ -567,102 +641,125 @@ export default function KeuanganPage() {
     <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. HERO HEADER HIJAU SAGE + RINGKASAN ARUS KAS */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)] space-y-5">
+      {/* 1. HERO HEADER */}
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)] space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <p className="text-xs font-normal text-white/80">
+            <p className="text-xs text-white/80">
               Keuangan & Tata Kelola Anggaran
             </p>
-            <h1 className="mt-1 text-xl sm:text-2xl font-medium text-white tracking-tight">
+            <h1 className="mt-1 text-xl sm:text-2xl font-bold text-white tracking-tight">
               Arus Kas Keluarga
             </h1>
-            <p className="mt-0.5 text-xs font-normal text-white/80">
+            <p className="mt-0.5 text-xs text-white/80">
               Terhubung otomatis dengan pencatatan belanja & pengaturan pagu
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
             {/* Navigasi Bulan */}
-            <div className="flex items-center gap-1 rounded-2xl bg-white/15 border border-white/15 p-1">
+            <div className="flex items-center gap-1 rounded-full bg-white/15 border border-white/15 p-1">
               <button
                 type="button"
-                onClick={() => setMonthOffset((m) => m - 1)}
-                className="p-1.5 rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(6);
+                  setMonthOffset((m) => m - 1);
+                }}
+                className="p-1.5 rounded-full text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
                 title="Bulan sebelumnya"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <CaretLeft size={15} weight="bold" />
               </button>
 
               <button
                 type="button"
-                onClick={() => setMonthOffset(0)}
-                className="px-2.5 py-1 rounded-xl text-xs font-medium text-white min-w-[116px] text-center capitalize cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(6);
+                  setMonthOffset(0);
+                }}
+                className="px-2.5 py-1 rounded-full text-xs font-bold text-white min-w-[116px] text-center capitalize cursor-pointer"
               >
                 {monthLabel}
               </button>
 
               <button
                 type="button"
-                onClick={() => setMonthOffset((m) => m + 1)}
-                className="p-1.5 rounded-xl text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+                onClick={() => {
+                  triggerHaptic(6);
+                  setMonthOffset((m) => m + 1);
+                }}
+                className="p-1.5 rounded-full text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
                 title="Bulan berikutnya"
               >
-                <ChevronRight className="h-4 w-4" />
+                <CaretRight size={15} weight="bold" />
               </button>
             </div>
 
             <Link
               href="/pengaturan"
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/15 text-white px-3.5 py-2 text-xs font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/15 text-white px-3.5 py-2 text-xs font-semibold transition-colors"
               title="Atur pagu & pintasan rutin di Pengaturan"
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Gear size={14} weight="bold" />
               <span>Pengaturan</span>
             </Link>
 
             <Link
               href="/keuangan/laporan"
-              className="inline-flex items-center gap-1.5 rounded-2xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-3.5 py-2 text-xs font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-3.5 py-2 text-xs font-bold transition-colors"
             >
-              <BarChart3 className="h-3.5 w-3.5" />
+              <ChartBar size={14} weight="bold" />
               <span>Laporan</span>
             </Link>
           </div>
         </div>
 
-        {/* 3 Metrik Ringkasan dalam Kartu Sage */}
+        {/* 3 Metrik Ringkasan */}
         <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-1">
           <div
-            onClick={() =>
-              setFilterPocket((prev) => (prev === 'income' ? 'all' : 'income'))
-            }
+            onClick={() => {
+              triggerHaptic(6);
+              setFilterPocket((prev) =>
+                prev === 'income' ? 'all' : 'income'
+              );
+            }}
             className="rounded-2xl bg-white/12 hover:bg-white/18 border border-white/10 p-3 sm:p-4 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-[11px] text-white/80">
               <span>Pemasukan</span>
-              <TrendingUp className="h-3.5 w-3.5 text-emerald-200 hidden sm:block" />
+              <TrendUp
+                size={15}
+                weight="bold"
+                className="text-emerald-200 hidden sm:block"
+              />
             </div>
-            <p className="mt-1 text-sm sm:text-lg font-semibold text-white truncate">
+            <p className="mt-1 text-sm sm:text-lg font-bold text-white truncate tabular-nums">
               Rp {totalIncome.toLocaleString('id-ID')}
             </p>
           </div>
 
           <div
-            onClick={() => setFilterPocket('all')}
+            onClick={() => {
+              triggerHaptic(6);
+              setFilterPocket('all');
+            }}
             className="rounded-2xl bg-white/12 hover:bg-white/18 border border-white/10 p-3 sm:p-4 transition-colors cursor-pointer"
           >
             <div className="flex items-center justify-between text-[11px] text-white/80">
               <span>Pengeluaran</span>
-              <TrendingDown className="h-3.5 w-3.5 text-amber-200 hidden sm:block" />
+              <TrendDown
+                size={15}
+                weight="bold"
+                className="text-amber-200 hidden sm:block"
+              />
             </div>
-            <p className="mt-1 text-sm sm:text-lg font-semibold text-white truncate">
+            <p className="mt-1 text-sm sm:text-lg font-bold text-white truncate tabular-nums">
               Rp {totalExpense.toLocaleString('id-ID')}
             </p>
           </div>
@@ -671,7 +768,7 @@ export default function KeuanganPage() {
             <div className="flex items-center justify-between text-[11px] text-white/85">
               <span>Sisa Kas</span>
             </div>
-            <p className="mt-1 text-sm sm:text-lg font-semibold text-white truncate">
+            <p className="mt-1 text-sm sm:text-lg font-bold text-white truncate tabular-nums">
               {netBalance < 0 ? '-' : ''}Rp{' '}
               {Math.abs(netBalance).toLocaleString('id-ID')}
             </p>
@@ -683,9 +780,13 @@ export default function KeuanganPage() {
       {pendingSyncCount > 0 && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-amber-700 shrink-0" />
+            <WarningCircle
+              size={18}
+              weight="fill"
+              className="text-amber-700 shrink-0"
+            />
             <span>
-              Ada <strong>{pendingSyncCount} transaksi</strong> lokal yang belum
+              Ada <strong className="tabular-nums">{pendingSyncCount} transaksi</strong> lokal yang belum
               tersinkronisasi ke cloud.
             </span>
           </div>
@@ -693,37 +794,40 @@ export default function KeuanganPage() {
             type="button"
             disabled={isSyncingTx}
             onClick={() => syncTransactionsWithCloud(profile.familyId, true)}
-            className="shrink-0 rounded-xl bg-amber-800 px-3 py-1.5 text-white font-medium cursor-pointer disabled:opacity-50"
+            className="shrink-0 rounded-full bg-amber-800 px-3.5 py-1.5 text-white font-bold cursor-pointer disabled:opacity-50"
           >
             {isSyncingTx ? 'Mengirim...' : 'Kirim ke Cloud'}
           </button>
         </div>
       )}
 
-      {/* Tombol Buka Form Catat Transaksi di Mobile */}
+      {/* Tombol Buka Form Catat Transaksi Mobile */}
       <div className="lg:hidden">
         <button
           type="button"
-          onClick={() => setMobileFormOpen((prev) => !prev)}
-          className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#3B665A] text-white py-3 px-4 text-xs font-medium shadow-2xs cursor-pointer"
+          onClick={() => {
+            triggerHaptic(8);
+            setMobileFormOpen((prev) => !prev);
+          }}
+          className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-full bg-[#3B665A] text-white px-4 text-xs font-bold shadow-2xs cursor-pointer active:scale-[0.98]"
         >
           {mobileFormOpen ? (
             <>
-              <X className="h-4 w-4" />
+              <X size={15} weight="bold" />
               <span>Tutup Form Transaksi</span>
             </>
           ) : (
             <>
-              <Plus className="h-4 w-4" />
+              <Plus size={15} weight="bold" />
               <span>Catat Pemasukan / Pengeluaran</span>
             </>
           )}
         </button>
       </div>
 
-      {/* 2. GRID UTAMA 2 KOLOM: Form + Tata Kelola Pagu Kiri (5 Kolom) & Riwayat Kanan (7 Kolom) */}
+      {/* 2. GRID UTAMA */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-start">
-        {/* KOLOM KIRI: Form Catat Transaksi + Pengendalian Pagu Pos */}
+        {/* KOLOM KIRI */}
         <div className="lg:col-span-5 lg:sticky lg:top-8 space-y-5">
           {/* Form Catat Transaksi Baru */}
           <div className={mobileFormOpen ? 'block' : 'hidden lg:block'}>
@@ -732,56 +836,61 @@ export default function KeuanganPage() {
               className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex rounded-xl bg-[#F5F3EE] p-1">
+                <div className="inline-flex rounded-full bg-[#F6F5F1] p-1">
                   <button
                     type="button"
-                    onClick={() => setTxType('expense')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setTxType('expense');
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                       txType === 'expense'
                         ? 'bg-white text-stone-800 shadow-2xs'
                         : 'text-stone-500 hover:text-stone-800'
                     }`}
                   >
-                    <ArrowUpRight className="h-3.5 w-3.5 text-rose-600" />
+                    <ArrowUpRight size={13} weight="bold" className="text-rose-600" />
                     <span>Pengeluaran</span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setTxType('income')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    onClick={() => {
+                      triggerHaptic(6);
+                      setTxType('income');
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors cursor-pointer ${
                       txType === 'income'
                         ? 'bg-white text-stone-800 shadow-2xs'
                         : 'text-stone-500 hover:text-stone-800'
                     }`}
                   >
-                    <ArrowDownLeft className="h-3.5 w-3.5 text-[#3B665A]" />
+                    <ArrowDownLeft size={13} weight="bold" className="text-[#3B665A]" />
                     <span>Pemasukan</span>
                   </button>
                 </div>
 
                 <Link
                   href="/pengaturan"
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] text-stone-700 px-2.5 py-1.5 text-[11px] font-medium transition-colors"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F3F1EC] hover:bg-[#E7ECE9] text-stone-700 px-3 py-1.5 text-[11px] font-semibold transition-colors"
                   title="Kelola pintasan rutin di Pengaturan"
                 >
-                  <Settings className="h-3 w-3" />
-                  <span>Atur Rutinitas</span>
+                  <Gear size={12} weight="bold" />
+                  <span>Rutinitas</span>
                 </Link>
               </div>
 
-              {/* Bar Pintasan Rutin (Tersinkron dari /pengaturan) */}
               {visibleRoutineChips.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  <span className="text-[11px] font-normal text-stone-400 inline-flex items-center gap-1 shrink-0">
-                    <Repeat className="h-3 w-3" /> Cepat:
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                  <span className="text-[11px] text-stone-400 inline-flex items-center gap-1 shrink-0">
+                    <Repeat size={12} weight="bold" /> Cepat:
                   </span>
                   {visibleRoutineChips.map((item) => (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => handleApplyRoutineChip(item)}
-                      className="shrink-0 rounded-full bg-[#F8F7F4] hover:bg-[#EBF3EF] border border-stone-200/80 hover:border-[#8AB0A2] px-2.5 py-1 text-[11px] font-medium text-stone-700 transition-colors cursor-pointer"
+                      className="shrink-0 rounded-full bg-[#F6F5F1] hover:bg-[#EBF3EF] border border-stone-200/80 hover:border-[#8AB0A2] px-3 py-1 text-[11px] font-semibold text-stone-700 transition-colors cursor-pointer"
                     >
                       {item.title}
                     </button>
@@ -791,7 +900,7 @@ export default function KeuanganPage() {
 
               <div className="space-y-3">
                 <div className="relative">
-                  <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                     Keterangan Transaksi
                   </label>
                   <input
@@ -800,17 +909,19 @@ export default function KeuanganPage() {
                     autoComplete="off"
                     placeholder={
                       txType === 'expense'
-                        ? 'Misal: Token Listrik / Cicilan / Belanja Dapur'
-                        : 'Misal: Gaji bulanan / Rezeki tambahan'
+                        ? 'Token Listrik / Cicilan / Belanja Dapur'
+                        : 'Gaji bulanan / Rezeki tambahan'
                     }
                     value={title}
                     onFocus={() => setShowSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+                    onBlur={() =>
+                      setTimeout(() => setShowSuggestions(false), 180)
+                    }
                     onChange={(e) => {
                       setTitle(e.target.value);
                       setShowSuggestions(true);
                     }}
-                    className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   />
 
                   {showSuggestions && expenseSuggestions.length > 0 && (
@@ -823,14 +934,14 @@ export default function KeuanganPage() {
                           className="w-full flex items-center justify-between px-3.5 py-2 text-left hover:bg-[#F3F7F5] border-b border-stone-100 last:border-b-0 cursor-pointer"
                         >
                           <div>
-                            <p className="text-xs font-medium text-stone-800">
+                            <p className="text-xs font-semibold text-stone-800">
                               {sug.name}
                             </p>
-                            <p className="text-[10px] font-normal text-stone-500 capitalize">
+                            <p className="text-[10px] text-stone-500 capitalize">
                               Pos {sug.category}
                             </p>
                           </div>
-                          <span className="text-xs font-medium text-[#3B665A]">
+                          <span className="text-xs font-bold text-[#3B665A] tabular-nums">
                             Rp {Number(sug.estimated_price).toLocaleString('id-ID')}
                           </span>
                         </button>
@@ -841,7 +952,7 @@ export default function KeuanganPage() {
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       Nominal (Rp)
                     </label>
                     <CurrencyInput
@@ -850,19 +961,19 @@ export default function KeuanganPage() {
                       placeholder="50.000"
                       value={amount}
                       onValueChange={(val) => setAmount(val)}
-                      className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                      className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-sm font-bold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none tabular-nums"
                     />
                   </div>
 
                   {txType === 'expense' ? (
                     <div>
-                      <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                         Pos Anggaran
                       </label>
                       <select
                         value={budgetPocket}
                         onChange={(e) => setBudgetPocket(e.target.value)}
-                        className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                        className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                       >
                         {activePockets.map((p) => (
                           <option key={p.key} value={p.key}>
@@ -873,10 +984,10 @@ export default function KeuanganPage() {
                     </div>
                   ) : (
                     <div>
-                      <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                      <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                         Kategori
                       </label>
-                      <div className="w-full rounded-xl border border-[#CFE2DB] bg-[#EBF3EF] px-3 py-2 text-xs font-medium text-[#2F5249]">
+                      <div className="w-full min-h-[42px] flex items-center rounded-2xl border border-[#CFE2DB] bg-[#EBF3EF] px-3.5 text-xs font-bold text-[#2F5249]">
                         Pemasukan
                       </div>
                     </div>
@@ -884,7 +995,7 @@ export default function KeuanganPage() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                     Tanggal Transaksi
                   </label>
                   <input
@@ -892,16 +1003,16 @@ export default function KeuanganPage() {
                     required
                     value={txDate}
                     onChange={(e) => setTxDate(e.target.value)}
-                    className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] py-2.5 px-4 text-xs font-medium text-white transition-colors cursor-pointer"
+                className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 text-xs font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
               >
-                <Plus className="h-4 w-4" />
+                <Plus size={15} weight="bold" />
                 <span>Simpan Transaksi</span>
               </button>
             </form>
@@ -911,19 +1022,19 @@ export default function KeuanganPage() {
           <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-stone-800">
+                <h2 className="text-sm font-bold text-stone-900">
                   Realisasi Pagu Anggaran
                 </h2>
-                <p className="text-[11px] font-normal text-stone-500">
+                <p className="text-[11px] text-stone-500 tabular-nums">
                   Serapan total {budgetAbsorptionPct}% dari pagu Rp{' '}
                   {totalAllocatedBudget.toLocaleString('id-ID')}
                 </p>
               </div>
               <Link
                 href="/pengaturan"
-                className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-2.5 py-1.5 text-[11px] font-medium text-stone-700 transition-colors shrink-0"
+                className="inline-flex items-center gap-1 rounded-full bg-[#F3F1EC] hover:bg-[#E7ECE9] px-3 py-1.5 text-[11px] font-semibold text-stone-700 transition-colors shrink-0"
               >
-                <Settings className="h-3 w-3" />
+                <Gear size={12} weight="bold" />
                 <span>Atur Pagu</span>
               </Link>
             </div>
@@ -934,30 +1045,33 @@ export default function KeuanganPage() {
                 const limit = pocketLimits[pocket.key] ?? pocket.defaultLimit;
                 const remaining = limit - spent;
                 const pct =
-                  limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 0;
+                  limit > 0
+                    ? Math.min(100, Math.round((spent / limit) * 100))
+                    : 0;
                 const isOver = limit > 0 && spent > limit;
                 const isSelected = filterPocket === pocket.key;
 
                 return (
                   <div
                     key={pocket.key}
-                    onClick={() =>
+                    onClick={() => {
+                      triggerHaptic(6);
                       setFilterPocket((prev) =>
                         prev === pocket.key ? 'all' : pocket.key
-                      )
-                    }
+                      );
+                    }}
                     className={`p-3.5 rounded-2xl border transition-colors cursor-pointer ${
                       isSelected
                         ? 'bg-[#F3F7F5] border-[#4D7C72]'
-                        : 'bg-[#F8F7F4] border-stone-200/70 hover:border-stone-300'
+                        : 'bg-[#F6F5F1] border-stone-200/70 hover:border-stone-300'
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-medium text-stone-800">
+                      <span className="font-bold text-stone-800">
                         {pocket.shortLabel}
                       </span>
                       <span
-                        className={`font-semibold ${
+                        className={`font-bold tabular-nums ${
                           isOver ? 'text-rose-600' : 'text-stone-700'
                         }`}
                       >
@@ -979,16 +1093,18 @@ export default function KeuanganPage() {
 
                     <div className="mt-1.5 flex items-center justify-between text-[10px]">
                       <span
-                        className={
-                          isOver ? 'text-rose-600 font-medium' : 'text-stone-500'
-                        }
+                        className={`tabular-nums ${
+                          isOver ? 'text-rose-600 font-bold' : 'text-stone-500'
+                        }`}
                       >
                         {isOver
                           ? `Melebihi pagu Rp ${Math.abs(remaining).toLocaleString('id-ID')}`
                           : `Sisa pagu Rp ${remaining.toLocaleString('id-ID')}`}
                       </span>
-                      <span className="text-stone-400">
-                        {limit > 0 ? `${Math.round((spent / limit) * 100)}%` : '0%'}
+                      <span className="text-stone-400 tabular-nums">
+                        {limit > 0
+                          ? `${Math.round((spent / limit) * 100)}%`
+                          : '0%'}
                       </span>
                     </div>
                   </div>
@@ -998,52 +1114,55 @@ export default function KeuanganPage() {
           </div>
         </div>
 
-        {/* KOLOM KANAN: Riwayat & Audit Transaksi */}
+        {/* KOLOM KANAN */}
         <div className="lg:col-span-7 rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-semibold text-stone-800">
+              <h2 className="text-base font-bold text-stone-900 tabular-nums">
                 Riwayat Transaksi ({filteredTransactions.length})
               </h2>
-              <p className="text-xs font-normal text-stone-500">
+              <p className="text-xs text-stone-500">
                 Catatan arus kas bulan {monthLabel}
               </p>
             </div>
 
             <div className="flex items-center gap-2">
               <div className="relative flex-1 sm:w-44">
-                <Search
-                  className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
-                  strokeWidth={1.75}
+                <MagnifyingGlass
+                  size={14}
+                  weight="bold"
+                  className="text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2"
                 />
                 <input
                   type="text"
                   value={searchTxQuery}
                   onChange={(e) => setSearchTxQuery(e.target.value)}
                   placeholder="Cari transaksi..."
-                  className="w-full rounded-xl bg-[#F8F7F4] pl-8 pr-3 py-1.5 text-xs font-normal text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
+                  className="w-full min-h-[36px] rounded-full bg-[#F6F5F1] pl-9 pr-3 text-xs text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
                 />
               </div>
 
-              {(filterPocket !== 'all' || sourceFilter !== 'all' || searchTxQuery) && (
+              {(filterPocket !== 'all' ||
+                sourceFilter !== 'all' ||
+                searchTxQuery) && (
                 <button
                   type="button"
                   onClick={() => {
+                    triggerHaptic(6);
                     setFilterPocket('all');
                     setSourceFilter('all');
                     setSearchTxQuery('');
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] text-[#2F5249] px-2.5 py-1.5 text-xs font-medium hover:bg-[#DFECE6] cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] text-[#2F5249] px-3 py-1.5 text-xs font-bold hover:bg-[#DFECE6] cursor-pointer shrink-0"
                 >
                   <span>Reset</span>
-                  <X className="h-3 w-3" />
+                  <X size={12} weight="bold" />
                 </button>
               )}
             </div>
           </div>
 
-          {/* Filter Cepat Sumber Transaksi */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             {(
               [
                 { key: 'all', label: 'Semua Sumber' },
@@ -1054,11 +1173,14 @@ export default function KeuanganPage() {
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setSourceFilter(tab.key)}
-                className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setSourceFilter(tab.key);
+                }}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   sourceFilter === tab.key
                     ? 'bg-[#3B665A] text-white'
-                    : 'bg-[#F5F3EE] text-stone-600 hover:bg-[#EAE7DF]'
+                    : 'bg-[#F6F5F1] text-stone-600 hover:bg-[#EAE7DF]'
                 }`}
               >
                 {tab.label}
@@ -1067,15 +1189,16 @@ export default function KeuanganPage() {
           </div>
 
           {filteredTransactions.length === 0 ? (
-            <div className="rounded-2xl bg-[#F8F7F4] border border-dashed border-stone-200 p-10 text-center space-y-1.5">
+            <div className="rounded-2xl bg-[#F6F5F1] border border-dashed border-stone-200 p-10 text-center space-y-1.5">
               <Wallet
-                className="h-8 w-8 text-stone-300 mx-auto"
-                strokeWidth={1.5}
+                size={34}
+                weight="duotone"
+                className="text-stone-300 mx-auto"
               />
-              <p className="text-sm font-medium text-stone-700">
+              <p className="text-sm font-bold text-stone-700">
                 Belum ada catatan transaksi di tampilan ini
               </p>
-              <p className="text-xs font-normal text-stone-500">
+              <p className="text-xs text-stone-500">
                 Pilih pintasan rutin atau catat transaksi baru melalui formulir.
               </p>
             </div>
@@ -1083,7 +1206,9 @@ export default function KeuanganPage() {
             <div className="space-y-2.5">
               {filteredTransactions.map((tx) => {
                 const isIncome = tx.type === 'income';
-                const isFromShopping = tx.title.toLowerCase().startsWith('belanja:');
+                const isFromShopping = tx.title
+                  .toLowerCase()
+                  .startsWith('belanja:');
                 const pocketCfg = getPocketConfig(
                   tx.budget_pocket || tx.category || 'dapur'
                 );
@@ -1091,7 +1216,7 @@ export default function KeuanganPage() {
                 return (
                   <div
                     key={tx.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8F7F4] px-4 py-3 border border-stone-200/60"
+                    className="flex items-center justify-between gap-3 rounded-2xl bg-[#F6F5F1] px-4 py-3 border border-stone-200/60"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -1102,19 +1227,19 @@ export default function KeuanganPage() {
                         }`}
                       >
                         {isIncome ? (
-                          <ArrowDownLeft className="h-4 w-4" />
+                          <ArrowDownLeft size={16} weight="bold" />
                         ) : isFromShopping ? (
-                          <ShoppingBag className="h-4 w-4" />
+                          <ShoppingBag size={16} weight="duotone" />
                         ) : (
-                          <ArrowUpRight className="h-4 w-4" />
+                          <ArrowUpRight size={16} weight="bold" />
                         )}
                       </div>
 
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-stone-800 truncate">
+                        <p className="text-sm font-semibold text-stone-800 truncate">
                           {tx.title}
                         </p>
-                        <div className="flex items-center gap-1.5 text-[11px] font-normal text-stone-500 mt-0.5">
+                        <div className="flex items-center gap-1.5 text-[11px] text-stone-500 mt-0.5">
                           <span className="capitalize">
                             {isIncome ? 'Pemasukan' : pocketCfg.shortLabel}
                           </span>
@@ -1133,7 +1258,7 @@ export default function KeuanganPage() {
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`text-sm font-semibold mr-1 ${
+                        className={`text-sm font-bold mr-1 tabular-nums ${
                           isIncome ? 'text-[#3B665A]' : 'text-stone-800'
                         }`}
                       >
@@ -1143,7 +1268,8 @@ export default function KeuanganPage() {
 
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          triggerHaptic(6);
                           setEditingTx({
                             id: tx.id,
                             title: tx.title,
@@ -1152,21 +1278,21 @@ export default function KeuanganPage() {
                             budget_pocket:
                               tx.budget_pocket || tx.category || 'dapur',
                             transaction_date: tx.transaction_date,
-                          })
-                        }
+                          });
+                        }}
                         title="Ubah transaksi"
-                        className="p-1.5 text-stone-400 hover:text-[#3B665A] rounded-xl hover:bg-[#EBF3EF] transition-colors cursor-pointer"
+                        className="p-1.5 text-stone-400 hover:text-[#3B665A] rounded-full hover:bg-[#EBF3EF] transition-colors cursor-pointer"
                       >
-                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        <PencilSimple size={14} weight="bold" />
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleSoftDelete(tx.id)}
                         title="Hapus transaksi"
-                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition-colors cursor-pointer"
+                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-full hover:bg-rose-50 transition-colors cursor-pointer"
                       >
-                        <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                        <Trash size={15} weight="bold" />
                       </button>
                     </div>
                   </div>
@@ -1177,31 +1303,37 @@ export default function KeuanganPage() {
         </div>
       </div>
 
-      {/* MODAL EDIT TRANSAKSI */}
-      {editingTx && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
+      {/* SWIPEABLE BOTTOM SHEET: EDIT TRANSAKSI */}
+      <SwipeableSheet
+        open={Boolean(editingTx)}
+        onClose={() => setEditingTx(null)}
+      >
+        {editingTx && (
+          <>
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div>
-                <h3 className="text-base font-semibold text-stone-800">
+                <h3 className="text-base font-bold text-stone-900">
                   Ubah Catatan Transaksi
                 </h3>
-                <p className="text-xs font-normal text-stone-500">
+                <p className="text-xs text-stone-500">
                   Perbarui nominal, pos anggaran, atau tanggal pencatatan
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingTx(null)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X size={18} weight="bold" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditTransaction} className="mt-4 space-y-3.5">
+            <form
+              onSubmit={handleSaveEditTransaction}
+              className="mt-4 space-y-3.5"
+            >
               <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                   Keterangan Transaksi
                 </label>
                 <input
@@ -1211,13 +1343,13 @@ export default function KeuanganPage() {
                   onChange={(e) =>
                     setEditingTx({ ...editingTx, title: e.target.value })
                   }
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                  <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                     Nominal (Rp)
                   </label>
                   <CurrencyInput
@@ -1226,13 +1358,13 @@ export default function KeuanganPage() {
                     onValueChange={(val) =>
                       setEditingTx({ ...editingTx, amount: val })
                     }
-                    className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                    className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-sm font-bold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none tabular-nums"
                   />
                 </div>
 
                 {editingTx.type === 'expense' ? (
                   <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       Pos Anggaran
                     </label>
                     <select
@@ -1243,7 +1375,7 @@ export default function KeuanganPage() {
                           budget_pocket: e.target.value,
                         })
                       }
-                      className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                      className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                     >
                       {activePockets.map((p) => (
                         <option key={p.key} value={p.key}>
@@ -1254,10 +1386,10 @@ export default function KeuanganPage() {
                   </div>
                 ) : (
                   <div>
-                    <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       Kategori
                     </label>
-                    <div className="w-full rounded-xl border border-[#CFE2DB] bg-[#EBF3EF] px-3 py-2 text-xs font-medium text-[#2F5249]">
+                    <div className="w-full min-h-[42px] flex items-center rounded-2xl border border-[#CFE2DB] bg-[#EBF3EF] px-3.5 text-xs font-bold text-[#2F5249]">
                       Pemasukan
                     </div>
                   </div>
@@ -1265,7 +1397,7 @@ export default function KeuanganPage() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                   Tanggal Transaksi
                 </label>
                 <input
@@ -1278,7 +1410,7 @@ export default function KeuanganPage() {
                       transaction_date: e.target.value,
                     })
                   }
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-xs text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
                 />
               </div>
 
@@ -1286,21 +1418,21 @@ export default function KeuanganPage() {
                 <button
                   type="button"
                   onClick={() => setEditingTx(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  className="rounded-full px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-medium text-white cursor-pointer"
+                  className="rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-bold text-white cursor-pointer active:scale-95"
                 >
                   Simpan Perubahan
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SwipeableSheet>
     </div>
   );
 }

@@ -1,21 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase/client';
 import {
   ArrowLeft,
-  Calendar,
+  CalendarBlank,
   Check,
-  CheckCircle2,
+  CheckCircle,
   Compass,
   Plus,
-  Sparkles,
+  Sparkle,
   Target,
-  Trash2,
-  TrendingUp,
+  Trash,
+  TrendUp,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 
 type DreamCategory = 'rumah_usaha' | 'keluarga' | 'anak' | 'perjalanan';
 
@@ -62,6 +62,16 @@ const CATEGORY_META: Record<
 
 const LOCAL_DREAMS_KEY = 'sakeena_family_dreams_cache_v1';
 
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
+
 function formatRupiah(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -79,6 +89,75 @@ function formatShortDate(isoDate?: string | null): string {
     month: 'short',
     year: 'numeric',
   });
+}
+
+function SwipeableSheet({
+  open,
+  onClose,
+  maxWidthClass = 'max-w-md',
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  maxWidthClass?: string;
+  children: React.ReactNode;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition:
+            dragY > 0
+              ? 'none'
+              : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className={`w-full ${maxWidthClass} rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[88dvh] overflow-y-auto`}
+      >
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export default function TargetImpianPage() {
@@ -123,7 +202,6 @@ export default function TargetImpianPage() {
     }
   }, []);
 
-  // Muat cache lokal segera & sinkronkan dengan Supabase
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const cached = localStorage.getItem(LOCAL_DREAMS_KEY);
@@ -174,6 +252,7 @@ export default function TargetImpianPage() {
     e.preventDefault();
     if (!title.trim() || saving) return;
 
+    triggerHaptic(12);
     setSaving(true);
     const parsedTarget = Math.max(0, Number(targetAmount.replace(/\D/g, '')) || 0);
     const parsedCurrent = Math.max(
@@ -225,6 +304,7 @@ export default function TargetImpianPage() {
     const addVal = Math.max(0, Number(topupInput.replace(/\D/g, '')) || 0);
     if (addVal <= 0) return;
 
+    triggerHaptic(12);
     const nextCurrent = topupDream.current_amount + addVal;
     const nextAchieved =
       topupDream.target_amount > 0
@@ -254,6 +334,7 @@ export default function TargetImpianPage() {
   };
 
   const handleToggleAchieved = async (dream: FamilyDream) => {
+    triggerHaptic(10);
     const nextAchieved = !dream.is_achieved;
     const nextCurrent =
       nextAchieved && dream.target_amount > dream.current_amount
@@ -267,7 +348,9 @@ export default function TargetImpianPage() {
     );
     persistDreams(updatedList);
     showToast(
-      nextAchieved ? 'Alhamdulillah, target tercapai!' : 'Status target diaktifkan kembali'
+      nextAchieved
+        ? 'Alhamdulillah, target tercapai!'
+        : 'Status target diaktifkan kembali'
     );
 
     if (memberCtx.familyId !== 'local-family') {
@@ -283,6 +366,7 @@ export default function TargetImpianPage() {
   };
 
   const handleDeleteDream = async (id: string) => {
+    triggerHaptic(10);
     const updatedList = dreams.filter((d) => d.id !== id);
     persistDreams(updatedList);
     showToast('Target impian dihapus');
@@ -328,8 +412,8 @@ export default function TargetImpianPage() {
     <div className="max-w-5xl mx-auto space-y-5 pb-28 md:pb-10 antialiased">
       {/* Toast Feedback */}
       {toastMsg && (
-        <div className="fixed top-5 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-8 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -339,16 +423,16 @@ export default function TargetImpianPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/beranda"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50 transition-colors"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50 transition-colors"
             aria-label="Kembali ke Beranda"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft size={16} weight="bold" />
           </Link>
           <div>
-            <h1 className="text-lg sm:text-xl font-semibold text-stone-800">
+            <h1 className="text-lg sm:text-xl font-bold text-stone-900">
               Target & Impian Keluarga
             </h1>
-            <p className="text-xs font-normal text-stone-500">
+            <p className="text-xs text-stone-500">
               Rencana bersama, tabungan impian & milestone keluarga
             </p>
           </div>
@@ -356,25 +440,28 @@ export default function TargetImpianPage() {
 
         <button
           type="button"
-          onClick={() => setShowAddModal(true)}
-          className="inline-flex items-center gap-1.5 rounded-2xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors cursor-pointer"
+          onClick={() => {
+            triggerHaptic(8);
+            setShowAddModal(true);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition-all cursor-pointer active:scale-95"
         >
-          <Plus className="h-4 w-4" />
+          <Plus size={15} weight="bold" />
           <span>Tambah Impian</span>
         </button>
       </div>
 
       {/* Ringkasan Progres Impian */}
-      <section className="rounded-[26px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#73998D] text-white p-5 sm:p-6 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.25)]">
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-6 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-white border border-white/15">
-              <Compass className="h-3.5 w-3.5" />
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white border border-white/15">
+              <Compass size={14} weight="duotone" />
               <span>
                 {summary.achieved} dari {summary.total} target tercapai
               </span>
             </div>
-            <h2 className="text-xl sm:text-2xl font-semibold tracking-tight">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight tabular-nums">
               {summary.totalTarget > 0
                 ? `${formatRupiah(summary.totalCurrent)} terkumpul`
                 : 'Wujudkan Langkah Kecil Bersama'}
@@ -386,10 +473,10 @@ export default function TargetImpianPage() {
             </p>
           </div>
 
-          <div className="w-full sm:w-44 rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 p-3.5">
+          <div className="w-full sm:w-48 rounded-2xl bg-white/14 backdrop-blur-md border border-white/15 p-3.5">
             <div className="flex items-center justify-between text-xs mb-1.5">
               <span className="text-white/85">Progres Keseluruhan</span>
-              <span className="font-semibold tabular-nums">{summary.pct}%</span>
+              <span className="font-bold tabular-nums">{summary.pct}%</span>
             </div>
             <div className="h-2 w-full rounded-full bg-white/20 overflow-hidden">
               <div
@@ -406,8 +493,11 @@ export default function TargetImpianPage() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
           <button
             type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+            onClick={() => {
+              triggerHaptic(6);
+              setSelectedCategory('all');
+            }}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
               selectedCategory === 'all'
                 ? 'bg-[#3B665A] text-white'
                 : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50'
@@ -419,8 +509,11 @@ export default function TargetImpianPage() {
             <button
               key={cat}
               type="button"
-              onClick={() => setSelectedCategory(cat)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              onClick={() => {
+                triggerHaptic(6);
+                setSelectedCategory(cat);
+              }}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 selectedCategory === cat
                   ? 'bg-[#3B665A] text-white'
                   : 'bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50'
@@ -431,7 +524,7 @@ export default function TargetImpianPage() {
           ))}
         </div>
 
-        <div className="inline-flex rounded-xl bg-white p-1 border border-stone-200/80 self-start sm:self-auto shrink-0">
+        <div className="inline-flex rounded-full bg-white p-1 border border-stone-200/80 self-start sm:self-auto shrink-0">
           {(
             [
               { key: 'all', label: 'Semua' },
@@ -442,10 +535,13 @@ export default function TargetImpianPage() {
             <button
               key={st.key}
               type="button"
-              onClick={() => setStatusFilter(st.key)}
-              className={`rounded-lg px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              onClick={() => {
+                triggerHaptic(6);
+                setStatusFilter(st.key);
+              }}
+              className={`rounded-full px-3.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
                 statusFilter === st.key
-                  ? 'bg-[#EBF3EF] text-[#2F5249] font-semibold'
+                  ? 'bg-[#EBF3EF] text-[#2F5249]'
                   : 'text-stone-500 hover:text-stone-700'
               }`}
             >
@@ -459,9 +555,9 @@ export default function TargetImpianPage() {
       {filteredDreams.length === 0 ? (
         <div className="rounded-[24px] bg-white border border-stone-200/75 p-10 text-center space-y-3">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A]">
-            <Target className="h-6 w-6" strokeWidth={1.7} />
+            <Target size={26} weight="duotone" />
           </div>
-          <p className="text-sm font-semibold text-stone-800">
+          <p className="text-sm font-bold text-stone-800">
             Belum ada target impian pada filter ini
           </p>
           <p className="text-xs text-stone-500 max-w-sm mx-auto">
@@ -470,10 +566,13 @@ export default function TargetImpianPage() {
           </p>
           <button
             type="button"
-            onClick={() => setShowAddModal(true)}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-2xl bg-[#3B665A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#31554B] cursor-pointer"
+            onClick={() => {
+              triggerHaptic(8);
+              setShowAddModal(true);
+            }}
+            className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#31554B] cursor-pointer active:scale-95"
           >
-            <Plus className="h-4 w-4" />
+            <Plus size={15} weight="bold" />
             <span>Buat Target Impian</span>
           </button>
         </div>
@@ -504,13 +603,13 @@ export default function TargetImpianPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${catMeta.badgeClass}`}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${catMeta.badgeClass}`}
                       >
                         {catMeta.label}
                       </span>
                       {dream.is_achieved && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#3B665A] text-white px-2.5 py-0.5 text-[11px] font-medium">
-                          <CheckCircle2 className="h-3 w-3" />
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#3B665A] text-white px-2.5 py-0.5 text-[11px] font-bold">
+                          <CheckCircle size={12} weight="fill" />
                           <span>Tercapai</span>
                         </span>
                       )}
@@ -520,14 +619,14 @@ export default function TargetImpianPage() {
                       type="button"
                       onClick={() => handleDeleteDream(dream.id)}
                       title="Hapus target"
-                      className="p-1.5 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-full text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash size={15} weight="bold" />
                     </button>
                   </div>
 
                   <div>
-                    <h3 className="text-base font-semibold text-stone-800">
+                    <h3 className="text-base font-bold text-stone-900">
                       {dream.title}
                     </h3>
                     {dream.notes && (
@@ -537,14 +636,13 @@ export default function TargetImpianPage() {
                     )}
                   </div>
 
-                  {/* Progres Nominal Jika Memiliki Target Anggaran */}
                   {dream.target_amount > 0 && (
-                    <div className="rounded-2xl bg-[#F8F7F4] p-3.5 space-y-2">
+                    <div className="rounded-2xl bg-[#F6F5F1] p-3.5 space-y-2">
                       <div className="flex items-baseline justify-between text-xs">
-                        <span className="font-semibold text-[#2F5249]">
+                        <span className="font-bold text-[#2F5249] tabular-nums">
                           {formatRupiah(dream.current_amount)}
                         </span>
-                        <span className="text-stone-500">
+                        <span className="text-stone-500 tabular-nums">
                           dari {formatRupiah(dream.target_amount)}
                         </span>
                       </div>
@@ -556,7 +654,7 @@ export default function TargetImpianPage() {
                       </div>
                       <div className="flex items-center justify-between text-[11px] text-stone-500">
                         <span>Progres tabungan</span>
-                        <span className="font-semibold text-stone-700 tabular-nums">
+                        <span className="font-bold text-stone-700 tabular-nums">
                           {pct}%
                         </span>
                       </div>
@@ -564,10 +662,10 @@ export default function TargetImpianPage() {
                   )}
                 </div>
 
-                {/* Footer Kartu: Tenggat + Aksi */}
+                {/* Footer Kartu */}
                 <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
-                    <Calendar className="h-3.5 w-3.5 text-stone-400" />
+                    <CalendarBlank size={14} weight="bold" className="text-stone-400" />
                     <span>{formatShortDate(dream.target_date)}</span>
                   </div>
 
@@ -576,12 +674,13 @@ export default function TargetImpianPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          triggerHaptic(6);
                           setTopupDream(dream);
                           setTopupInput('');
                         }}
-                        className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] hover:bg-[#dcebe4] text-[#2F5249] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] hover:bg-[#dcebe4] text-[#2F5249] px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer active:scale-95"
                       >
-                        <TrendingUp className="h-3.5 w-3.5" />
+                        <TrendUp size={13} weight="bold" />
                         <span>Tambah</span>
                       </button>
                     )}
@@ -589,13 +688,13 @@ export default function TargetImpianPage() {
                     <button
                       type="button"
                       onClick={() => handleToggleAchieved(dream)}
-                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer active:scale-95 ${
                         dream.is_achieved
                           ? 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                           : 'bg-[#3B665A] text-white hover:bg-[#31554B]'
                       }`}
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <Sparkle size={13} weight="fill" />
                       <span>{dream.is_achieved ? 'Buka Lagi' : 'Tercapai'}</span>
                     </button>
                   </div>
@@ -606,153 +705,154 @@ export default function TargetImpianPage() {
         </div>
       )}
 
-      {/* Modal Tambah Target Impian */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div>
-                <h3 className="text-base font-semibold text-stone-800">
-                  Tambah Target Impian Keluarga
-                </h3>
-                <p className="text-xs text-stone-500">
-                  Rencanakan target bersama secara terukur
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+      {/* Swipeable Bottom Sheet: Tambah Target Impian */}
+      <SwipeableSheet
+        open={showAddModal}
+        onClose={() => setShowAddModal(false)}
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">
+              Tambah Target Impian Keluarga
+            </h3>
+            <p className="text-xs text-stone-500">
+              Rencanakan target bersama secara terukur
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowAddModal(false)}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
+          >
+            <X size={18} weight="bold" />
+          </button>
+        </div>
+
+        <form onSubmit={handleCreateDream} className="mt-4 space-y-3.5">
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Judul Impian / Target
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Pembukaan Spa Keluarga & Kebun"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="w-full min-h-[46px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Kategori
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as DreamCategory)}
+                className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-xs sm:text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
               >
-                <X className="h-5 w-5" />
-              </button>
+                <option value="rumah_usaha">Rumah & Usaha</option>
+                <option value="keluarga">Keluarga & Ibadah</option>
+                <option value="anak">Anak & Pendidikan</option>
+                <option value="perjalanan">Perjalanan & Liburan</option>
+              </select>
             </div>
 
-            <form onSubmit={handleCreateDream} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Judul Impian / Target
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Contoh: Pembukaan Spa Keluarga & Kebun"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Kategori
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) =>
-                      setCategory(e.target.value as DreamCategory)
-                    }
-                    className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3 py-2.5 text-xs sm:text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
-                  >
-                    <option value="rumah_usaha">Rumah & Usaha</option>
-                    <option value="keluarga">Keluarga & Ibadah</option>
-                    <option value="anak">Anak & Pendidikan</option>
-                    <option value="perjalanan">Perjalanan & Liburan</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Target Waktu (Opsional)
-                  </label>
-                  <input
-                    type="date"
-                    value={targetDate}
-                    onChange={(e) => setTargetDate(e.target.value)}
-                    className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3 py-2.5 text-xs sm:text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Target Anggaran (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="0 jika non-nominal"
-                    value={targetAmount}
-                    onChange={(e) => setTargetAmount(e.target.value)}
-                    className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Tabungan Awal (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    placeholder="0"
-                    value={currentAmount}
-                    onChange={(e) => setCurrentAmount(e.target.value)}
-                    className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Catatan / Langkah Berikutnya
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Tulis rincian atau motivasi bersama..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-xs sm:text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving || !title.trim()}
-                  className="rounded-xl bg-[#3B665A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#31554B] disabled:opacity-50 cursor-pointer"
-                >
-                  {saving ? 'Menyimpan...' : 'Simpan Impian'}
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Target Waktu (Opsional)
+              </label>
+              <input
+                type="date"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+                className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-xs sm:text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+              />
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* Modal Tambah Setoran / Progres Target */}
-      {topupDream && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Target Anggaran (Rp)
+              </label>
+              <input
+                type="number"
+                min={0}
+                placeholder="0 jika non-nominal"
+                value={targetAmount}
+                onChange={(e) => setTargetAmount(e.target.value)}
+                className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Tabungan Awal (Rp)
+              </label>
+              <input
+                type="number"
+                min={0}
+                placeholder="0"
+                value={currentAmount}
+                onChange={(e) => setCurrentAmount(e.target.value)}
+                className="w-full min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Catatan / Langkah Berikutnya
+            </label>
+            <textarea
+              rows={2}
+              placeholder="Tulis rincian atau motivasi bersama..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 py-2.5 text-xs sm:text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowAddModal(false)}
+              className="rounded-full px-4 py-2.5 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !title.trim()}
+              className="rounded-full bg-[#3B665A] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#31554B] disabled:opacity-50 cursor-pointer active:scale-95"
+            >
+              {saving ? 'Menyimpan...' : 'Simpan Impian'}
+            </button>
+          </div>
+        </form>
+      </SwipeableSheet>
+
+      {/* Swipeable Bottom Sheet: Tambah Setoran / Progres Target */}
+      <SwipeableSheet
+        open={Boolean(topupDream)}
+        onClose={() => setTopupDream(null)}
+        maxWidthClass="max-w-sm"
+      >
+        {topupDream && (
+          <>
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="text-sm font-semibold text-stone-800 truncate pr-2">
+              <h3 className="text-sm font-bold text-stone-900 truncate pr-2">
                 Tambah Progres • {topupDream.title}
               </h3>
               <button
                 type="button"
                 onClick={() => setTopupDream(null)}
-                className="p-1 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                className="p-1 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X size={16} weight="bold" />
               </button>
             </div>
 
@@ -768,7 +868,7 @@ export default function TargetImpianPage() {
                   placeholder="Contoh: 500000"
                   value={topupInput}
                   onChange={(e) => setTopupInput(e.target.value)}
-                  className="w-full rounded-2xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+                  className="w-full min-h-[46px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm font-bold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
                 />
               </div>
 
@@ -776,21 +876,21 @@ export default function TargetImpianPage() {
                 <button
                   type="button"
                   onClick={() => setTopupDream(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  className="rounded-full px-4 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-100 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#3B665A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#31554B] cursor-pointer"
+                  className="rounded-full bg-[#3B665A] px-5 py-2 text-xs font-bold text-white hover:bg-[#31554B] cursor-pointer active:scale-95"
                 >
                   Tambahkan
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SwipeableSheet>
     </div>
   );
 }

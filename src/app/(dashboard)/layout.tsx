@@ -45,28 +45,26 @@ export default function DashboardLayout({
     profile?.familyId || null
   );
 
-  // Tampilkan layar transisi singkat saat memeriksa sesi lokal agar tidak berkedip
   if (isCheckingAuth || !profile) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center antialiased">
+      <div className="min-h-[100dvh] bg-[#F6F5F1] flex items-center justify-center antialiased">
         <div className="flex items-center gap-2.5 text-[#3B665A] font-medium text-sm">
           <img
             src="/icons/icon-192x192.png"
             alt="Logo Sakeena"
             className="h-6 w-6 object-contain animate-pulse"
           />
-          <span>Membuka Ruang Keluarga...</span>
+          <span>Memuat ruang keluarga...</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] text-stone-800 selection:bg-[#EBF3EF] selection:text-[#2F5249] antialiased">
-      {/* Inisialisasi Otomatis Service Worker, Web Push & Reminder Harian/Pekanan */}
+    <div className="min-h-[100dvh] bg-[#F6F5F1] text-stone-800 selection:bg-[#EBF3EF] selection:text-[#2F5249] antialiased">
       <AutoReminderBootstrap />
 
-      {/* Navigasi Desktop (Tersembunyi di Mobile) */}
+      {/* Navigasi Desktop */}
       <DesktopSidebar
         familyName={profile.familyName}
         memberName={profile.fullName}
@@ -77,23 +75,23 @@ export default function DashboardLayout({
       />
 
       {/* Area Konten Utama */}
-      <div className="md:pl-64 lg:pl-72 flex flex-col min-h-screen">
-        {/* Top App Bar Khusus Mobile (Tersembunyi di Desktop) */}
-        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between bg-[#FAF8F5]/92 backdrop-blur-md px-4 py-3 border-b border-stone-200/70">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] border border-[#3B665A]/15 p-0.5 overflow-hidden shrink-0">
+      <div className="md:pl-64 lg:pl-72 flex flex-col min-h-[100dvh]">
+        {/* Top App Bar Khusus Mobile */}
+        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between bg-[#F6F5F1]/90 backdrop-blur-md px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-stone-200/60">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-stone-200/70 p-1 overflow-hidden shrink-0">
               <img
                 src="/icons/icon-192x192.png"
                 alt="Logo Sakeena"
-                className="h-full w-full object-contain scale-110"
+                className="h-full w-full object-contain"
               />
             </div>
-            <div>
-              <h1 className="text-sm font-semibold text-stone-800 leading-tight">
-                Sakeena
-              </h1>
-              <p className="text-[11px] font-normal text-stone-500 leading-none mt-0.5">
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-stone-900 leading-tight truncate">
                 {profile.familyName}
+              </p>
+              <p className="text-[11px] text-stone-500 leading-none mt-0.5 truncate">
+                {profile.fullName}
               </p>
             </div>
           </div>
@@ -105,8 +103,8 @@ export default function DashboardLayout({
           />
         </header>
 
-        {/* Kanvas Utama: Gunakan pb-2 di mobile karena tiap halaman sudah punya pb-28 untuk BottomNav */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-2 md:py-8">
+        {/* Kanvas Utama — satu-satunya sumber jarak bawah untuk MobileBottomNav */}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:py-8">
           {children}
         </main>
       </div>

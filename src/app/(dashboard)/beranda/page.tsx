@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
@@ -23,10 +23,10 @@ import {
 } from '@/config/budgetPockets';
 import SakeenaTrackerWidget from '@/components/tracker/SakeenaTrackerWidget';
 import {
-  BookHeart,
-  BookMarked,
   BookOpen,
-  BarChart3,
+  BookmarkSimple,
+  BookOpenText,
+  ChartBar,
   CalendarHeart,
   Sun,
   Heart,
@@ -36,32 +36,31 @@ import {
   MapPin,
   Plus,
   Check,
-  CheckCircle2,
+  CheckCircle,
   Circle,
-  ExternalLink,
+  ArrowSquareOut,
   X,
   ArrowUpRight,
   ShoppingBag,
   CalendarPlus,
-  PenLine,
-  RefreshCw,
-  RotateCcw,
+  PencilSimple,
+  ArrowsClockwise,
+  ArrowCounterClockwise,
   Clock,
-  BookOpenCheck,
-  MessageCircleHeart,
+  ChatCircleText,
   Target,
-  Droplets,
-  ChevronRight,
-  LayoutGrid,
-  Gamepad2,
+  Drop,
+  CaretRight,
+  SquaresFour,
+  GameController,
   Headphones,
-  Pin,
-  Sparkles,
-  Sprout,
+  PushPin,
+  Sparkle,
+  Plant,
   Baby,
   Compass,
-  type LucideIcon,
-} from 'lucide-react';
+  type Icon,
+} from '@phosphor-icons/react';
 
 interface MemberProfile {
   memberId: string;
@@ -100,20 +99,19 @@ interface ShortcutDefinition {
   shortMobile: string;
   desc: string;
   href: string;
-  icon: LucideIcon;
+  icon: Icon;
   bg: string;
   comingSoon?: boolean;
   adaptiveBook?: boolean;
   parentOnly?: boolean;
 }
 
-// Kumpulan fitur pelengkap di luar menu utama BottomNav & Sidebar
 const ALL_SHORTCUTS: ShortcutDefinition[] = [
   {
     id: 'sholat',
     label: 'Sholat & Kiblat',
     shortMobile: 'Sholat',
-    desc: 'Jadwal adzan & kompas kiblat',
+    desc: 'Jadwal & arah kiblat',
     href: '/sholat',
     icon: Clock,
     bg: 'bg-[#3B665A]',
@@ -122,34 +120,34 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'zikir',
     label: 'Zikir Pagi Petang',
     shortMobile: 'Zikir',
-    desc: 'Bacaan harian & tasbih digital',
+    desc: 'Bacaan & tasbih digital',
     href: '/zikir',
-    icon: BookOpenCheck,
+    icon: BookOpenText,
     bg: 'bg-[#4E7A6D]',
   },
   {
     id: 'tracker',
     label: 'Jejak Sakinah',
     shortMobile: 'Tracker',
-    desc: 'Ibadah, syukur & lencana keluarga',
+    desc: 'Ibadah & lencana keluarga',
     href: '/tracker',
-    icon: Sprout,
+    icon: Plant,
     bg: 'bg-[#2E594E]',
   },
   {
     id: 'ngaji',
     label: 'Ngaji & Iqro',
     shortMobile: 'Ngaji',
-    desc: 'Latihan hijaiyah & bacaan Al-Qur’an',
+    desc: 'Al-Qur’an & hijaiyah',
     href: '/ngaji',
-    icon: BookMarked,
+    icon: BookmarkSimple,
     bg: 'bg-[#2F574D]',
   },
   {
     id: 'buku',
     label: 'Buku & Audio',
     shortMobile: 'Buku',
-    desc: 'Buku bacaan & cerita audio',
+    desc: 'Bacaan & cerita audio',
     href: '/buku',
     icon: BookOpen,
     bg: 'bg-[#4D7482]',
@@ -159,16 +157,16 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'obrolan',
     label: 'Obrolan Keluarga',
     shortMobile: 'Obrolan',
-    desc: 'Diskusi terenkripsi end-to-end',
+    desc: 'Diskusi privat keluarga',
     href: '/obrolan',
-    icon: MessageCircleHeart,
+    icon: ChatCircleText,
     bg: 'bg-[#5A7D8A]',
   },
   {
     id: 'impian',
     label: 'Target & Impian',
     shortMobile: 'Impian',
-    desc: 'Tabungan & progres harapan',
+    desc: 'Tabungan & progres',
     href: '/impian',
     icon: Target,
     bg: 'bg-[#B08358]',
@@ -177,7 +175,7 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'berdua',
     label: 'Ruang Berdua',
     shortMobile: 'Berdua',
-    desc: 'Catatan & apresiasi pasangan',
+    desc: 'Apresiasi pasangan',
     href: '/berdua',
     icon: Heart,
     bg: 'bg-[#B57B82]',
@@ -187,16 +185,16 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'jurnal',
     label: 'Jurnal Keluarga',
     shortMobile: 'Jurnal',
-    desc: 'Catatan syukur & momen berharga',
+    desc: 'Catatan syukur & momen',
     href: '/jurnal',
-    icon: BookHeart,
+    icon: BookOpenText,
     bg: 'bg-[#5B8275]',
   },
   {
     id: 'keluarga',
     label: 'Jadwal & Keluarga',
     shortMobile: 'Keluarga',
-    desc: 'Kalender, tugas anak & anggota',
+    desc: 'Kalender & tugas anak',
     href: '/keluarga',
     icon: CalendarHeart,
     bg: 'bg-[#467367]',
@@ -206,9 +204,9 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'laporan',
     label: 'Laporan Keuangan',
     shortMobile: 'Laporan',
-    desc: 'Grafik arus kas & evaluasi pos',
+    desc: 'Grafik arus kas & pos',
     href: '/keuangan/laporan',
-    icon: BarChart3,
+    icon: ChartBar,
     bg: 'bg-[#7A9478]',
     parentOnly: true,
   },
@@ -216,16 +214,16 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'game',
     label: 'Game Edukasi',
     shortMobile: 'Game',
-    desc: 'Permainan interaktif keluarga',
+    desc: 'Permainan interaktif',
     href: '/game',
-    icon: Gamepad2,
+    icon: GameController,
     bg: 'bg-[#8F6F9E]',
   },
   {
     id: 'tumbuh-kembang',
     label: 'Tumbuh Kembang',
     shortMobile: 'Tumbuh',
-    desc: 'Grafik BB/TB/LK, milestone & imunisasi',
+    desc: 'BB/TB, milestone & imun',
     href: '/tumbuh-kembang',
     icon: Baby,
     bg: 'bg-[#3D6E61]',
@@ -235,14 +233,13 @@ const ALL_SHORTCUTS: ShortcutDefinition[] = [
     id: 'hobi',
     label: 'Hobi & Aktivitas',
     shortMobile: 'Hobi',
-    desc: 'Jejak lari, kebun & hobi keluarga',
+    desc: 'Lari, kebun & catatan',
     href: '/hobi',
     icon: Compass,
     bg: 'bg-[#6A7F58]',
   },
 ];
 
-// Default 7 shortcut tersemat untuk Orang Tua (slot ke-8 otomatis "Lainnya")
 const DEFAULT_PARENT_SHORTCUT_IDS = [
   'sholat',
   'zikir',
@@ -253,7 +250,6 @@ const DEFAULT_PARENT_SHORTCUT_IDS = [
   'jurnal',
 ];
 
-// Default 7 shortcut tersemat untuk Anak (pelengkap di luar BottomNav/Sidebar Anak)
 const DEFAULT_KID_SHORTCUT_IDS = [
   'sholat',
   'zikir',
@@ -265,6 +261,16 @@ const DEFAULT_KID_SHORTCUT_IDS = [
 ];
 
 const MAX_HOME_SHORTCUTS = 7;
+
+function triggerHaptic(ms = 12) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function getShortcutStorageKey(memberId?: string): string {
   return memberId
@@ -280,14 +286,16 @@ function getIndonesianTimezoneAbbr(date: Date): string {
   return 'Lokal';
 }
 
-function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'desktop' }) {
+function LiveDigitalClock({
+  variant = 'mobile',
+}: {
+  variant?: 'mobile' | 'desktop';
+}) {
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
     setNow(new Date());
-    const timer = setInterval(() => {
-      setNow(new Date());
-    }, 1000);
+    const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -300,7 +308,7 @@ function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'deskto
             : 'text-right'
         }`}
       >
-        <div className="text-lg sm:text-xl font-semibold tracking-tight text-white/70 tabular-nums">
+        <div className="text-lg sm:text-xl font-semibold text-white/70 tabular-nums">
           --:--
         </div>
         <div className="text-[10px] text-white/60">WIB</div>
@@ -318,19 +326,17 @@ function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'deskto
     return (
       <Link
         href="/sholat"
-        title="Ketuk untuk membuka Jadwal Sholat & Arah Kiblat"
-        className="group flex items-center justify-between gap-3 rounded-2xl bg-white/14 hover:bg-white/20 backdrop-blur-md border border-white/15 px-4 py-2.5 transition-colors"
+        title="Buka Jadwal Sholat & Kiblat"
+        className="flex items-center justify-between gap-3 rounded-2xl bg-white/14 hover:bg-white/20 backdrop-blur-md border border-white/15 px-4 py-2.5 transition-colors active:scale-[0.98]"
       >
         <div className="flex items-center gap-2 text-xs text-white/85">
-          <Clock className="h-4 w-4 text-emerald-200 shrink-0" />
+          <Clock size={16} weight="duotone" className="text-emerald-200 shrink-0" />
           <span className="font-medium">Waktu Lokal</span>
         </div>
 
         <div className="flex items-center gap-2.5">
           <div className="flex items-baseline gap-0.5 tabular-nums leading-none">
-            <span className="text-xl font-semibold tracking-tight text-white">
-              {hours}
-            </span>
+            <span className="text-xl font-semibold text-white">{hours}</span>
             <span
               className={`text-lg font-semibold text-emerald-200 transition-opacity duration-300 ${
                 isEvenSecond ? 'opacity-100' : 'opacity-35'
@@ -338,15 +344,13 @@ function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'deskto
             >
               :
             </span>
-            <span className="text-xl font-semibold tracking-tight text-white">
-              {minutes}
-            </span>
+            <span className="text-xl font-semibold text-white">{minutes}</span>
             <span className="ml-1 text-xs font-medium text-white/75">
               {seconds}
             </span>
           </div>
 
-          <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-100 tracking-wider uppercase">
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-emerald-100 uppercase">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
             {tzLabel}
           </span>
@@ -358,29 +362,21 @@ function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'deskto
   return (
     <Link
       href="/sholat"
-      title="Lihat jadwal waktu sholat hari ini"
-      className="group inline-flex flex-col items-end rounded-2xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/15 px-3.5 py-2 transition-colors shrink-0"
+      className="inline-flex flex-col items-end rounded-2xl bg-white/14 hover:bg-white/22 backdrop-blur-md border border-white/15 px-3 py-2 transition-all active:scale-95 shrink-0"
     >
       <div className="flex items-baseline gap-0.5 tabular-nums leading-none">
-        <span className="text-lg font-semibold tracking-tight text-white">
-          {hours}
-        </span>
+        <span className="text-lg font-bold text-white">{hours}</span>
         <span
-          className={`text-base font-semibold text-emerald-200 transition-opacity duration-300 ${
+          className={`text-base font-bold text-emerald-200 transition-opacity duration-300 ${
             isEvenSecond ? 'opacity-100' : 'opacity-35'
           }`}
         >
           :
         </span>
-        <span className="text-lg font-semibold tracking-tight text-white">
-          {minutes}
-        </span>
-        <span className="ml-1 text-[11px] font-medium text-white/75">
-          {seconds}
-        </span>
+        <span className="text-lg font-bold text-white">{minutes}</span>
       </div>
 
-      <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-emerald-100/90 tracking-wider uppercase">
+      <div className="mt-1 flex items-center gap-1 text-[9px] font-bold text-emerald-100/90 uppercase">
         <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
         <span>{tzLabel}</span>
       </div>
@@ -388,27 +384,18 @@ function LiveDigitalClock({ variant = 'mobile' }: { variant?: 'mobile' | 'deskto
   );
 }
 
-function renderWeatherIcon(code: number, sizeClass = 'h-4 w-4') {
+function renderWeatherIcon(code: number, size = 18) {
   if (code >= 51)
-    return (
-      <CloudRain
-        className={`${sizeClass} text-current`}
-        strokeWidth={1.75}
-      />
-    );
+    return <CloudRain size={size} weight="duotone" className="text-current" />;
   if (code >= 2 && code <= 3)
-    return (
-      <Cloud className={`${sizeClass} text-current`} strokeWidth={1.75} />
-    );
+    return <Cloud size={size} weight="duotone" className="text-current" />;
   if (code === 1)
-    return (
-      <CloudSun className={`${sizeClass} text-current`} strokeWidth={1.75} />
-    );
-  return <Sun className={`${sizeClass} text-current`} strokeWidth={1.75} />;
+    return <CloudSun size={size} weight="duotone" className="text-current" />;
+  return <Sun size={size} weight="duotone" className="text-current" />;
 }
 
 function describeWeatherCode(code: number): string {
-  if (code >= 80) return 'Hujan Lebat / Badai';
+  if (code >= 80) return 'Hujan Lebat';
   if (code >= 61) return 'Hujan';
   if (code >= 51) return 'Gerimis';
   if (code >= 2 && code <= 3) return 'Berawan';
@@ -416,17 +403,188 @@ function describeWeatherCode(code: number): string {
   return 'Cerah';
 }
 
+/**
+ * Komponen Bottom Sheet dengan Gesture Swipe-Down untuk menutup di Mobile
+ */
+function SwipeableSheet({
+  open,
+  onClose,
+  children,
+  maxWidthClass = 'max-w-md',
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  maxWidthClass?: string;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-[2px] p-0 sm:p-4 transition-opacity"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition: dragY > 0 ? 'none' : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className={`w-full ${maxWidthClass} rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[86dvh] overflow-y-auto`}
+      >
+        {/* Drag Handle (Swipe area di mobile) */}
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Item Agenda dengan Gesture Swipe-to-Complete (Geser ke kanan = Selesai/Batal)
+ */
+function SwipeableActivityRow({
+  act,
+  onToggle,
+}: {
+  act: LocalFamilyActivity;
+  onToggle: (act: LocalFamilyActivity) => void;
+}) {
+  const startXRef = useRef<number | null>(null);
+  const [offsetX, setOffsetX] = useState(0);
+
+  const categoryTag =
+    act.activity_type === 'meal_plan'
+      ? 'Menu'
+      : act.activity_type === 'kid_chore'
+      ? `+${act.reward_points} ⭐`
+      : 'Jadwal';
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startXRef.current = e.touches[0].clientX;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startXRef.current === null) return;
+    const diff = e.touches[0].clientX - startXRef.current;
+    if (diff > 0 && diff < 110) setOffsetX(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (offsetX > 65) {
+      triggerHaptic(14);
+      onToggle(act);
+    }
+    setOffsetX(0);
+    startXRef.current = null;
+  };
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl bg-[#EBF3EF]">
+      {/* Latar indikator saat digeser */}
+      <div className="absolute inset-y-0 left-0 flex items-center pl-4 text-[#2F5249] text-xs font-bold gap-1.5">
+        <Check size={16} weight="bold" />
+        <span>{act.is_completed ? 'Batal' : 'Selesai'}</span>
+      </div>
+
+      <button
+        type="button"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onClick={() => {
+          triggerHaptic(10);
+          onToggle(act);
+        }}
+        style={{
+          transform: offsetX > 0 ? `translateX(${offsetX}px)` : undefined,
+          transition:
+            offsetX > 0 ? 'none' : 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className="relative w-full flex items-center justify-between gap-3 rounded-2xl bg-[#F6F5F1] hover:bg-[#EEEDE8] px-4 py-3 text-left transition-colors cursor-pointer active:scale-[0.99]"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          {act.is_completed ? (
+            <CheckCircle
+              size={22}
+              weight="fill"
+              className="text-[#3B665A] shrink-0"
+            />
+          ) : (
+            <Circle
+              size={22}
+              weight="regular"
+              className="text-stone-300 shrink-0"
+            />
+          )}
+          <span
+            className={`text-sm font-medium truncate ${
+              act.is_completed
+                ? 'line-through text-stone-400'
+                : 'text-stone-800'
+            }`}
+          >
+            {act.title}
+          </span>
+        </div>
+
+        <span className="text-[11px] font-medium text-stone-500 shrink-0">
+          {categoryTag}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export default function BerandaPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Kustomisasi Shortcut Beranda (maksimal 7 item + 1 tombol Lainnya)
+  // Pull-to-refresh state
+  const pullStartYRef = useRef<number | null>(null);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshingAll, setIsRefreshingAll] = useState(false);
+
+  // Kustomisasi Shortcut Beranda
   const [pinnedShortcutIds, setPinnedShortcutIds] = useState<string[]>(
     DEFAULT_PARENT_SHORTCUT_IDS
   );
   const [showAllShortcutsModal, setShowAllShortcutsModal] = useState(false);
 
-  // Lokasi & Cuaca Real-Time (GPS + Open-Meteo)
+  // Lokasi & Cuaca Real-Time
   const { weather, loading: weatherLoading, refreshWeather } = useAutoWeather();
 
   // Detail Cuaca Per Jam & Besok
@@ -520,10 +678,8 @@ export default function BerandaPage() {
     setPinnedShortcutIds(defaultForRole);
   }, []);
 
-  // Muat & sinkronkan preferensi shortcut dari user_metadata Supabase (lintas perangkat)
   useEffect(() => {
     let cancelled = false;
-
     const loadCloudShortcutPrefs = async () => {
       try {
         const {
@@ -548,10 +704,10 @@ export default function BerandaPage() {
 
           if (validIds.length > 0 && !cancelled) {
             setPinnedShortcutIds(validIds);
-            const storageKey = getShortcutStorageKey(
-              profile?.memberId || user.id
+            localStorage.setItem(
+              getShortcutStorageKey(profile?.memberId || user.id),
+              JSON.stringify(validIds)
             );
-            localStorage.setItem(storageKey, JSON.stringify(validIds));
             localStorage.setItem(
               getShortcutStorageKey(),
               JSON.stringify(validIds)
@@ -574,6 +730,40 @@ export default function BerandaPage() {
     setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
+  // Handler Pull-to-Refresh
+  const handlePullTouchStart = (e: React.TouchEvent) => {
+    if (typeof window !== 'undefined' && window.scrollY <= 2) {
+      pullStartYRef.current = e.touches[0].clientY;
+    }
+  };
+
+  const handlePullTouchMove = (e: React.TouchEvent) => {
+    if (pullStartYRef.current === null || isRefreshingAll) return;
+    const diff = e.touches[0].clientY - pullStartYRef.current;
+    if (diff > 0) {
+      setPullDistance(Math.min(72, diff * 0.45));
+    }
+  };
+
+  const handlePullTouchEnd = async () => {
+    if (pullDistance >= 52 && !isRefreshingAll) {
+      triggerHaptic(15);
+      setIsRefreshingAll(true);
+      setPullDistance(0);
+      pullStartYRef.current = null;
+      refreshWeather();
+      setExtendedWeather(null);
+      if (profile?.familyId) {
+        await syncEngine.syncAll(profile.familyId);
+      }
+      showToast('Data & cuaca diperbarui');
+      setTimeout(() => setIsRefreshingAll(false), 600);
+      return;
+    }
+    setPullDistance(0);
+    pullStartYRef.current = null;
+  };
+
   const isKidRole = useMemo(() => {
     const normalized = (profile?.role || '').trim().toLowerCase();
     return normalized === 'kid' || normalized === 'anak';
@@ -587,7 +777,7 @@ export default function BerandaPage() {
           ...item,
           label: isKidRole ? 'Cerita & Audio' : 'Buku & Audio',
           shortMobile: isKidRole ? 'Cerita' : 'Buku',
-          desc: isKidRole ? 'Cerita & dongeng anak' : 'Buku bacaan & cerita',
+          desc: isKidRole ? 'Cerita & dongeng anak' : 'Bacaan & cerita',
           icon: isKidRole ? Headphones : BookOpen,
         };
       }
@@ -604,19 +794,19 @@ export default function BerandaPage() {
   const persistShortcutPreferences = useCallback(
     async (nextIds: string[]) => {
       setPinnedShortcutIds(nextIds);
-
-      const primaryKey = getShortcutStorageKey(profile?.memberId);
-      localStorage.setItem(primaryKey, JSON.stringify(nextIds));
+      localStorage.setItem(
+        getShortcutStorageKey(profile?.memberId),
+        JSON.stringify(nextIds)
+      );
       localStorage.setItem(getShortcutStorageKey(), JSON.stringify(nextIds));
 
-      // Simpan juga ke Supabase Auth user_metadata agar persisten lintas sesi & perangkat
       if (typeof navigator !== 'undefined' && navigator.onLine) {
         try {
           await supabase.auth.updateUser({
             data: { home_shortcuts: nextIds },
           });
         } catch {
-          // Cache lokal sudah tersimpan aman
+          // Cache lokal sudah tersimpan
         }
       }
     },
@@ -624,36 +814,36 @@ export default function BerandaPage() {
   );
 
   const handleTogglePinShortcut = async (shortcutId: string) => {
+    triggerHaptic(10);
     const exists = pinnedShortcutIds.includes(shortcutId);
     let nextIds: string[];
 
     if (exists) {
       if (pinnedShortcutIds.length <= 1) {
-        showToast('Minimal 1 pintasan harus tampil di beranda');
+        showToast('Minimal 1 pintasan harus tampil');
         return;
       }
       nextIds = pinnedShortcutIds.filter((id) => id !== shortcutId);
-      showToast('Pintasan dilepas dari beranda');
+      showToast('Pintasan dilepas');
     } else {
       if (pinnedShortcutIds.length >= MAX_HOME_SHORTCUTS) {
-        showToast(
-          `Maksimal ${MAX_HOME_SHORTCUTS} pintasan di beranda. Lepas salah satu dulu.`
-        );
+        showToast(`Maksimal ${MAX_HOME_SHORTCUTS} pintasan`);
         return;
       }
       nextIds = [...pinnedShortcutIds, shortcutId];
-      showToast('Pintasan disimpan ke beranda');
+      showToast('Pintasan disematkan');
     }
 
     await persistShortcutPreferences(nextIds);
   };
 
   const handleResetDefaultShortcuts = async () => {
+    triggerHaptic(10);
     const defaults = isKidRole
       ? DEFAULT_KID_SHORTCUT_IDS
       : DEFAULT_PARENT_SHORTCUT_IDS;
     await persistShortcutPreferences(defaults);
-    showToast('Pintasan beranda dikembalikan ke bawaan');
+    showToast('Pintasan direset ke bawaan');
   };
 
   const loadExtendedWeather = async () => {
@@ -671,7 +861,7 @@ export default function BerandaPage() {
           if (typeof parsedCache.lat === 'number') lat = parsedCache.lat;
           if (typeof parsedCache.lon === 'number') lon = parsedCache.lon;
         } catch {
-          // Gunakan default koordinat Sleman
+          // Default Sleman
         }
       }
 
@@ -746,7 +936,7 @@ export default function BerandaPage() {
         tomorrow: tomorrowData,
       });
     } catch {
-      // Tetap gunakan fallback slot jika offline
+      // Fallback jika offline
     } finally {
       setLoadingExtendedWeather(false);
     }
@@ -755,6 +945,7 @@ export default function BerandaPage() {
   const handleOpenWeatherDetail = (
     initialTab: 'hourly' | 'tomorrow' = 'hourly'
   ) => {
+    triggerHaptic(8);
     setWeatherTab(initialTab);
     setShowWeatherModal(true);
     if (!extendedWeather) {
@@ -858,6 +1049,7 @@ export default function BerandaPage() {
     e.preventDefault();
     if (!quickItem.trim() || !profile) return;
 
+    triggerHaptic(12);
     const cleanName = quickItem.trim();
     await localDB.shopping_items.add({
       id: uuidv4(),
@@ -883,7 +1075,7 @@ export default function BerandaPage() {
     setQuickAffiliateUrl(undefined);
     setShowSuggestions(false);
     setShowQuickModal(false);
-    showToast(`"${cleanName}" ditambahkan ke daftar belanja`);
+    showToast(`"${cleanName}" ditambahkan`);
     syncEngine.syncAll(profile.familyId);
   };
 
@@ -927,50 +1119,76 @@ export default function BerandaPage() {
       : 0;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-28 md:pb-10 antialiased">
-      {/* Toast Notifikasi Lembut */}
+    <div
+      onTouchStart={handlePullTouchStart}
+      onTouchMove={handlePullTouchMove}
+      onTouchEnd={handlePullTouchEnd}
+      className="max-w-6xl mx-auto space-y-5 md:space-y-6 pb-8 antialiased"
+    >
+      {/* Indikator Pull-to-Refresh Mobile */}
+      {(pullDistance > 12 || isRefreshingAll) && (
+        <div
+          className="md:hidden flex items-center justify-center overflow-hidden transition-all"
+          style={{ height: isRefreshingAll ? 36 : pullDistance * 0.55 }}
+        >
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-[#3B665A] shadow-sm border border-stone-200/80">
+            <ArrowsClockwise
+              size={13}
+              weight="bold"
+              className={
+                isRefreshingAll || pullDistance >= 52 ? 'animate-spin' : ''
+              }
+            />
+            <span>
+              {isRefreshingAll
+                ? 'Menyegarkan...'
+                : pullDistance >= 52
+                ? 'Lepas untuk segarkan'
+                : 'Tarik ke bawah'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. HERO CARD HIJAU SAGE KALEM */}
-      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#73998D] text-white p-5 sm:p-7 lg:p-8 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.25)]">
-        <div className="flex flex-col md:flex-row md:items-stretch md:justify-between gap-5 lg:gap-7">
+      {/* 1. HERO CARD */}
+      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 lg:p-8 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
+        <div className="flex flex-col md:flex-row md:items-stretch md:justify-between gap-4 lg:gap-7">
           {/* Kolom Kiri Hero */}
           <div className="flex-1 min-w-0 flex flex-col justify-between space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1 text-left">
-                <p className="text-xs font-normal text-white/80 tracking-wide">
+                <p className="text-xs font-medium text-emerald-100/85">
                   {formattedToday}
                 </p>
-                <h1 className="mt-1 text-xl sm:text-2xl lg:text-[26px] font-medium text-white leading-snug">
+                <h1 className="mt-1 text-xl sm:text-2xl lg:text-[26px] font-bold tracking-tight text-white leading-snug">
                   {getGreeting()}, {profile.fullName}
                 </h1>
-                <p className="mt-0.5 text-xs sm:text-sm font-normal text-white/85 truncate">
-                  {profile.familyName}
-                </p>
 
-                {/* Baris Lokasi Rata Kiri */}
                 <div className="mt-2 flex items-center justify-start">
                   <button
                     type="button"
                     onClick={() => {
+                      triggerHaptic(10);
                       refreshWeather();
                       setExtendedWeather(null);
-                      showToast('Memperbarui lokasi & cuaca...');
+                      showToast('Memperbarui cuaca...');
                     }}
-                    title="Ketuk untuk mendeteksi lokasi GPS & cuaca terkini"
-                    className="inline-flex items-center gap-1.5 text-left text-xs text-white/85 hover:text-white transition-colors cursor-pointer max-w-full"
+                    className="inline-flex items-center gap-1.5 text-xs text-white/85 hover:text-white transition-colors cursor-pointer max-w-full"
                   >
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-200" />
-                    <span className="truncate underline decoration-white/30 underline-offset-2">
-                      {weather.locationName}
-                    </span>
-                    <RefreshCw
-                      className={`h-3 w-3 shrink-0 text-white/75 ${
+                    <MapPin size={14} weight="fill" className="shrink-0 text-emerald-200" />
+                    <span className="truncate">{weather.locationName}</span>
+                    <ArrowsClockwise
+                      size={12}
+                      weight="bold"
+                      className={`shrink-0 text-white/75 ${
                         weatherLoading ? 'animate-spin' : ''
                       }`}
                     />
@@ -978,62 +1196,58 @@ export default function BerandaPage() {
                 </div>
               </div>
 
-              {/* Jam Digital Khusus Mobile (< md) */}
               <div className="md:hidden">
                 <LiveDigitalClock variant="mobile" />
               </div>
             </div>
 
-            {/* Bar Tombol Cepat Khusus Tablet & Desktop */}
+            {/* Quick Actions Tablet & Desktop */}
             <div className="hidden md:flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setShowQuickModal(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2 text-xs font-medium shadow-2xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-4 py-2 text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>
-                  {isKidRole ? 'Titip Kebutuhan' : 'Catat Kebutuhan Belanja'}
-                </span>
+                <Plus size={14} weight="bold" />
+                <span>{isKidRole ? 'Titip Beli' : 'Catat Belanja'}</span>
               </button>
 
               <Link
                 href="/keluarga"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/14 hover:bg-white/22 text-white border border-white/15 px-3.5 py-2 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 text-white border border-white/15 px-4 py-2 text-xs font-semibold transition-all active:scale-95"
               >
-                <CalendarPlus className="h-3.5 w-3.5" />
-                <span>Tambah Jadwal</span>
+                <CalendarPlus size={14} weight="bold" />
+                <span>Jadwal</span>
               </Link>
 
               <Link
                 href="/jurnal"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white/14 hover:bg-white/22 text-white border border-white/15 px-3.5 py-2 text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 text-white border border-white/15 px-4 py-2 text-xs font-semibold transition-all active:scale-95"
               >
-                <PenLine className="h-3.5 w-3.5" />
-                <span>Tulis Jurnal</span>
+                <PencilSimple size={14} weight="bold" />
+                <span>Jurnal</span>
               </Link>
             </div>
           </div>
 
-          {/* Kolom Kanan Hero: Jam Digital + Prakiraan Cuaca Terintegrasi */}
+          {/* Kolom Kanan Hero: Jam + Cuaca */}
           <div className="md:w-[320px] lg:w-[375px] xl:w-[400px] shrink-0 flex flex-col justify-between gap-2.5">
             <div className="hidden md:block">
               <LiveDigitalClock variant="desktop" />
             </div>
 
-            {/* Strip Prakiraan Cuaca 4 Waktu */}
             <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/15 px-4 py-3 space-y-2">
-              <div className="grid grid-cols-4 gap-2 text-center text-white/90">
+              <div className="grid grid-cols-4 gap-2 text-center text-white/95">
                 {weather.slots.map((slot) => (
                   <div
                     key={slot.label}
-                    className="flex flex-col items-center justify-center gap-1 py-0.5"
+                    className="flex flex-col items-center justify-center gap-1"
                   >
-                    <span className="text-[11px] font-normal text-white/80">
+                    <span className="text-[11px] text-white/80">
                       {slot.label}
                     </span>
-                    {renderWeatherIcon(slot.code)}
-                    <span className="text-sm font-medium text-white">
+                    {renderWeatherIcon(slot.code, 18)}
+                    <span className="text-sm font-bold text-white tabular-nums">
                       {slot.temp}°
                     </span>
                   </div>
@@ -1044,18 +1258,18 @@ export default function BerandaPage() {
                 <button
                   type="button"
                   onClick={() => handleOpenWeatherDetail('hourly')}
-                  className="inline-flex items-center gap-1 text-white/85 hover:text-white font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 text-white/85 hover:text-white font-semibold cursor-pointer"
                 >
-                  <span>Detail per jam</span>
-                  <ChevronRight className="h-3 w-3" />
+                  <span>Per jam</span>
+                  <CaretRight size={12} weight="bold" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleOpenWeatherDetail('tomorrow')}
-                  className="inline-flex items-center gap-1 rounded-lg bg-white/15 hover:bg-white/25 px-2.5 py-1 text-white font-medium transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2.5 py-0.5 text-white font-semibold transition-colors cursor-pointer"
                 >
-                  <span>Prakiraan Besok</span>
+                  <span>Besok</span>
                 </button>
               </div>
             </div>
@@ -1063,268 +1277,163 @@ export default function BerandaPage() {
         </div>
       </section>
 
-      {/* 2. PINTASAN PELENGKAP KUSTOM (7 TERSEMAT + 1 TOMBOL "LAINNYA" = GRID 4x2) */}
+      {/* 2. PINTASAN FITUR (GRID 4x2) */}
       <section aria-label="Pintasan Fitur">
-        {/* Tampilan Mobile: Grid 4x2 Ikonik */}
-        <div className="grid grid-cols-4 gap-x-3 gap-y-4 px-1 md:hidden">
+        {/* Mobile */}
+        <div className="grid grid-cols-4 gap-x-2 gap-y-3.5 px-0.5 md:hidden">
           {homeShortcuts.map((item) => {
-            const Icon = item.icon;
-            if (item.comingSoon) {
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    showToast(
-                      `${item.label} sedang disiapkan untuk rilis berikutnya`
-                    )
-                  }
-                  className="group flex flex-col items-center gap-1.5 text-center cursor-pointer"
-                >
-                  <div
-                    className={`relative flex h-13 w-13 items-center justify-center rounded-[18px] ${item.bg} text-white shadow-2xs transition-transform duration-200 group-active:scale-95`}
-                  >
-                    <Icon className="h-5 w-5" strokeWidth={1.75} />
-                    <span className="absolute -top-1 -right-1 rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.2 text-[8px] font-bold border border-amber-300">
-                      Soon
-                    </span>
-                  </div>
-                  <span className="text-xs font-medium text-stone-700 leading-tight">
-                    {item.shortMobile}
-                  </span>
-                </button>
-              );
-            }
-
+            const IconComp = item.icon;
             return (
               <Link
                 key={item.id}
                 href={item.href}
-                className="group flex flex-col items-center gap-1.5 text-center"
+                onClick={() => triggerHaptic(6)}
+                className="group flex flex-col items-center gap-1.5 text-center active:scale-95 transition-transform"
               >
                 <div
-                  className={`flex h-13 w-13 items-center justify-center rounded-[18px] ${item.bg} text-white shadow-2xs transition-transform duration-200 group-active:scale-95`}
+                  className={`flex h-13 w-13 items-center justify-center rounded-[18px] ${item.bg} text-white shadow-xs`}
                 >
-                  <Icon className="h-5 w-5" strokeWidth={1.75} />
+                  <IconComp size={24} weight="duotone" />
                 </div>
-                <span className="text-xs font-medium text-stone-700 leading-tight">
+                <span className="text-[11px] font-semibold text-stone-700 leading-tight">
                   {item.shortMobile}
                 </span>
               </Link>
             );
           })}
 
-          {/* Slot ke-8: Tombol "Lainnya" */}
           <button
             type="button"
-            onClick={() => setShowAllShortcutsModal(true)}
-            className="group flex flex-col items-center gap-1.5 text-center cursor-pointer"
+            onClick={() => {
+              triggerHaptic(8);
+              setShowAllShortcutsModal(true);
+            }}
+            className="group flex flex-col items-center gap-1.5 text-center active:scale-95 transition-transform cursor-pointer"
           >
-            <div className="flex h-13 w-13 items-center justify-center rounded-[18px] bg-[#ECE9E1] border border-stone-300/70 text-[#2F5249] shadow-2xs transition-transform duration-200 group-active:scale-95">
-              <LayoutGrid className="h-5 w-5" strokeWidth={1.8} />
+            <div className="flex h-13 w-13 items-center justify-center rounded-[18px] bg-white border border-stone-200/80 text-[#2F5249] shadow-xs">
+              <SquaresFour size={24} weight="duotone" />
             </div>
-            <span className="text-xs font-medium text-stone-700 leading-tight">
+            <span className="text-[11px] font-semibold text-stone-700 leading-tight">
               Lainnya
             </span>
           </button>
         </div>
 
-        {/* Tampilan Tablet & Desktop: Grid 4x2 Kartu Horizontal Rapi */}
+        {/* Desktop */}
         <div className="hidden md:grid md:grid-cols-4 gap-3.5">
           {homeShortcuts.map((item) => {
-            const Icon = item.icon;
-            if (item.comingSoon) {
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() =>
-                    showToast(
-                      `${item.label} sedang disiapkan untuk rilis berikutnya`
-                    )
-                  }
-                  className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/75 hover:border-[#6B9080] text-left transition-all cursor-pointer"
-                >
-                  <div
-                    className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.bg} text-white shrink-0`}
-                  >
-                    <Icon className="h-5 w-5" strokeWidth={1.75} />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-medium text-stone-800 truncate">
-                        {item.label}
-                      </p>
-                      <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.2 text-[9px] font-semibold text-amber-800 shrink-0">
-                        Segera
-                      </span>
-                    </div>
-                    <p className="text-xs font-normal text-stone-500 truncate">
-                      {item.desc}
-                    </p>
-                  </div>
-                </button>
-              );
-            }
-
+            const IconComp = item.icon;
             return (
               <Link
                 key={item.id}
                 href={item.href}
-                className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/75 hover:border-[#6B9080] transition-all"
+                className="group flex items-center gap-3.5 rounded-2xl bg-white p-3.5 border border-stone-200/70 hover:border-[#3B665A]/40 transition-all active:scale-[0.98]"
               >
                 <div
-                  className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.bg} text-white shrink-0 transition-transform duration-200 group-hover:scale-105`}
+                  className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.bg} text-white shrink-0`}
                 >
-                  <Icon className="h-5 w-5" strokeWidth={1.75} />
+                  <IconComp size={22} weight="duotone" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-stone-800 truncate">
+                  <p className="text-sm font-bold text-stone-800 truncate">
                     {item.label}
                   </p>
-                  <p className="text-xs font-normal text-stone-500 truncate">
-                    {item.desc}
-                  </p>
+                  <p className="text-xs text-stone-500 truncate">{item.desc}</p>
                 </div>
               </Link>
             );
           })}
 
-          {/* Slot ke-8 Desktop: Kartu "Lainnya" */}
           <button
             type="button"
             onClick={() => setShowAllShortcutsModal(true)}
-            className="group flex items-center gap-3.5 rounded-2xl bg-[#F6F4EE] hover:bg-white p-3.5 border border-dashed border-stone-300 hover:border-[#3B665A] text-left transition-all cursor-pointer"
+            className="group flex items-center gap-3.5 rounded-2xl bg-white/60 hover:bg-white p-3.5 border border-dashed border-stone-300 hover:border-[#3B665A] text-left transition-all cursor-pointer active:scale-[0.98]"
           >
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white border border-stone-200/80 text-[#2F5249] shrink-0 transition-transform duration-200 group-hover:scale-105">
-              <LayoutGrid className="h-5 w-5" strokeWidth={1.8} />
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F6F5F1] text-[#2F5249] shrink-0">
+              <SquaresFour size={22} weight="duotone" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-medium text-stone-800 truncate">
+              <p className="text-sm font-bold text-stone-800 truncate">
                 Lainnya ({resolvedShortcuts.length})
               </p>
-              <p className="text-xs font-normal text-stone-500 truncate">
-                Atur pintasan beranda
-              </p>
+              <p className="text-xs text-stone-500 truncate">Atur pintasan</p>
             </div>
           </button>
         </div>
       </section>
 
       {/* 3. BENTO GRID UTAMA */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 space-y-6">
-          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+        <div className="lg:col-span-7 space-y-5 lg:space-y-6">
+          {/* Agenda Hari Ini */}
+          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/70">
             <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="text-base font-semibold text-stone-800">
-                  Agenda Hari Ini
-                </h2>
-                <p className="hidden sm:block text-xs font-normal text-stone-500 mt-0.5">
-                  Menu masakan, jadwal keluarga & tugas pembiasaan anak
-                </p>
-              </div>
+              <h2 className="text-base font-bold text-stone-900">
+                Agenda Hari Ini
+              </h2>
 
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-[#F3F1EC] px-3 py-1 text-xs font-medium text-stone-600">
-                  {completedTodayCount}/{todayActivities.length} selesai
+                <span className="rounded-full bg-[#F6F5F1] px-3 py-1 text-[11px] font-semibold text-stone-600">
+                  {completedTodayCount}/{todayActivities.length}
                 </span>
                 <Link
                   href="/keluarga"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F3F1EC] hover:bg-[#E7ECE9] text-stone-700 transition-colors"
-                  title="Tambah jadwal atau tugas"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F6F5F1] hover:bg-[#EBF3EF] text-[#2F5249] transition-colors active:scale-95"
+                  title="Tambah jadwal"
                 >
-                  <Plus className="h-4 w-4" strokeWidth={1.8} />
+                  <Plus size={16} weight="bold" />
                 </Link>
               </div>
             </div>
 
             {todayActivities.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8F7F4] py-7 px-4 text-center">
-                <p className="text-xs font-normal text-stone-500">
-                  Belum ada agenda atau menu masakan yang dijadwalkan hari ini.
+              <div className="rounded-2xl bg-[#F6F5F1] py-7 px-4 text-center">
+                <p className="text-xs text-stone-500">
+                  Belum ada agenda hari ini.
                 </p>
                 <div className="mt-3 flex items-center justify-center gap-2">
                   {!isKidRole && (
                     <Link
                       href="/dapur"
-                      className="rounded-xl bg-white border border-stone-200/80 px-3.5 py-1.5 text-xs font-medium text-[#3B665A] hover:bg-[#F1F5F3]"
+                      className="rounded-full bg-white border border-stone-200/80 px-4 py-1.5 text-xs font-semibold text-[#3B665A] hover:bg-[#EBF3EF]"
                     >
-                      Susun Menu Dapur
+                      Menu Dapur
                     </Link>
                   )}
                   <Link
                     href="/jurnal"
-                    className="rounded-xl bg-white border border-stone-200/80 px-3.5 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50"
+                    className="rounded-full bg-white border border-stone-200/80 px-4 py-1.5 text-xs font-semibold text-stone-600 hover:bg-stone-50"
                   >
                     Tulis Jurnal
                   </Link>
                 </div>
               </div>
             ) : (
-              <div className="space-y-2.5">
-                {todayActivities.slice(0, 6).map((act) => {
-                  const categoryTag =
-                    act.activity_type === 'meal_plan'
-                      ? 'Menu Dapur'
-                      : act.activity_type === 'kid_chore'
-                      ? `+${act.reward_points} Bintang`
-                      : 'Jadwal Keluarga';
-
-                  return (
-                    <button
-                      key={act.id}
-                      type="button"
-                      onClick={() => handleToggleTodayActivity(act)}
-                      className="w-full flex items-center justify-between gap-3 rounded-2xl bg-[#F7F5F0] hover:bg-[#F0EFEA] px-4 py-3 text-left transition-colors cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {act.is_completed ? (
-                          <CheckCircle2
-                            className="h-5 w-5 text-[#4D7C72] shrink-0"
-                            strokeWidth={1.8}
-                          />
-                        ) : (
-                          <Circle
-                            className="h-5 w-5 text-stone-300 shrink-0"
-                            strokeWidth={1.8}
-                          />
-                        )}
-                        <span
-                          className={`text-sm font-medium truncate ${
-                            act.is_completed
-                              ? 'line-through text-stone-400'
-                              : 'text-stone-800'
-                          }`}
-                        >
-                          {act.title}
-                        </span>
-                      </div>
-
-                      <span className="text-xs font-normal text-stone-500 shrink-0">
-                        {categoryTag}
-                      </span>
-                    </button>
-                  );
-                })}
+              <div className="space-y-2">
+                {todayActivities.slice(0, 6).map((act) => (
+                  <SwipeableActivityRow
+                    key={act.id}
+                    act={act}
+                    onToggle={handleToggleTodayActivity}
+                  />
+                ))}
+                <p className="md:hidden text-[10px] text-stone-400 text-center pt-1">
+                  Geser kanan item untuk menandai selesai
+                </p>
               </div>
             )}
           </section>
 
-          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75">
+          {/* Kebutuhan Belanja */}
+          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/70">
             <div className="flex items-center justify-between mb-3.5">
-              <div>
-                <h2 className="text-base font-semibold text-stone-800">
-                  {isKidRole ? 'Titipan Belanja' : 'Kebutuhan Belanja Terbaru'}
-                </h2>
-                <p className="hidden sm:block text-xs font-normal text-stone-500 mt-0.5">
-                  Daftar titipan dan kebutuhan rumah yang menunggu dibeli
-                </p>
-              </div>
+              <h2 className="text-base font-bold text-stone-900">
+                {isKidRole ? 'Titipan Belanja' : 'Daftar Belanja'}
+              </h2>
               {!isKidRole && (
                 <Link
                   href="/belanja"
-                  className="text-xs font-medium text-[#3B665A] hover:underline"
+                  className="text-xs font-semibold text-[#3B665A] hover:underline"
                 >
                   Semua ({activeShoppingItems.length})
                 </Link>
@@ -1332,13 +1441,11 @@ export default function BerandaPage() {
             </div>
 
             {activeShoppingItems.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8F7F4] py-6 px-4 text-center">
-                <p className="text-xs font-normal text-stone-500">
-                  Daftar belanja sedang kosong.
-                </p>
+              <div className="rounded-2xl bg-[#F6F5F1] py-6 px-4 text-center">
+                <p className="text-xs text-stone-500">Keranjang kosong.</p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {activeShoppingItems.slice(0, 4).map((item) => {
                   const shopeeUrl = buildShopeeAffiliateUrl(
                     item.marketplace_keyword || item.item_name,
@@ -1349,14 +1456,14 @@ export default function BerandaPage() {
                   return (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl bg-[#F7F5F0] px-4 py-3"
+                      className="flex items-center justify-between gap-3 rounded-2xl bg-[#F6F5F1] px-4 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-stone-800 truncate">
+                        <p className="text-sm font-semibold text-stone-800 truncate">
                           {item.item_name}
                         </p>
-                        <p className="text-xs font-normal text-stone-500 mt-0.5">
-                          {item.quantity} {item.unit} • Pos {item.category}
+                        <p className="text-xs text-stone-500 mt-0.5">
+                          {item.quantity} {item.unit} • {item.category}
                         </p>
                       </div>
 
@@ -1365,10 +1472,10 @@ export default function BerandaPage() {
                           href={shopeeUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200/90 hover:border-[#4D7C72] px-3 py-1.5 text-xs font-medium text-[#3B665A] transition-colors shrink-0"
+                          className="inline-flex items-center gap-1 rounded-full bg-white border border-stone-200/80 hover:border-[#3B665A] px-3 py-1.5 text-xs font-semibold text-[#3B665A] transition-colors shrink-0 active:scale-95"
                         >
-                          <span>Shopee</span>
-                          <ExternalLink className="h-3 w-3" strokeWidth={1.75} />
+                          <span>Beli</span>
+                          <ArrowSquareOut size={13} weight="bold" />
                         </a>
                       )}
                     </div>
@@ -1379,81 +1486,65 @@ export default function BerandaPage() {
           </section>
         </div>
 
-        {/* KOLOM KANAN BENTO: JEJAK SAKINAH + RINGKASAN KEUANGAN & BELANJA */}
-        <div className="lg:col-span-5 space-y-6">
-          {/* Posisi Utama Widget Sakeena Tracker */}
+        {/* Kolom Kanan Bento */}
+        <div className="lg:col-span-5 space-y-5 lg:space-y-6">
           <SakeenaTrackerWidget />
 
           {!isKidRole && (
-            <div className="grid grid-cols-2 lg:grid-cols-1 gap-3.5">
+            <div className="grid grid-cols-2 lg:grid-cols-1 gap-3">
               <Link
                 href="/keuangan"
-                className="rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors"
+                className="rounded-[24px] bg-white p-5 border border-stone-200/70 hover:border-[#3B665A]/40 transition-colors active:scale-[0.98]"
               >
                 <div className="flex items-center justify-between text-xs text-stone-500">
-                  <span>Pengeluaran Bulan Ini</span>
-                  <span className="rounded-full bg-[#EBF3EF] px-2.5 py-0.5 text-[11px] font-medium text-[#3B665A]">
-                    {budgetUsagePct}% pagu
+                  <span>Bulan Ini</span>
+                  <span className="rounded-full bg-[#EBF3EF] px-2.5 py-0.5 text-[11px] font-bold text-[#3B665A]">
+                    {budgetUsagePct}%
                   </span>
                 </div>
-                <p className="mt-2 text-lg sm:text-xl font-semibold text-stone-800">
+                <p className="mt-2 text-lg sm:text-xl font-bold text-stone-900 tabular-nums">
                   Rp {monthlyFinance.expense.toLocaleString('id-ID')}
                 </p>
                 <div className="mt-3 h-1.5 w-full rounded-full bg-stone-100 overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[#4F7D70] transition-all"
+                    className="h-full rounded-full bg-[#3B665A] transition-all"
                     style={{ width: `${budgetUsagePct}%` }}
                   />
                 </div>
-                {totalMonthlyLimit > 0 && (
-                  <p className="hidden sm:block mt-2 text-[11px] font-normal text-stone-400">
-                    Dari total pagu Rp{' '}
-                    {totalMonthlyLimit.toLocaleString('id-ID')}
-                  </p>
-                )}
               </Link>
 
               <Link
                 href="/belanja"
-                className="rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors flex flex-col justify-between"
+                className="rounded-[24px] bg-white p-5 border border-stone-200/70 hover:border-[#3B665A]/40 transition-colors flex flex-col justify-between active:scale-[0.98]"
               >
                 <div className="flex items-center justify-between text-xs text-stone-500">
                   <span>Antrean Belanja</span>
-                  <ArrowUpRight className="h-4 w-4 text-stone-400" />
+                  <ArrowUpRight size={16} weight="bold" className="text-stone-400" />
                 </div>
-                <div className="mt-2">
-                  <p className="text-lg sm:text-xl font-semibold text-stone-800">
-                    {activeShoppingItems.length}{' '}
-                    <span className="text-xs font-normal text-stone-500">
-                      kebutuhan
-                    </span>
-                  </p>
-                  <p className="text-[11px] font-normal text-stone-400 mt-1">
-                    Ketuk untuk kelola daftar & checkout
-                  </p>
-                </div>
+                <p className="mt-2 text-lg sm:text-xl font-bold text-stone-900">
+                  {activeShoppingItems.length}{' '}
+                  <span className="text-xs font-medium text-stone-500">
+                    item
+                  </span>
+                </p>
               </Link>
             </div>
           )}
 
-          <div className="hidden lg:block rounded-[26px] bg-white p-6 border border-stone-200/75">
-            <h2 className="text-base font-semibold text-stone-800">
-              {isKidRole ? 'Titip Kebutuhan ke Ayah & Ibu' : 'Catat Cepat Kebutuhan'}
+          {/* Quick Add Desktop */}
+          <div className="hidden lg:block rounded-[26px] bg-white p-6 border border-stone-200/70">
+            <h2 className="text-base font-bold text-stone-900">
+              {isKidRole ? 'Titip Kebutuhan' : 'Catat Cepat'}
             </h2>
-            <p className="text-xs font-normal text-stone-500 mt-0.5">
-              Langsung masuk ke keranjang keluarga & pos anggaran
-            </p>
 
-            <form onSubmit={handleQuickAddShopping} className="mt-4 space-y-3">
+            <form onSubmit={handleQuickAddShopping} className="mt-3.5 space-y-3">
               <div className="relative">
                 <input
                   type="text"
                   required
                   autoComplete="off"
                   placeholder={
-                    isKidRole
-                      ? 'Misal: Buku tulis, Pensil warna, Susu...'
-                      : 'Misal: Beras 5kg, Telur Ayam, Popok...'
+                    isKidRole ? 'Buku tulis, susu...' : 'Beras 5kg, telur...'
                   }
                   value={quickItem}
                   onFocus={() => setShowSuggestions(true)}
@@ -1464,7 +1555,7 @@ export default function BerandaPage() {
                     setQuickAffiliateUrl(undefined);
                     setShowSuggestions(true);
                   }}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[46px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
                 />
 
                 {showSuggestions && suggestions.length > 0 && (
@@ -1474,18 +1565,18 @@ export default function BerandaPage() {
                         key={sug.id}
                         type="button"
                         onMouseDown={() => handleSelectSuggestion(sug)}
-                        className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F3F7F5] border-b border-stone-100 last:border-b-0 cursor-pointer"
+                        className="w-full flex items-center justify-between px-4 py-2.5 text-left hover:bg-[#F6F5F1] border-b border-stone-100 last:border-b-0 cursor-pointer"
                       >
                         <div>
-                          <p className="text-xs font-medium text-stone-800">
+                          <p className="text-xs font-semibold text-stone-800">
                             {sug.name}
                           </p>
                           <p className="text-[11px] text-stone-500 capitalize">
-                            Pos {sug.category} • {sug.default_unit}
+                            {sug.category} • {sug.default_unit}
                           </p>
                         </div>
                         {!isKidRole && (
-                          <span className="text-xs font-medium text-[#3B665A]">
+                          <span className="text-xs font-bold text-[#3B665A]">
                             ~Rp{' '}
                             {Number(sug.estimated_price).toLocaleString('id-ID')}
                           </span>
@@ -1500,7 +1591,7 @@ export default function BerandaPage() {
                 <select
                   value={quickCategory}
                   onChange={(e) => setQuickCategory(e.target.value)}
-                  className="rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2.5 text-xs font-medium text-stone-700 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="min-h-[44px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-700 focus:bg-white focus:border-[#3B665A] focus:outline-none"
                 >
                   {activePockets.map((p) => (
                     <option key={p.key} value={p.key}>
@@ -1511,10 +1602,10 @@ export default function BerandaPage() {
 
                 <button
                   type="submit"
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer"
+                  className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 text-xs font-bold text-white transition-all active:scale-95 cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{isKidRole ? 'Titip Beli' : 'Tambah'}</span>
+                  <Plus size={14} weight="bold" />
+                  <span>{isKidRole ? 'Titip' : 'Tambah'}</span>
                 </button>
               </div>
             </form>
@@ -1522,7 +1613,7 @@ export default function BerandaPage() {
         </div>
       </div>
 
-      {/* BACKDROP & MENU QUICK ACTION (+) KHUSUS MOBILE */}
+      {/* BACKDROP & FAB MOBILE */}
       {showFabMenu && (
         <div
           onClick={() => setShowFabMenu(false)}
@@ -1530,44 +1621,43 @@ export default function BerandaPage() {
         />
       )}
 
-      <div className="md:hidden fixed bottom-24 right-5 z-40 flex flex-col items-end gap-2">
+      <div className="md:hidden fixed bottom-24 right-4 z-40 flex flex-col items-end gap-2">
         {showFabMenu && (
           <div className="flex flex-col items-end gap-2 mb-1">
             <button
               type="button"
               onClick={() => {
+                triggerHaptic(8);
                 setShowFabMenu(false);
                 setShowQuickModal(true);
               }}
-              className="inline-flex items-center gap-2.5 rounded-2xl bg-white border border-stone-200/90 px-4 py-2.5 text-xs font-medium text-stone-800 shadow-lg hover:bg-stone-50 cursor-pointer"
+              className="inline-flex items-center gap-2.5 rounded-full bg-white border border-stone-200/80 pl-4 pr-2 py-1.5 text-xs font-semibold text-stone-800 shadow-lg active:scale-95 cursor-pointer"
             >
-              <span>
-                {isKidRole ? 'Titip Kebutuhan Belanja' : 'Catat Kebutuhan Belanja'}
-              </span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                <ShoppingBag className="h-3.5 w-3.5" />
+              <span>{isKidRole ? 'Titip Beli' : 'Catat Belanja'}</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EBF3EF] text-[#3B665A]">
+                <ShoppingBag size={16} weight="duotone" />
               </span>
             </button>
 
             <Link
               href="/keluarga"
               onClick={() => setShowFabMenu(false)}
-              className="inline-flex items-center gap-2.5 rounded-2xl bg-white border border-stone-200/90 px-4 py-2.5 text-xs font-medium text-stone-800 shadow-lg hover:bg-stone-50"
+              className="inline-flex items-center gap-2.5 rounded-full bg-white border border-stone-200/80 pl-4 pr-2 py-1.5 text-xs font-semibold text-stone-800 shadow-lg active:scale-95"
             >
-              <span>Tambah Jadwal / Tugas Anak</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <CalendarPlus className="h-3.5 w-3.5" />
+              <span>Tambah Jadwal</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+                <CalendarPlus size={16} weight="duotone" />
               </span>
             </Link>
 
             <Link
               href="/jurnal"
               onClick={() => setShowFabMenu(false)}
-              className="inline-flex items-center gap-2.5 rounded-2xl bg-white border border-stone-200/90 px-4 py-2.5 text-xs font-medium text-stone-800 shadow-lg hover:bg-stone-50"
+              className="inline-flex items-center gap-2.5 rounded-full bg-white border border-stone-200/80 pl-4 pr-2 py-1.5 text-xs font-semibold text-stone-800 shadow-lg active:scale-95"
             >
-              <span>Tulis Jurnal Keluarga</span>
-              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-stone-100 text-stone-700">
-                <PenLine className="h-3.5 w-3.5" />
+              <span>Tulis Jurnal</span>
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-stone-100 text-stone-700">
+                <PencilSimple size={16} weight="duotone" />
               </span>
             </Link>
           </div>
@@ -1575,416 +1665,346 @@ export default function BerandaPage() {
 
         <button
           type="button"
-          onClick={() => setShowFabMenu((prev) => !prev)}
+          onClick={() => {
+            triggerHaptic(10);
+            setShowFabMenu((prev) => !prev);
+          }}
           aria-label="Aksi cepat"
-          className={`flex h-13 w-13 items-center justify-center rounded-2xl bg-[#3B665A] hover:bg-[#31554B] text-white shadow-lg shadow-[#3B665A]/25 transition-all duration-200 cursor-pointer ${
+          className={`flex h-13 w-13 items-center justify-center rounded-full bg-[#3B665A] hover:bg-[#31554B] text-white shadow-lg shadow-[#3B665A]/30 transition-all duration-200 active:scale-95 cursor-pointer ${
             showFabMenu ? 'rotate-45 bg-[#2D4E45]' : ''
           }`}
         >
-          <Plus className="h-6 w-6" strokeWidth={2} />
+          <Plus size={24} weight="bold" />
         </button>
       </div>
 
-      {/* MODAL SEMUA PINTASAN & KUSTOMISASI SLOT BERANDA ("LAINNYA") */}
-      {showAllShortcutsModal && (
-        <div
-          onClick={() => setShowAllShortcutsModal(false)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[85dvh] overflow-y-auto space-y-4"
-          >
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
-              <div>
-                <h3 className="text-base font-semibold text-stone-800">
-                  Semua Fitur & Pintasan Beranda
-                </h3>
-                <p className="text-xs text-stone-500 mt-0.5">
-                  Pilih hingga {MAX_HOME_SHORTCUTS} pintasan untuk disematkan
-                  di Beranda ({pinnedShortcutIds.length}/{MAX_HOME_SHORTCUTS}{' '}
-                  terpasang)
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAllShortcutsModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {resolvedShortcuts.map((item) => {
-                const Icon = item.icon;
-                const isPinned = pinnedShortcutIds.includes(item.id);
-
-                return (
-                  <div
-                    key={item.id}
-                    className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 border transition-colors ${
-                      isPinned
-                        ? 'bg-[#F3F8F5] border-[#B6D0C6]'
-                        : 'bg-[#F8F7F4] border-stone-200/70'
-                    }`}
-                  >
-                    {item.comingSoon ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          showToast(
-                            `${item.label} sedang dalam tahap pengembangan`
-                          )
-                        }
-                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                      >
-                        <div
-                          className={`flex h-10 w-10 items-center justify-center rounded-xl ${item.bg} text-white shrink-0`}
-                        >
-                          <Icon className="h-4.5 w-4.5" strokeWidth={1.8} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <p className="text-xs font-semibold text-stone-800 truncate">
-                              {item.label}
-                            </p>
-                            <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.2 text-[9px] font-semibold shrink-0">
-                              Segera
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-stone-500 truncate">
-                            {item.desc}
-                          </p>
-                        </div>
-                      </button>
-                    ) : (
-                      <Link
-                        href={item.href}
-                        onClick={() => setShowAllShortcutsModal(false)}
-                        className="flex items-center gap-3 min-w-0 flex-1"
-                      >
-                        <div
-                          className={`flex h-10 w-10 items-center justify-center rounded-xl ${item.bg} text-white shrink-0`}
-                        >
-                          <Icon className="h-4.5 w-4.5" strokeWidth={1.8} />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold text-stone-800 truncate">
-                            {item.label}
-                          </p>
-                          <p className="text-[11px] text-stone-500 truncate">
-                            {item.desc}
-                          </p>
-                        </div>
-                      </Link>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => handleTogglePinShortcut(item.id)}
-                      title={
-                        isPinned
-                          ? 'Lepas dari Beranda'
-                          : 'Sematkan ke Beranda'
-                      }
-                      className={`p-2 rounded-xl border transition-colors cursor-pointer shrink-0 ${
-                        isPinned
-                          ? 'bg-[#3B665A] text-white border-[#3B665A]'
-                          : 'bg-white text-stone-400 border-stone-200 hover:text-[#3B665A]'
-                      }`}
-                    >
-                      <Pin className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="rounded-2xl bg-[#FAF8F5] border border-stone-200/75 p-3 flex items-center justify-between gap-2.5 text-[11px] text-stone-600">
-              <div className="flex items-center gap-2 min-w-0">
-                <Sparkles className="h-4 w-4 text-[#3B665A] shrink-0" />
-                <span>
-                  Pilihan pintasan otomatis tersimpan ke akun Anda.
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleResetDefaultShortcuts}
-                className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200 px-2.5 py-1.5 text-[11px] font-medium text-stone-700 hover:bg-stone-50 cursor-pointer shrink-0"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Reset</span>
-              </button>
-            </div>
+      {/* BOTTOM SHEET: SEMUA PINTASAN */}
+      <SwipeableSheet
+        open={showAllShortcutsModal}
+        onClose={() => setShowAllShortcutsModal(false)}
+        maxWidthClass="max-w-lg"
+      >
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
+          <div>
+            <h3 className="text-base font-bold text-stone-900">Semua Fitur</h3>
+            <p className="text-xs text-stone-500 mt-0.5">
+              Tersemat {pinnedShortcutIds.length}/{MAX_HOME_SHORTCUTS} di beranda
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowAllShortcutsModal(false)}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
+          >
+            <X size={20} weight="bold" />
+          </button>
         </div>
-      )}
 
-      {/* MODAL DETAIL PRAKIRAAN CUACA PER JAM & BESOK */}
-      {showWeatherModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[85dvh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
-              <div className="text-left min-w-0">
-                <h3 className="text-base font-semibold text-stone-800">
-                  Prakiraan Cuaca
-                </h3>
-                <p className="text-xs text-stone-500 flex items-center gap-1 mt-0.5 truncate">
-                  <MapPin className="h-3 w-3 text-[#3B665A] shrink-0" />
-                  <span className="truncate">{weather.locationName}</span>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowWeatherModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {resolvedShortcuts.map((item) => {
+            const IconComp = item.icon;
+            const isPinned = pinnedShortcutIds.includes(item.id);
 
-            <div className="mt-3.5 inline-flex w-full rounded-xl bg-[#F5F3EE] p-1">
-              <button
-                type="button"
-                onClick={() => setWeatherTab('hourly')}
-                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  weatherTab === 'hourly'
-                    ? 'bg-white text-[#2F5249] shadow-2xs'
-                    : 'text-stone-500 hover:text-stone-800'
+            return (
+              <div
+                key={item.id}
+                className={`flex items-center justify-between gap-2.5 rounded-2xl p-3 border transition-colors ${
+                  isPinned
+                    ? 'bg-[#EBF3EF]/60 border-[#3B665A]/25'
+                    : 'bg-[#F6F5F1] border-transparent'
                 }`}
               >
-                Per Jam (Hari Ini)
-              </button>
-              <button
-                type="button"
-                onClick={() => setWeatherTab('tomorrow')}
-                className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                  weatherTab === 'tomorrow'
-                    ? 'bg-white text-[#2F5249] shadow-2xs'
-                    : 'text-stone-500 hover:text-stone-800'
-                }`}
-              >
-                Prakiraan Besok
-              </button>
-            </div>
+                <Link
+                  href={item.href}
+                  onClick={() => setShowAllShortcutsModal(false)}
+                  className="flex items-center gap-3 min-w-0 flex-1"
+                >
+                  <div
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl ${item.bg} text-white shrink-0`}
+                  >
+                    <IconComp size={20} weight="duotone" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-stone-800 truncate">
+                      {item.label}
+                    </p>
+                    <p className="text-[11px] text-stone-500 truncate">
+                      {item.desc}
+                    </p>
+                  </div>
+                </Link>
 
-            {loadingExtendedWeather ? (
-              <div className="py-10 text-center text-xs text-stone-500 flex items-center justify-center gap-2">
-                <RefreshCw className="h-4 w-4 animate-spin text-[#3B665A]" />
-                <span>Memuat detail prakiraan cuaca...</span>
+                <button
+                  type="button"
+                  onClick={() => handleTogglePinShortcut(item.id)}
+                  title={isPinned ? 'Lepas' : 'Sematkan'}
+                  className={`p-2 rounded-full border transition-colors cursor-pointer shrink-0 active:scale-95 ${
+                    isPinned
+                      ? 'bg-[#3B665A] text-white border-[#3B665A]'
+                      : 'bg-white text-stone-400 border-stone-200 hover:text-[#3B665A]'
+                  }`}
+                >
+                  <PushPin size={14} weight={isPinned ? 'fill' : 'regular'} />
+                </button>
               </div>
-            ) : weatherTab === 'hourly' ? (
-              <div className="mt-4 space-y-2 max-h-72 overflow-y-auto pr-1">
-                {extendedWeather?.hourly && extendedWeather.hourly.length > 0 ? (
-                  extendedWeather.hourly.map((h, i) => (
-                    <div
-                      key={`${h.timeLabel}-${i}`}
-                      className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 border ${
-                        i === 0
-                          ? 'bg-[#EBF3EF]/75 border-[#3B665A]/25'
-                          : 'bg-[#F8F7F4] border-stone-200/60'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="w-16 text-xs font-semibold text-stone-700">
-                          {h.timeLabel}
-                        </span>
-                        <span className="text-[#3B665A]">
-                          {renderWeatherIcon(h.code)}
-                        </span>
-                        <span className="text-xs text-stone-600">
-                          {describeWeatherCode(h.code)}
-                        </span>
-                      </div>
+            );
+          })}
+        </div>
 
-                      <div className="flex items-center gap-3">
-                        <span className="inline-flex items-center gap-1 text-[11px] text-sky-700">
-                          <Droplets className="h-3 w-3" />
-                          {h.rainProb}%
-                        </span>
-                        <span className="text-sm font-semibold text-stone-800 w-9 text-right">
-                          {h.temp}°
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="py-6 text-center text-xs text-stone-400">
-                    Detail per jam belum tersedia saat offline.
-                  </p>
-                )}
-              </div>
+        <div className="mt-4 rounded-2xl bg-[#F6F5F1] p-3 flex items-center justify-between gap-2.5 text-[11px] text-stone-600">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkle size={15} weight="fill" className="text-[#3B665A] shrink-0" />
+            <span>Tersimpan otomatis ke akun.</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetDefaultShortcuts}
+            className="inline-flex items-center gap-1 rounded-full bg-white border border-stone-200 px-3 py-1 text-[11px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer shrink-0 active:scale-95"
+          >
+            <ArrowCounterClockwise size={12} weight="bold" />
+            <span>Reset</span>
+          </button>
+        </div>
+      </SwipeableSheet>
+
+      {/* BOTTOM SHEET: DETAIL CUACA */}
+      <SwipeableSheet
+        open={showWeatherModal}
+        onClose={() => setShowWeatherModal(false)}
+      >
+        <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-stone-900">
+              Prakiraan Cuaca
+            </h3>
+            <p className="text-xs text-stone-500 flex items-center gap-1 mt-0.5 truncate">
+              <MapPin size={13} weight="fill" className="text-[#3B665A] shrink-0" />
+              <span className="truncate">{weather.locationName}</span>
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowWeatherModal(false)}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
+          >
+            <X size={20} weight="bold" />
+          </button>
+        </div>
+
+        <div className="mt-3.5 inline-flex w-full rounded-full bg-[#F6F5F1] p-1">
+          <button
+            type="button"
+            onClick={() => setWeatherTab('hourly')}
+            className={`flex-1 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+              weatherTab === 'hourly'
+                ? 'bg-white text-[#2F5249] shadow-xs'
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            Per Jam
+          </button>
+          <button
+            type="button"
+            onClick={() => setWeatherTab('tomorrow')}
+            className={`flex-1 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
+              weatherTab === 'tomorrow'
+                ? 'bg-white text-[#2F5249] shadow-xs'
+                : 'text-stone-500 hover:text-stone-800'
+            }`}
+          >
+            Besok
+          </button>
+        </div>
+
+        {loadingExtendedWeather ? (
+          <div className="py-10 text-center text-xs text-stone-500 flex items-center justify-center gap-2">
+            <ArrowsClockwise size={16} weight="bold" className="animate-spin text-[#3B665A]" />
+            <span>Memuat cuaca...</span>
+          </div>
+        ) : weatherTab === 'hourly' ? (
+          <div className="mt-4 space-y-2 max-h-72 overflow-y-auto pr-1">
+            {extendedWeather?.hourly && extendedWeather.hourly.length > 0 ? (
+              extendedWeather.hourly.map((h, i) => (
+                <div
+                  key={`${h.timeLabel}-${i}`}
+                  className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 ${
+                    i === 0 ? 'bg-[#EBF3EF]' : 'bg-[#F6F5F1]'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="w-16 text-xs font-bold text-stone-700">
+                      {h.timeLabel}
+                    </span>
+                    <span className="text-[#3B665A]">
+                      {renderWeatherIcon(h.code, 18)}
+                    </span>
+                    <span className="text-xs text-stone-600">
+                      {describeWeatherCode(h.code)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-sky-700 font-medium">
+                      <Drop size={12} weight="fill" />
+                      {h.rainProb}%
+                    </span>
+                    <span className="text-sm font-bold text-stone-900 w-9 text-right tabular-nums">
+                      {h.temp}°
+                    </span>
+                  </div>
+                </div>
+              ))
             ) : (
-              <div className="mt-4 space-y-3.5">
-                {extendedWeather?.tomorrow ? (
-                  <>
-                    <div className="rounded-2xl bg-gradient-to-br from-[#3B665A] to-[#568476] p-4 text-white">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-xs text-emerald-100">
-                            {extendedWeather.tomorrow.dateLabel}
-                          </p>
-                          <p className="text-base font-semibold mt-0.5">
-                            {describeWeatherCode(extendedWeather.tomorrow.code)}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <p className="text-lg font-bold">
-                            {extendedWeather.tomorrow.tempMin}° –{' '}
-                            {extendedWeather.tomorrow.tempMax}°
-                          </p>
-                          <p className="text-[11px] text-emerald-100 inline-flex items-center gap-1">
-                            <Droplets className="h-3 w-3" />
-                            Peluang hujan {extendedWeather.tomorrow.rainProbMax}%
-                          </p>
-                        </div>
-                      </div>
+              <p className="py-6 text-center text-xs text-stone-400">
+                Belum tersedia saat offline.
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="mt-4 space-y-3.5">
+            {extendedWeather?.tomorrow ? (
+              <>
+                <div className="rounded-2xl bg-gradient-to-br from-[#2F5249] to-[#4F7D70] p-4 text-white">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="text-xs text-emerald-100">
+                        {extendedWeather.tomorrow.dateLabel}
+                      </p>
+                      <p className="text-base font-bold mt-0.5">
+                        {describeWeatherCode(extendedWeather.tomorrow.code)}
+                      </p>
                     </div>
+                    <div className="text-right">
+                      <p className="text-lg font-bold tabular-nums">
+                        {extendedWeather.tomorrow.tempMin}° –{' '}
+                        {extendedWeather.tomorrow.tempMax}°
+                      </p>
+                      <p className="text-[11px] text-emerald-100 inline-flex items-center gap-1">
+                        <Drop size={12} weight="fill" />
+                        {extendedWeather.tomorrow.rainProbMax}%
+                      </p>
+                    </div>
+                  </div>
+                </div>
 
-                    <div className="grid grid-cols-4 gap-2 text-center">
-                      {extendedWeather.tomorrow.slots.map((slot) => (
-                        <div
-                          key={slot.label}
-                          className="rounded-2xl bg-[#F8F7F4] border border-stone-200/70 p-3 flex flex-col items-center gap-1.5 text-[#3B665A]"
-                        >
-                          <span className="text-[11px] text-stone-500">
-                            {slot.label}
-                          </span>
-                          {renderWeatherIcon(slot.code)}
-                          <span className="text-sm font-semibold text-stone-800">
-                            {slot.temp}°
-                          </span>
-                        </div>
-                      ))}
+                <div className="grid grid-cols-4 gap-2 text-center">
+                  {extendedWeather.tomorrow.slots.map((slot) => (
+                    <div
+                      key={slot.label}
+                      className="rounded-2xl bg-[#F6F5F1] p-3 flex flex-col items-center gap-1.5 text-[#3B665A]"
+                    >
+                      <span className="text-[11px] text-stone-500 font-medium">
+                        {slot.label}
+                      </span>
+                      {renderWeatherIcon(slot.code, 20)}
+                      <span className="text-sm font-bold text-stone-900 tabular-nums">
+                        {slot.temp}°
+                      </span>
                     </div>
-                  </>
-                ) : (
-                  <p className="py-6 text-center text-xs text-stone-400">
-                    Prakiraan besok belum tersedia saat offline.
-                  </p>
-                )}
+                  ))}
+                </div>
+              </>
+            ) : (
+              <p className="py-6 text-center text-xs text-stone-400">
+                Belum tersedia saat offline.
+              </p>
+            )}
+          </div>
+        )}
+      </SwipeableSheet>
+
+      {/* BOTTOM SHEET: CATAT CEPAT KEBUTUHAN */}
+      <SwipeableSheet
+        open={showQuickModal}
+        onClose={() => setShowQuickModal(false)}
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <h3 className="text-base font-bold text-stone-900">
+            {isKidRole ? 'Titip Kebutuhan' : 'Catat Kebutuhan'}
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowQuickModal(false)}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
+          >
+            <X size={20} weight="bold" />
+          </button>
+        </div>
+
+        <form onSubmit={handleQuickAddShopping} className="mt-4 space-y-3.5">
+          <div className="relative">
+            <input
+              type="text"
+              required
+              autoFocus
+              autoComplete="off"
+              placeholder={
+                isKidRole ? 'Buku tulis, susu...' : 'Beras 5kg, telur ayam...'
+              }
+              aria-label="Nama Barang"
+              value={quickItem}
+              onFocus={() => setShowSuggestions(true)}
+              onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
+              onChange={(e) => {
+                setQuickItem(e.target.value);
+                setQuickPrice(0);
+                setQuickAffiliateUrl(undefined);
+                setShowSuggestions(true);
+              }}
+              className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+            />
+
+            {showSuggestions && suggestions.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-white border border-stone-200 shadow-lg overflow-hidden">
+                {suggestions.map((sug) => (
+                  <button
+                    key={sug.id}
+                    type="button"
+                    onMouseDown={() => handleSelectSuggestion(sug)}
+                    className="w-full flex items-center justify-between px-4 py-2.5 text-left hover:bg-[#F6F5F1] border-b border-stone-100 last:border-b-0 cursor-pointer"
+                  >
+                    <div>
+                      <p className="text-xs font-semibold text-stone-800">
+                        {sug.name}
+                      </p>
+                      <p className="text-[11px] text-stone-500 capitalize">
+                        {sug.category} • {sug.default_unit}
+                      </p>
+                    </div>
+                    {!isKidRole && (
+                      <span className="text-xs font-bold text-[#3B665A]">
+                        ~Rp{' '}
+                        {Number(sug.estimated_price).toLocaleString('id-ID')}
+                      </span>
+                    )}
+                  </button>
+                ))}
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* MODAL CATAT CEPAT KEBUTUHAN */}
-      {showQuickModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div>
-                <h3 className="text-base font-semibold text-stone-800">
-                  {isKidRole ? 'Titip Kebutuhan Belanja' : 'Catat Kebutuhan Rumah'}
-                </h3>
-                <p className="text-xs font-normal text-stone-500">
-                  Otomatis terhubung ke katalog & pos anggaran
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowQuickModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+          <select
+            aria-label="Pos Anggaran"
+            value={quickCategory}
+            onChange={(e) => setQuickCategory(e.target.value)}
+            className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
+          >
+            {activePockets.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.shortLabel}
+              </option>
+            ))}
+          </select>
 
-            <form onSubmit={handleQuickAddShopping} className="mt-4 space-y-3.5">
-              <div className="relative">
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Nama Barang / Kebutuhan
-                </label>
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  autoComplete="off"
-                  placeholder={
-                    isKidRole
-                      ? 'Misal: Buku tulis, Pensil warna, Susu...'
-                      : 'Misal: Beras 5kg, Telur Ayam, Popok...'
-                  }
-                  value={quickItem}
-                  onFocus={() => setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
-                  onChange={(e) => {
-                    setQuickItem(e.target.value);
-                    setQuickPrice(0);
-                    setQuickAffiliateUrl(undefined);
-                    setShowSuggestions(true);
-                  }}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                />
-
-                {showSuggestions && suggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-white border border-stone-200 shadow-lg overflow-hidden">
-                    {suggestions.map((sug) => (
-                      <button
-                        key={sug.id}
-                        type="button"
-                        onMouseDown={() => handleSelectSuggestion(sug)}
-                        className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F3F7F5] border-b border-stone-100 last:border-b-0 cursor-pointer"
-                      >
-                        <div>
-                          <p className="text-xs font-medium text-stone-800">
-                            {sug.name}
-                          </p>
-                          <p className="text-[11px] text-stone-500 capitalize">
-                            Pos {sug.category} • {sug.default_unit}
-                          </p>
-                        </div>
-                        {!isKidRole && (
-                          <span className="text-xs font-medium text-[#3B665A]">
-                            ~Rp{' '}
-                            {Number(sug.estimated_price).toLocaleString('id-ID')}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Pos Anggaran
-                </label>
-                <select
-                  value={quickCategory}
-                  onChange={(e) => setQuickCategory(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
-                >
-                  {activePockets.map((p) => (
-                    <option key={p.key} value={p.key}>
-                      {p.shortLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowQuickModal(false)}
-                  className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#3B665A] px-5 py-2.5 text-xs font-medium text-white hover:bg-[#31554B] transition-colors cursor-pointer"
-                >
-                  {isKidRole ? 'Titip Beli' : 'Simpan ke Daftar'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          <button
+            type="submit"
+            className="w-full min-h-[50px] rounded-full bg-[#3B665A] text-sm font-bold text-white hover:bg-[#31554B] transition-all active:scale-[0.98] cursor-pointer"
+          >
+            {isKidRole ? 'Titip Beli' : 'Simpan'}
+          </button>
+        </form>
+      </SwipeableSheet>
     </div>
   );
 }

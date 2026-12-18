@@ -5,26 +5,25 @@ import Link from 'next/link';
 import { Coordinates, CalculationMethod, PrayerTimes } from 'adhan';
 import { supabase } from '@/lib/supabase/client';
 import {
-  AlertTriangle,
+  Warning,
   ArrowLeft,
   Bell,
-  BellOff,
-  BookOpenCheck,
+  BellSlash,
+  BookOpenText,
   Check,
   Clock,
   Compass,
   Gauge,
   MapPin,
   Moon,
-  Navigation,
-  RefreshCw,
-  RotateCcw,
+  NavigationArrow,
+  ArrowsClockwise,
+  ArrowCounterClockwise,
   Sun,
-  Sunrise,
-  Sunset,
-  Volume2,
+  SunHorizon,
+  SpeakerHigh,
   X,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 
 interface LocationInfo {
   lat: number;
@@ -98,6 +97,16 @@ const HIJRI_MONTHS_ID = [
   'Dzulqaidah',
   'Dzulhijjah',
 ];
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function formatHijriIndonesian(date: Date): string {
   const calendars = ['islamic-umalqura', 'islamic-civil', 'islamic'];
@@ -252,19 +261,19 @@ async function syncPrayerPushSubscription(
 }
 
 function getPrayerIcon(key: PrayerKey, isNext: boolean) {
-  const cls = `h-4 w-4 ${isNext ? 'text-white' : 'text-[#3B665A]'}`;
+  const cls = isNext ? 'text-white' : 'text-[#3B665A]';
   switch (key) {
     case 'imsak':
     case 'fajr':
-      return <Sunrise className={cls} strokeWidth={1.8} />;
+      return <SunHorizon size={18} weight="duotone" className={cls} />;
     case 'sunrise':
     case 'dhuhr':
     case 'asr':
-      return <Sun className={cls} strokeWidth={1.8} />;
+      return <Sun size={18} weight="duotone" className={cls} />;
     case 'maghrib':
-      return <Sunset className={cls} strokeWidth={1.8} />;
+      return <SunHorizon size={18} weight="fill" className={cls} />;
     case 'isha':
-      return <Moon className={cls} strokeWidth={1.8} />;
+      return <Moon size={18} weight="duotone" className={cls} />;
   }
 }
 
@@ -303,7 +312,6 @@ export default function JadwalSholatPage() {
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Timer detik untuk hitung mundur & progres busur
   useEffect(() => {
     const interval = setInterval(() => {
       setNow(new Date());
@@ -311,7 +319,6 @@ export default function JadwalSholatPage() {
     return () => clearInterval(interval);
   }, []);
 
-  // Muat preferensi notifikasi & sinkronkan koordinat + jadwal ke push_subscriptions
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let loadedPrefs = DEFAULT_NOTIF_PREFS;
@@ -333,7 +340,6 @@ export default function JadwalSholatPage() {
     }
   }, [location]);
 
-  // Aktivasi otomatis sensor kompas (dan unlock pada sentuhan pertama untuk Safari iOS)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const DeviceOrientationConstructor =
@@ -364,7 +370,6 @@ export default function JadwalSholatPage() {
     }
   }, []);
 
-  // Listener magnetometer absolut + kalkulasi akurasi kompas real-time
   useEffect(() => {
     if (!compassActive || typeof window === 'undefined') return;
 
@@ -377,7 +382,6 @@ export default function JadwalSholatPage() {
       isAbsolute: boolean,
       webkitAccuracy?: number
     ): CompassAccuracyInfo => {
-      // 1. Jika iOS menyediakan webkitCompassAccuracy (derajat deviasi)
       if (
         typeof webkitAccuracy === 'number' &&
         !Number.isNaN(webkitAccuracy) &&
@@ -408,7 +412,6 @@ export default function JadwalSholatPage() {
         };
       }
 
-      // 2. Untuk Android / Browser standar: hitung jitter/spread dari 12 sampel terakhir + status absolute
       const samples = recentRawSamplesRef.current;
       samples.push(compensatedDeg);
       if (samples.length > 12) samples.shift();
@@ -422,7 +425,6 @@ export default function JadwalSholatPage() {
         };
       }
 
-      // Hitung deviasi sudut melingkar terhadap rata-rata
       const ref = samples[samples.length - 1];
       const diffs = samples.map((s) => Math.abs(((s - ref + 540) % 360) - 180));
       const avgJitter = diffs.reduce((acc, d) => acc + d, 0) / diffs.length;
@@ -533,6 +535,7 @@ export default function JadwalSholatPage() {
   }, [compassActive, compassEpoch]);
 
   const handleEnableIosCompass = async () => {
+    triggerHaptic(8);
     if (typeof window === 'undefined') return;
     const DeviceOrientationConstructor =
       window.DeviceOrientationEvent as unknown as {
@@ -554,6 +557,7 @@ export default function JadwalSholatPage() {
   };
 
   const handleResetCompassCalibration = async () => {
+    triggerHaptic(12);
     smoothedHeadingRef.current = null;
     hasAbsoluteSourceRef.current = false;
     recentRawSamplesRef.current = [];
@@ -656,7 +660,6 @@ export default function JadwalSholatPage() {
     detectLocation(false);
   }, [detectLocation]);
 
-  // Hitung jadwal sholat Kemenag RI + progres waktu + arah kiblat
   const {
     scheduleList,
     nextPrayer,
@@ -766,7 +769,6 @@ export default function JadwalSholatPage() {
     const elapsed = Math.max(0, now.getTime() - prevTimeMs);
     const progress = Math.min(1, Math.max(0, elapsed / totalSpan));
 
-    // Arah kiblat (derajat dari Utara searah jarum jam)
     const kaabaLat = (21.4225 * Math.PI) / 180;
     const kaabaLon = (39.8262 * Math.PI) / 180;
     const userLat = (location.lat * Math.PI) / 180;
@@ -787,7 +789,6 @@ export default function JadwalSholatPage() {
     };
   }, [location, now]);
 
-  // Selisih sudut arah hadap HP ke Kiblat (-180° s/d +180°)
   const qiblaDelta = useMemo(() => {
     if (deviceHeading === null) return null;
     return ((qiblaDirection - deviceHeading + 540) % 360) - 180;
@@ -795,17 +796,13 @@ export default function JadwalSholatPage() {
 
   const isFacingQibla = qiblaDelta !== null && Math.abs(qiblaDelta) <= 5;
 
-  // Getaran lembut saat arah kompas oranye tepat sejajar dengan Ka'bah di puncak busur
   useEffect(() => {
     if (isFacingQibla && !wasFacingQiblaRef.current) {
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate(45);
-      }
+      triggerHaptic(45);
     }
     wasFacingQiblaRef.current = isFacingQibla;
   }, [isFacingQibla]);
 
-  // Trigger notifikasi saat tab/aplikasi terbuka
   useEffect(() => {
     if (notifPermission !== 'granted') return;
 
@@ -849,6 +846,7 @@ export default function JadwalSholatPage() {
   }, [now, scheduleList, notifPrefs, notifPermission, location.label]);
 
   const handleTogglePrayerNotif = async (item: PrayerScheduleItem) => {
+    triggerHaptic(8);
     if (!('Notification' in window)) {
       showToast('Browser ini belum mendukung notifikasi.');
       return;
@@ -883,6 +881,7 @@ export default function JadwalSholatPage() {
   };
 
   const handleTestPrayerNotification = async () => {
+    triggerHaptic(10);
     if (!('Notification' in window)) return;
     let perm = Notification.permission;
     if (perm === 'default') {
@@ -939,16 +938,13 @@ export default function JadwalSholatPage() {
     return { masehi, hijri };
   }, [now]);
 
-  // Geometri busur terpadu:
-  // 1. Ikon Ka'bah (🕋) TETAP di tengah atas puncak busur (90°)
-  // 2. Penunjuk oranye bergerak mengikuti arah kompas aktif di sepanjang busur
   const arcGeometry = useMemo(() => {
     const cx = 150;
     const cy = 136;
     const r = 104;
     const startDeg = 205;
     const endDeg = -25;
-    const totalDeg = startDeg - endDeg; // 230°
+    const totalDeg = startDeg - endDeg;
     const currentDeg = startDeg - arcProgress * totalDeg;
 
     const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -959,20 +955,16 @@ export default function JadwalSholatPage() {
     const dotX = cx + r * Math.cos(toRad(currentDeg));
     const dotY = cy - r * Math.sin(toRad(currentDeg));
 
-    // Ikon Ka'bah tetap terkunci di tengah atas busur (90°)
     const kaabaDeg = 90;
     const kaabaX = cx + r * Math.cos(toRad(kaabaDeg));
     const kaabaY = cy - r * Math.sin(toRad(kaabaDeg));
 
-    // Tombol/penunjuk kompas oranye bergerak di sepanjang busur sesuai selisih sudut kompas
-    // Saat qiblaDelta === 0 (lurus kiblat), penunjuk oranye tepat bertemu Ka'bah di 90°
     const clampedDelta =
       qiblaDelta === null ? 0 : Math.max(-105, Math.min(105, qiblaDelta));
     const compassDeg = 90 - clampedDelta;
     const compassX = cx + r * Math.cos(toRad(compassDeg));
     const compassY = cy - r * Math.sin(toRad(compassDeg));
 
-    // Sudut rotasi panah penunjuk arah keluar busur (0° = mengarah lurus ke atas menuju Ka'bah)
     const pointerRotationDeg = clampedDelta;
 
     const trackPath = `M ${startX.toFixed(2)} ${startY.toFixed(
@@ -993,9 +985,6 @@ export default function JadwalSholatPage() {
       compassX,
       compassY,
       pointerRotationDeg,
-      cx,
-      cy,
-      r,
     };
   }, [arcProgress, qiblaDelta]);
 
@@ -1025,30 +1014,30 @@ export default function JadwalSholatPage() {
   }, [compassAccuracy.level]);
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-28 md:pb-10 antialiased">
+    <div className="max-w-5xl mx-auto space-y-5 lg:space-y-6 pb-28 md:pb-12 antialiased">
       {/* Toast Feedback */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* Header Navigasi */}
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             href="/beranda"
-            className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50 transition-colors"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white border border-stone-200/80 text-stone-600 hover:bg-stone-50 transition-colors shrink-0"
             aria-label="Kembali ke Beranda"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft size={16} weight="bold" />
           </Link>
-          <div>
-            <h1 className="text-lg sm:text-xl font-semibold text-stone-800">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-stone-800 truncate">
               Jadwal Sholat
             </h1>
-            <p className="text-xs font-normal text-stone-500">
+            <p className="text-xs font-normal text-stone-500 truncate">
               {formattedDates.masehi}
               {formattedDates.hijri ? ` • ${formattedDates.hijri}` : ''}
             </p>
@@ -1058,320 +1047,424 @@ export default function JadwalSholatPage() {
         <button
           type="button"
           onClick={handleTestPrayerNotification}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 hover:border-[#3B665A] px-3 py-2 text-xs font-medium text-[#3B665A] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 hover:border-[#3B665A] px-3.5 py-2 text-xs font-semibold text-[#3B665A] transition-colors cursor-pointer shrink-0 active:scale-95"
         >
-          <Volume2 className="h-3.5 w-3.5" />
-          <span>Tes Notifikasi</span>
+          <SpeakerHigh size={15} weight="duotone" />
+          <span className="hidden sm:inline">Tes Notifikasi</span>
+          <span className="sm:hidden">Tes</span>
         </button>
       </div>
 
-      {/* HERO BUSUR TERPADU: KA'BAH TETAP DI TENGAH ATAS + PENUNJUK ORANYE KOMPAS AKTIF */}
-      <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#2A4C43] via-[#3B665A] to-[#568174] text-white px-5 pt-5 pb-6 sm:px-8 sm:pt-6 sm:pb-7 shadow-[0_14px_32px_-12px_rgba(37,69,60,0.3)]">
-        {/* Bar Atas: Lokasi & Status Push Latar Belakang */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              detectLocation(true);
-              showToast('Memperbarui koordinat lokasi...');
-            }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 px-3 py-1 text-xs font-medium text-white border border-white/15 transition-colors cursor-pointer"
-          >
-            <MapPin className="h-3 w-3 text-emerald-200" />
-            <span>{location.label}</span>
-            <RefreshCw
-              className={`h-3 w-3 ${detectingLoc ? 'animate-spin' : ''}`}
-            />
-          </button>
-
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${
-              pushSynced
-                ? 'bg-emerald-400/20 border-emerald-200/30 text-emerald-100'
-                : 'bg-white/10 border-white/15 text-white/80'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                pushSynced ? 'bg-emerald-300 animate-pulse' : 'bg-amber-300'
-              }`}
-            />
-            <span>{pushSynced ? 'Push Aktif' : 'Lokal Aktif'}</span>
-          </span>
-        </div>
-
-        {/* Busur Waktu Sholat & Kompas Kiblat Terpadu */}
-        <div className="relative mx-auto mt-3 flex flex-col items-center justify-center max-w-xs">
-          <svg
-            viewBox="0 0 300 175"
-            className="w-full max-w-[300px] overflow-visible"
-            aria-hidden="true"
-          >
-            {/* Jalur Busur Latar */}
-            <path
-              d={arcGeometry.trackPath}
-              fill="none"
-              stroke="rgba(255,255,255,0.22)"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-            />
-
-            {/* Jalur Progres Waktu Sholat */}
-            <path
-              d={arcGeometry.activePath}
-              fill="none"
-              stroke="#FFFFFF"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-            />
-
-            {/* Titik Kecil Progres Waktu Sholat Berjalan */}
-            <circle
-              cx={arcGeometry.dotX}
-              cy={arcGeometry.dotY}
-              r="4.5"
-              fill="#FFFFFF"
-              stroke="#2A4C43"
-              strokeWidth="1.5"
-            />
-
-            {/* 1. IKON KA'BAH TETAP DI TENGAH ATAS PUNCAK BUSUR (90°) */}
-            <g
-              transform={`translate(${arcGeometry.kaabaX.toFixed(
-                2
-              )}, ${arcGeometry.kaabaY.toFixed(2)})`}
-            >
-              {isFacingQibla && (
-                <circle r="24" fill="rgba(110, 231, 183, 0.30)" />
-              )}
-              <circle
-                r="17"
-                fill={isFacingQibla ? '#10B981' : '#FFFFFF'}
-                stroke={isFacingQibla ? '#ECFDF5' : 'rgba(255,255,255,0.45)'}
-                strokeWidth="2"
-              />
-              <text x="0" y="5.5" textAnchor="middle" fontSize="15.5">
-                🕋
-              </text>
-            </g>
-
-            {/* 2. TOMBOL / PENUNJUK ORANYE SEBAGAI ARAH KOMPAS AKTIF */}
-            {deviceHeading !== null && (
-              <g
-                transform={`translate(${arcGeometry.compassX.toFixed(
-                  2
-                )}, ${arcGeometry.compassY.toFixed(2)}) rotate(${arcGeometry.pointerRotationDeg.toFixed(
-                  1
-                )})`}
+      {/* GRID UTAMA 2 KOLOM DI DESKTOP */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
+        {/* KOLOM KIRI: HERO BUSUR TERPADU, KOMPAS KIBLAT + ZIKIR (DESKTOP) */}
+        <div className="lg:col-span-5 lg:sticky lg:top-8 space-y-5">
+          <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-b from-[#2A4C43] via-[#3B665A] to-[#568174] text-white px-5 pt-5 pb-6 sm:px-7 sm:pt-6 sm:pb-7 shadow-[0_14px_32px_-12px_rgba(37,69,60,0.3)]">
+            {/* Bar Atas: Lokasi & Status Push */}
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(6);
+                  detectLocation(true);
+                  showToast('Memperbarui koordinat lokasi...');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 px-3 py-1 text-xs font-medium text-white border border-white/15 transition-colors cursor-pointer max-w-[68%]"
               >
-                {/* Segitiga jarum arah keluar */}
-                <polygon
-                  points="0,-16 -5.5,-7 5.5,-7"
-                  fill={isFacingQibla ? '#34D399' : '#F59E0B'}
+                <MapPin
+                  size={13}
+                  weight="fill"
+                  className="text-emerald-200 shrink-0"
                 />
-                {/* Lingkaran utama tombol kompas oranye */}
-                <circle
-                  r="8.5"
-                  fill={isFacingQibla ? '#10B981' : '#F59E0B'}
-                  stroke="#FFFFFF"
-                  strokeWidth="2.5"
+                <span className="truncate">{location.label}</span>
+                <ArrowsClockwise
+                  size={12}
+                  weight="bold"
+                  className={detectingLoc ? 'animate-spin shrink-0' : 'shrink-0'}
                 />
-                <circle r="2.5" fill="#FFFFFF" />
-              </g>
-            )}
-          </svg>
+              </button>
 
-          {/* Info Waktu Sholat Berikutnya di Tengah Busur */}
-          <div className="-mt-16 text-center space-y-1">
-            <p className="text-xs font-medium text-emerald-100/90">
-              {formatRemainingHuman(countdownMs)}
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-white">
-              {nextPrayer.label} {nextPrayer.formatted}
-            </h2>
-            <p className="text-xs font-mono tabular-nums text-white/80 tracking-wider">
-              -{formatCountdownClock(countdownMs)}
-            </p>
-          </div>
-
-          {/* Keterangan Arah Kiblat, Akurasi Kompas & Tombol Kalibrasi */}
-          <div className="mt-4 flex flex-col items-center gap-2">
-            {/* Baris 1: Sudut Kiblat & Arah Kompas */}
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium border transition-colors ${
-                isFacingQibla
-                  ? 'bg-emerald-400/25 border-emerald-200/40 text-emerald-50'
-                  : 'bg-white/12 border-white/15 text-white/90'
-              }`}
-            >
-              <Compass className="h-3.5 w-3.5 text-amber-300" />
-              <span>
-                {deviceHeading !== null
-                  ? isFacingQibla
-                    ? `Lurus Kiblat (${qiblaDirection}°)`
-                    : `Kiblat ${qiblaDirection}° • Arah HP ${deviceHeading}°`
-                  : `Arah Kiblat ${qiblaDirection}° Barat Laut`}
-              </span>
-            </div>
-
-            {/* Baris 2: Indikator Akurasi Kompas + Tombol Kalibrasi */}
-            <div className="flex flex-wrap items-center justify-center gap-1.5">
               <span
-                title={`Sumber sensor: ${compassAccuracy.sourceLabel}`}
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${accuracyBadgeStyle.wrapper}`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${accuracyBadgeStyle.dot}`}
-                />
-                <Gauge className="h-3 w-3 opacity-85" />
-                <span>Akurasi: {compassAccuracy.label}</span>
-              </span>
-
-              <button
-                type="button"
-                onClick={() => setShowCalibrateModal(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-white/14 hover:bg-white/24 border border-white/20 px-2.5 py-1 text-[11px] font-medium text-white transition-colors cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3 text-amber-200" />
-                <span>Kalibrasi</span>
-              </button>
-            </div>
-
-            {needsIosGesture && (
-              <button
-                type="button"
-                onClick={handleEnableIosCompass}
-                className="inline-flex items-center gap-1 rounded-full bg-white text-[#2F5249] px-3 py-1 text-[11px] font-medium shadow-xs cursor-pointer"
-              >
-                <Navigation className="h-3 w-3" />
-                <span>Aktifkan Kompas Otomatis</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* DAFTAR WAKTU SHOLAT & SAKELAR NOTIFIKASI */}
-      <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-3">
-        <div className="flex items-center justify-between gap-2 pb-1">
-          <div>
-            <h2 className="text-base font-semibold text-stone-800">
-              Waktu Sholat & Pengingat
-            </h2>
-            <p className="text-xs font-normal text-stone-500">
-              {pushSynced
-                ? 'Background Push aktif — tetap masuk saat aplikasi ditutup'
-                : 'Ketuk ikon lonceng untuk mengaktifkan pengingat adzan'}
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-500 bg-[#F3F1EC] px-2.5 py-1 rounded-full shrink-0">
-            <Clock className="h-3 w-3" />
-            <span>Kemenag RI</span>
-          </span>
-        </div>
-
-        <div className="space-y-2">
-          {scheduleList.map((item) => {
-            const isNext = nextPrayer.key === item.key;
-            const isNotifOn = notifPrefs[item.key];
-
-            return (
-              <div
-                key={item.key}
-                className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 transition-colors ${
-                  isNext
-                    ? 'bg-[#3B665A] text-white shadow-xs'
-                    : 'bg-[#F8F7F4] text-stone-800'
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border shrink-0 ${
+                  pushSynced
+                    ? 'bg-emerald-400/20 border-emerald-200/30 text-emerald-100'
+                    : 'bg-white/10 border-white/15 text-white/80'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    pushSynced ? 'bg-emerald-300 animate-pulse' : 'bg-amber-300'
+                  }`}
+                />
+                <span>{pushSynced ? 'Push Aktif' : 'Lokal'}</span>
+              </span>
+            </div>
+
+            {/* Busur Waktu Sholat & Kompas Kiblat Terpadu */}
+            <div className="relative mx-auto mt-3 flex flex-col items-center justify-center max-w-xs">
+              <svg
+                viewBox="0 0 300 175"
+                className="w-full max-w-[300px] overflow-visible"
+                aria-hidden="true"
+              >
+                <path
+                  d={arcGeometry.trackPath}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.22)"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={arcGeometry.activePath}
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                />
+
+                {/* Penanda Progres Waktu Sholat (dengan halo halus & label agar tidak dikira Kiblat) */}
+                <g
+                  transform={`translate(${arcGeometry.dotX.toFixed(
+                    2
+                  )}, ${arcGeometry.dotY.toFixed(2)})`}
+                >
+                  <circle r="7.5" fill="rgba(255,255,255,0.25)" />
+                  <circle
+                    r="4"
+                    fill="#FFFFFF"
+                    stroke="#2A4C43"
+                    strokeWidth="1.5"
+                  />
+                </g>
+
+                {/* Ikon Ka'bah Tetap di Puncak Busur */}
+                <g
+                  transform={`translate(${arcGeometry.kaabaX.toFixed(
+                    2
+                  )}, ${arcGeometry.kaabaY.toFixed(2)})`}
+                >
+                  {isFacingQibla && (
+                    <circle r="24" fill="rgba(110, 231, 183, 0.30)" />
+                  )}
+                  <circle
+                    r="17"
+                    fill={isFacingQibla ? '#10B981' : '#FFFFFF'}
+                    stroke={isFacingQibla ? '#ECFDF5' : 'rgba(255,255,255,0.45)'}
+                    strokeWidth="2"
+                  />
+                  <text x="0" y="5.5" textAnchor="middle" fontSize="15.5">
+                    🕋
+                  </text>
+                  {deviceHeading === null && (
+                    <text
+                      x="0"
+                      y="-23"
+                      textAnchor="middle"
+                      fill="rgba(255,255,255,0.85)"
+                      fontSize="9"
+                      fontWeight="700"
+                      letterSpacing="0.8"
+                    >
+                      KIBLAT
+                    </text>
+                  )}
+                </g>
+
+                {/* Penunjuk Oranye Kompas Aktif (hanya tampil jika sensor tersedia) */}
+                {deviceHeading !== null && (
+                  <g
+                    transform={`translate(${arcGeometry.compassX.toFixed(
+                      2
+                    )}, ${arcGeometry.compassY.toFixed(2)}) rotate(${arcGeometry.pointerRotationDeg.toFixed(
+                      1
+                    )})`}
+                  >
+                    <polygon
+                      points="0,-16 -5.5,-7 5.5,-7"
+                      fill={isFacingQibla ? '#34D399' : '#F59E0B'}
+                    />
+                    <circle
+                      r="8.5"
+                      fill={isFacingQibla ? '#10B981' : '#F59E0B'}
+                      stroke="#FFFFFF"
+                      strokeWidth="2.5"
+                    />
+                    <circle r="2.5" fill="#FFFFFF" />
+                  </g>
+                )}
+              </svg>
+
+              {/* Info Waktu Sholat Berikutnya */}
+              <div className="-mt-16 text-center space-y-1">
+                <p className="text-xs font-medium text-emerald-100/90">
+                  {formatRemainingHuman(countdownMs)}
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white tabular-nums">
+                  {nextPrayer.label} {nextPrayer.formatted}
+                </h2>
+                <p className="text-xs font-mono tabular-nums text-white/80 tracking-wider">
+                  -{formatCountdownClock(countdownMs)}
+                </p>
+              </div>
+
+              {/* Info Sudut Kiblat, Legenda Mini, Akurasi & Tombol Kalibrasi */}
+              <div className="mt-4 flex flex-col items-center gap-2.5 w-full">
+                {/* Saat sensor kompas TIDAK tersedia (Desktop / Laptop) */}
+                {deviceHeading === null ? (
+                  <div className="w-full rounded-2xl bg-white/10 border border-white/15 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* Mini Kompas Statis Referensi Utara */}
+                      <svg
+                        viewBox="0 0 40 40"
+                        className="w-9 h-9 shrink-0"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="20"
+                          cy="20"
+                          r="17"
+                          fill="rgba(255,255,255,0.08)"
+                          stroke="rgba(255,255,255,0.3)"
+                          strokeWidth="1.5"
+                        />
+                        <text
+                          x="20"
+                          y="9"
+                          textAnchor="middle"
+                          fill="rgba(255,255,255,0.75)"
+                          fontSize="6.5"
+                          fontWeight="700"
+                        >
+                          U
+                        </text>
+                        <g transform={`rotate(${qiblaDirection} 20 20)`}>
+                          <polygon points="20,6 23,20 17,20" fill="#F59E0B" />
+                          <circle cx="20" cy="20" r="2.2" fill="#FFFFFF" />
+                        </g>
+                      </svg>
+                      <div className="min-w-0 text-left">
+                        <p className="text-xs font-bold text-white tabular-nums">
+                          Arah Kiblat {qiblaDirection}° dari Utara
+                        </p>
+                        <p className="text-[10.5px] text-white/75 leading-tight mt-0.5">
+                          Titik putih di busur adalah progres waktu sholat
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
                   <div
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl shrink-0 ${
-                      isNext
-                        ? 'bg-white/15'
-                        : 'bg-white border border-stone-200/70'
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-semibold border transition-colors ${
+                      isFacingQibla
+                        ? 'bg-emerald-400/25 border-emerald-200/40 text-emerald-50'
+                        : 'bg-white/12 border-white/15 text-white/90'
                     }`}
                   >
-                    {getPrayerIcon(item.key, isNext)}
+                    <Compass size={14} weight="fill" className="text-amber-300" />
+                    <span className="tabular-nums">
+                      {isFacingQibla
+                        ? `Lurus Kiblat (${qiblaDirection}°)`
+                        : `Kiblat ${qiblaDirection}° • Arah HP ${deviceHeading}°`}
+                    </span>
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold">{item.label}</span>
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {deviceHeading !== null && (
+                    <span
+                      title={`Sumber sensor: ${compassAccuracy.sourceLabel}`}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium border ${accuracyBadgeStyle.wrapper}`}
+                    >
                       <span
-                        className={`text-xs font-normal ${
-                          isNext ? 'text-white/75' : 'text-stone-400'
-                        }`}
-                      >
-                        {item.arabic}
-                      </span>
-                    </div>
-                    {isNext && (
-                      <p className="text-[11px] text-emerald-100 mt-0.5">
-                        Waktu berikutnya
-                      </p>
-                    )}
-                  </div>
+                        className={`h-1.5 w-1.5 rounded-full ${accuracyBadgeStyle.dot}`}
+                      />
+                      <Gauge size={13} weight="bold" className="opacity-85" />
+                      <span>{compassAccuracy.label}</span>
+                    </span>
+                  )}
+
+                  {deviceHeading !== null && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(6);
+                        setShowCalibrateModal(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-white/14 hover:bg-white/24 border border-white/20 px-3 py-1 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                    >
+                      <ArrowCounterClockwise
+                        size={12}
+                        weight="bold"
+                        className="text-amber-200"
+                      />
+                      <span>Kalibrasi</span>
+                    </button>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
-                  <span className="text-base font-semibold tabular-nums">
-                    {item.formatted}
-                  </span>
-
+                {needsIosGesture && (
                   <button
                     type="button"
-                    onClick={() => handleTogglePrayerNotif(item)}
-                    aria-label={`Pengingat ${item.label}`}
-                    title={
-                      isNotifOn
-                        ? `Matikan pengingat ${item.label}`
-                        : `Aktifkan pengingat ${item.label}`
-                    }
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                    onClick={handleEnableIosCompass}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#2F5249] px-3.5 py-1.5 text-[11px] font-bold shadow-xs cursor-pointer mt-1"
+                  >
+                    <NavigationArrow size={13} weight="fill" />
+                    <span>Aktifkan Kompas Otomatis</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Kartu Zikir Pagi & Petang — Desktop (proporsional di bawah Kiblat) */}
+          <Link
+            href="/zikir"
+            className="hidden lg:flex items-center justify-between gap-4 rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors shadow-2xs"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A] shrink-0">
+                <BookOpenText size={22} weight="duotone" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-stone-800 truncate">
+                  Lanjut Baca Zikir Pagi & Petang
+                </p>
+                <p className="text-xs font-normal text-stone-500 mt-0.5 line-clamp-2">
+                  Dilengkapi teks Arab, latin, terjemahan & penghitung tasbih
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-[#3B665A] shrink-0 rounded-full bg-[#EBF3EF] px-3 py-1.5">
+              Buka →
+            </span>
+          </Link>
+        </div>
+
+        {/* KOLOM KANAN: DAFTAR WAKTU SHOLAT (+ ZIKIR KHUSUS MOBILE) */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Daftar Waktu Sholat (Grouped List) */}
+          <section className="rounded-[26px] bg-white border border-stone-200/75 overflow-hidden shadow-2xs">
+            <div className="flex items-center justify-between gap-2 px-5 py-4 border-b border-stone-100">
+              <div>
+                <h2 className="text-base font-bold text-stone-800">
+                  Waktu Sholat & Pengingat
+                </h2>
+                <p className="text-xs font-normal text-stone-500">
+                  {pushSynced
+                    ? 'Background Push aktif — tetap masuk saat aplikasi ditutup'
+                    : 'Ketuk ikon lonceng untuk mengaktifkan pengingat adzan'}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 bg-[#F3F1EC] px-2.5 py-1 rounded-full shrink-0">
+                <Clock size={13} weight="bold" />
+                <span>Kemenag RI</span>
+              </span>
+            </div>
+
+            <div className="divide-y divide-stone-100">
+              {scheduleList.map((item) => {
+                const isNext = nextPrayer.key === item.key;
+                const isNotifOn = notifPrefs[item.key];
+
+                return (
+                  <div
+                    key={item.key}
+                    className={`flex items-center justify-between gap-3 px-5 py-3.5 transition-colors ${
                       isNext
-                        ? isNotifOn
-                          ? 'bg-white text-[#2F5249]'
-                          : 'bg-white/15 text-white/70 hover:bg-white/25'
-                        : isNotifOn
-                        ? 'bg-[#EBF3EF] text-[#3B665A] border border-[#3B665A]/20'
-                        : 'bg-white text-stone-400 border border-stone-200/80 hover:text-stone-600'
+                        ? 'bg-[#3B665A] text-white'
+                        : 'bg-white text-stone-800 hover:bg-[#FAF9F6]'
                     }`}
                   >
-                    {isNotifOn ? (
-                      <Bell className="h-4 w-4" strokeWidth={1.9} />
-                    ) : (
-                      <BellOff className="h-4 w-4" strokeWidth={1.8} />
-                    )}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`flex h-9 w-9 items-center justify-center rounded-xl shrink-0 ${
+                          isNext
+                            ? 'bg-white/15'
+                            : 'bg-[#F8F7F4] border border-stone-200/70'
+                        }`}
+                      >
+                        {getPrayerIcon(item.key, isNext)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold">{item.label}</span>
+                          <span
+                            className={`text-xs font-normal ${
+                              isNext ? 'text-white/75' : 'text-stone-400'
+                            }`}
+                          >
+                            {item.arabic}
+                          </span>
+                        </div>
+                        {isNext && (
+                          <p className="text-[11px] text-emerald-100 mt-0.5 font-medium">
+                            Waktu berikutnya
+                          </p>
+                        )}
+                      </div>
+                    </div>
 
-      {/* Kartu Tautan Cepat ke Zikir Pagi & Petang */}
-      <Link
-        href="/zikir"
-        className="flex items-center justify-between gap-4 rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors"
-      >
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A] shrink-0">
-            <BookOpenCheck className="h-5 w-5" strokeWidth={1.8} />
-          </div>
-          <div>
-            <p className="text-sm font-semibold text-stone-800">
-              Lanjut Baca Zikir Pagi & Petang
-            </p>
-            <p className="text-xs font-normal text-stone-500 mt-0.5">
-              Dilengkapi teks Arab, latin, terjemahan & penghitung tasbih
-            </p>
-          </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-base font-bold tabular-nums">
+                        {item.formatted}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePrayerNotif(item)}
+                        aria-label={`Pengingat ${item.label}`}
+                        title={
+                          isNotifOn
+                            ? `Matikan pengingat ${item.label}`
+                            : `Aktifkan pengingat ${item.label}`
+                        }
+                        className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors cursor-pointer active:scale-95 ${
+                          isNext
+                            ? isNotifOn
+                              ? 'bg-white text-[#2F5249]'
+                              : 'bg-white/15 text-white/70 hover:bg-white/25'
+                            : isNotifOn
+                            ? 'bg-[#EBF3EF] text-[#3B665A] border border-[#3B665A]/20'
+                            : 'bg-[#F8F7F4] text-stone-400 border border-stone-200/80 hover:text-stone-600'
+                        }`}
+                      >
+                        {isNotifOn ? (
+                          <Bell size={16} weight="fill" />
+                        ) : (
+                          <BellSlash size={16} weight="bold" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Kartu Zikir Pagi & Petang — Mobile */}
+          <Link
+            href="/zikir"
+            className="flex lg:hidden items-center justify-between gap-4 rounded-[24px] bg-white p-5 border border-stone-200/75 hover:border-[#6B9080] transition-colors shadow-2xs"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A] shrink-0">
+                <BookOpenText size={22} weight="duotone" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-stone-800">
+                  Lanjut Baca Zikir Pagi & Petang
+                </p>
+                <p className="text-xs font-normal text-stone-500 mt-0.5">
+                  Dilengkapi teks Arab, latin, terjemahan & penghitung tasbih
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-bold text-[#3B665A] shrink-0 rounded-full bg-[#EBF3EF] px-3 py-1.5">
+              Buka →
+            </span>
+          </Link>
         </div>
-        <span className="text-xs font-medium text-[#3B665A] shrink-0">
-          Buka →
-        </span>
-      </Link>
+      </div>
 
       {/* MODAL KALIBRASI KOMPAS KIBLAT */}
       {showCalibrateModal && (
@@ -1385,7 +1478,7 @@ export default function JadwalSholatPage() {
           >
             <div className="flex items-start justify-between gap-3 pb-3 border-b border-stone-100">
               <div>
-                <h3 className="text-base font-semibold text-stone-800">
+                <h3 className="text-base font-bold text-stone-800">
                   Kalibrasi Sensor Kompas
                 </h3>
                 <p className="text-xs text-stone-500 mt-0.5">
@@ -1395,17 +1488,16 @@ export default function JadwalSholatPage() {
               <button
                 type="button"
                 onClick={() => setShowCalibrateModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X size={18} weight="bold" />
               </button>
             </div>
 
-            {/* Status Akurasi Saat Ini */}
             <div className="rounded-2xl bg-[#F8F7F4] border border-stone-200/80 p-3.5 flex items-center justify-between gap-3">
               <div>
                 <p className="text-[11px] text-stone-500">Status Sensor Saat Ini</p>
-                <p className="text-sm font-semibold text-stone-800 mt-0.5">
+                <p className="text-sm font-bold text-stone-800 mt-0.5">
                   Akurasi {compassAccuracy.label}
                 </p>
                 <p className="text-[11px] text-stone-500 mt-0.5">
@@ -1413,7 +1505,7 @@ export default function JadwalSholatPage() {
                 </p>
               </div>
               <span
-                className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                className={`rounded-full px-3 py-1 text-[11px] font-bold shrink-0 ${
                   compassAccuracy.level === 'high'
                     ? 'bg-emerald-100 text-emerald-800'
                     : compassAccuracy.level === 'medium'
@@ -1429,7 +1521,6 @@ export default function JadwalSholatPage() {
               </span>
             </div>
 
-            {/* Ilustrasi Gerakan Angka 8 */}
             <div className="rounded-2xl bg-[#EBF3EF]/65 border border-[#3B665A]/15 p-4 flex flex-col items-center text-center space-y-2.5">
               <svg
                 viewBox="0 0 180 76"
@@ -1446,7 +1537,7 @@ export default function JadwalSholatPage() {
                 />
                 <circle cx="90" cy="38" r="5" fill="#F59E0B" />
               </svg>
-              <p className="text-xs font-medium text-stone-800">
+              <p className="text-xs font-bold text-stone-800">
                 Gerakkan ponsel membentuk pola angka 8 di udara
               </p>
               <p className="text-[11px] text-stone-600 leading-relaxed">
@@ -1456,8 +1547,12 @@ export default function JadwalSholatPage() {
             </div>
 
             {compassAccuracy.level === 'low' && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3 flex items-start gap-2 text-[11px] text-amber-900">
-                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="rounded-2xl bg-amber-50 border border-amber-200/80 p-3 flex items-start gap-2 text-[11px] text-amber-900">
+                <Warning
+                  size={16}
+                  weight="fill"
+                  className="text-amber-600 shrink-0 mt-0.5"
+                />
                 <span>
                   Jauhkan ponsel sementara dari casing bermagnet, laptop,
                   speaker, atau rangka besi yang dapat mengganggu magnetometer.
@@ -1469,16 +1564,16 @@ export default function JadwalSholatPage() {
               <button
                 type="button"
                 onClick={handleResetCompassCalibration}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-3.5 py-2.5 text-xs font-medium text-stone-700 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7ECE9] px-4 py-2.5 text-xs font-semibold text-stone-700 cursor-pointer"
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <ArrowCounterClockwise size={14} weight="bold" />
                 <span>Reset Sensor</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowCalibrateModal(false)}
-                className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white cursor-pointer"
+                className="rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
               >
                 Selesai
               </button>

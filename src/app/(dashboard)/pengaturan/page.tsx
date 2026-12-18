@@ -19,32 +19,35 @@ import {
   RecurringFinanceRule,
 } from '@/lib/finance/familyFinanceSync';
 import {
-  AlertCircle,
-  ArrowDownCircle,
+  WarningCircle,
+  ArrowCircleDown,
   ArrowLeft,
-  ArrowUpCircle,
-  CalendarClock,
+  ArrowCircleUp,
+  CalendarBlank,
   Check,
   Cloud,
   Copy,
-  Download,
+  DownloadSimple,
   Eye,
-  EyeOff,
-  Home,
-  KeyRound,
-  LogOut,
+  EyeSlash,
+  House,
+  Key,
+  SignOut,
   Play,
   Plus,
-  RefreshCw,
+  ArrowsClockwise,
   Repeat,
-  Save,
+  FloppyDisk,
   ShieldCheck,
-  Trash2,
-  Upload,
+  Trash,
+  UploadSimple,
   User,
   Users,
   Wallet,
-} from 'lucide-react';
+  Database,
+} from '@phosphor-icons/react';
+
+type MobileTab = 'akun' | 'keuangan' | 'data';
 
 interface MemberProfile {
   memberId: string;
@@ -88,6 +91,16 @@ const ROLE_LABELS: Record<string, string> = {
 
 const E2EE_KEY_PREFIX = 'sakeena_family_e2ee_key_';
 
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
+
 function isKidRole(role?: string): boolean {
   const normalized = (role || '').trim().toLowerCase();
   return normalized === 'kid' || normalized === 'anak';
@@ -107,22 +120,21 @@ function getCurrentYearMonth(): string {
 
 export default function PengaturanPage() {
   const router = useRouter();
+  const [mobileTab, setMobileTab] = useState<MobileTab>('akun');
+
   const [profile, setProfile] = useState<MemberProfile | null>(null);
   const [fullNameInput, setFullNameInput] = useState('');
   const [roleInput, setRoleInput] = useState('');
   const [familyNameInput, setFamilyNameInput] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Daftar anggota keluarga
   const [members, setMembers] = useState<CachedMember[]>([]);
 
-  // Konfigurasi Pos Anggaran
   const [allPockets] = useState<BudgetPocketConfig[]>(DEFAULT_BUDGET_POCKETS);
   const [activePocketKeys, setActivePocketKeys] = useState<string[]>([]);
   const [pocketLimits, setPocketLimits] = useState<Record<string, number>>({});
   const [savingBudget, setSavingBudget] = useState(false);
 
-  // Rutinitas Pemasukan & Pengeluaran Bulanan
   const [recurringRules, setRecurringRules] = useState<RecurringFinanceRule[]>(
     []
   );
@@ -135,11 +147,9 @@ export default function PengaturanPage() {
   const [recAmountNum, setRecAmountNum] = useState<number>(0);
   const [recDay, setRecDay] = useState<number>(1);
 
-  // Kunci Enkripsi End-to-End Obrolan Keluarga
   const [e2eeSecret, setE2eeSecret] = useState('');
   const [showE2eeSecret, setShowE2eeSecret] = useState(false);
 
-  // Status UI & Sinkronisasi
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -155,7 +165,6 @@ export default function PengaturanPage() {
     setTimeout(() => setToastMsg(null), 2800);
   }, []);
 
-  // Helper mencatat transaksi rutinitas ke Dexie localDB (selaras dengan skema KeuanganPage)
   const recordRuleTransaction = useCallback(
     async (
       rule: RecurringFinanceRule,
@@ -186,7 +195,6 @@ export default function PengaturanPage() {
     []
   );
 
-  // Terapkan konfigurasi keuangan ke state komponen (dijamin array aman)
   const applyFinanceConfigToState = useCallback(
     (cfg: FamilyFinanceConfig) => {
       const safeActiveKeys = Array.isArray(cfg.activePocketKeys)
@@ -229,9 +237,9 @@ export default function PengaturanPage() {
           hour: '2-digit',
           minute: '2-digit',
         });
-        setLastSyncText(`Tersinkron cloud pukul ${nowTime}`);
+        setLastSyncText(`Tersinkron ${nowTime}`);
       } else {
-        setLastSyncText('Gagal unggah ke cloud');
+        setLastSyncText('Gagal sinkron');
       }
       return ok;
     },
@@ -248,7 +256,6 @@ export default function PengaturanPage() {
     setRoleInput(parsed.role || '');
     setFamilyNameInput(parsed.familyName || '');
 
-    // 1. Muat cache lokal segera agar UI responsif
     const cachedMembers = localStorage.getItem(
       `sakeena_members_${parsed.familyId}`
     );
@@ -263,13 +270,11 @@ export default function PengaturanPage() {
     const initialLocalCfg = readLocalFinanceConfig(parsed.familyId);
     applyFinanceConfigToState(initialLocalCfg);
 
-    // Muat Kunci E2EE Obrolan Keluarga
     const storedSecret =
       localStorage.getItem(`${E2EE_KEY_PREFIX}${parsed.familyId}`) ||
       `sakeena-e2ee-v1-${parsed.familyId}`;
     setE2eeSecret(storedSecret);
 
-    // 2. Sinkronkan profil & daftar anggota dari Supabase
     const syncMemberFromSupabase = async () => {
       try {
         const {
@@ -327,7 +332,6 @@ export default function PengaturanPage() {
       }
     };
 
-    // 3. Tarik pagu anggaran & rutinitas terbaru dari cloud + jalankan auto-catat bulanan
     const syncFinanceSettingsAndAutoApply = async () => {
       const cloudCfg = await pullFamilyFinanceConfig(parsed.familyId);
       setCloudSyncError(getLastCloudFinanceSyncError());
@@ -380,7 +384,6 @@ export default function PengaturanPage() {
     syncMemberFromSupabase();
     syncFinanceSettingsAndAutoApply();
 
-    // 4. Dengarkan perubahan real-time dari perangkat pasangan
     const channel = supabase
       .channel(`pengaturan-finance-${parsed.familyId}`)
       .on(
@@ -469,6 +472,7 @@ export default function PengaturanPage() {
 
   const handleCopyInviteCode = () => {
     if (!profile?.inviteCode) return;
+    triggerHaptic(8);
     navigator.clipboard.writeText(profile.inviteCode);
     setCopiedCode(true);
     showToast('Kode undangan keluarga tersalin');
@@ -477,6 +481,7 @@ export default function PengaturanPage() {
 
   const handleCopyE2eeKey = () => {
     if (!e2eeSecret) return;
+    triggerHaptic(8);
     navigator.clipboard.writeText(e2eeSecret);
     setCopiedKey(true);
     showToast('Kunci enkripsi obrolan tersalin');
@@ -486,6 +491,7 @@ export default function PengaturanPage() {
   const handleSaveE2eeKey = (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !e2eeSecret.trim()) return;
+    triggerHaptic(10);
     localStorage.setItem(
       `${E2EE_KEY_PREFIX}${profile.familyId}`,
       e2eeSecret.trim()
@@ -497,6 +503,7 @@ export default function PengaturanPage() {
     e.preventDefault();
     if (!profile || !fullNameInput.trim() || savingProfile) return;
 
+    triggerHaptic(10);
     setSavingProfile(true);
     const nextFullName = fullNameInput.trim();
     const nextRole = roleInput || profile.role;
@@ -549,6 +556,7 @@ export default function PengaturanPage() {
   };
 
   const handleTogglePocketActive = (key: string) => {
+    triggerHaptic(6);
     setActivePocketKeys((prev) => {
       if (prev.includes(key)) {
         if (prev.length <= 1) {
@@ -566,11 +574,11 @@ export default function PengaturanPage() {
     setPocketLimits((prev) => ({ ...prev, [key]: numeric }));
   };
 
-  // Simpan Pos & Pagu Anggaran ke lokal + Cloud Supabase
   const handleSaveBudgetConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || savingBudget) return;
 
+    triggerHaptic(10);
     setSavingBudget(true);
     const nextCfg: FamilyFinanceConfig = {
       activePocketKeys,
@@ -592,7 +600,6 @@ export default function PengaturanPage() {
     );
   };
 
-  // Simpan daftar rutinitas ke lokal + Cloud Supabase
   const saveRecurringList = async (
     nextList: RecurringFinanceRule[],
     nextAutoFlag = autoApplyRecurring
@@ -623,6 +630,7 @@ export default function PengaturanPage() {
       return;
     }
 
+    triggerHaptic(10);
     const parsedDay = Math.min(31, Math.max(1, Number(recDay) || 1));
 
     const newRule: RecurringFinanceRule = {
@@ -649,6 +657,7 @@ export default function PengaturanPage() {
   };
 
   const handleToggleRecurringActive = async (id: string) => {
+    triggerHaptic(6);
     const nextList = recurringRules.map((r) =>
       r.id === id ? { ...r, isActive: !r.isActive } : r
     );
@@ -656,6 +665,7 @@ export default function PengaturanPage() {
   };
 
   const handleDeleteRecurringRule = async (id: string) => {
+    triggerHaptic(12);
     const synced = await saveRecurringList(
       recurringRules.filter((r) => r.id !== id)
     );
@@ -668,6 +678,7 @@ export default function PengaturanPage() {
 
   const handleApplyRuleNow = async (rule: RecurringFinanceRule) => {
     if (!profile) return;
+    triggerHaptic(10);
     const currentYM = getCurrentYearMonth();
     await recordRuleTransaction(rule, profile, currentYM);
 
@@ -681,6 +692,7 @@ export default function PengaturanPage() {
 
   const handleToggleAutoApply = async (checked: boolean) => {
     if (!profile) return;
+    triggerHaptic(6);
     setAutoApplyRecurring(checked);
     await saveRecurringList(recurringRules, checked);
     showToast(
@@ -692,6 +704,7 @@ export default function PengaturanPage() {
 
   const handleManualSync = async () => {
     if (!profile || isSyncing) return;
+    triggerHaptic(10);
     setIsSyncing(true);
     try {
       await syncEngine.syncAll(profile.familyId);
@@ -715,16 +728,16 @@ export default function PengaturanPage() {
         showToast('Gagal mengunggah ke cloud — cek info di bawah');
       }
     } catch {
-      setLastSyncText('Mode offline aktif');
+      setLastSyncText('Mode offline');
       showToast('Data aman tersimpan di perangkat');
     } finally {
       setIsSyncing(false);
     }
   };
 
-  // Ekspor seluruh data lokal (Dexie + Rutinitas + Impian + Jurnal + Berdua + Pagu) ke JSON
   const handleExportBackup = async () => {
     if (!profile) return;
+    triggerHaptic(10);
     try {
       const [shopping, transactions, activities] = await Promise.all([
         localDB.shopping_items
@@ -787,9 +800,9 @@ export default function PengaturanPage() {
     }
   };
 
-  // Pulihkan data dari file JSON cadangan & dorong ke cloud
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !profile) return;
 
     const reader = new FileReader();
@@ -881,6 +894,7 @@ export default function PengaturanPage() {
         }
 
         syncEngine.syncAll(profile.familyId);
+        triggerHaptic(14);
         showToast('Data berhasil dipulihkan & disinkronkan');
       } catch {
         showToast('Gagal membaca file cadangan');
@@ -890,6 +904,7 @@ export default function PengaturanPage() {
   };
 
   const handleLogout = () => {
+    triggerHaptic(14);
     localStorage.removeItem('sakeena_member_profile');
     router.push('/');
     router.refresh();
@@ -904,30 +919,109 @@ export default function PengaturanPage() {
     : [];
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-5xl mx-auto space-y-5 lg:space-y-6 pb-28 md:pb-12 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Header Navigasi */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <Link
-            href="/beranda"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors"
+      {/* HEADER MOBILE: Native Tab Title (tanpa tombol Back) */}
+      <header className="lg:hidden space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-stone-800 tracking-tight">
+              Pengaturan Akun
+            </h1>
+            <p className="text-xs text-stone-500 mt-0.5">
+              {profile.familyName} • {formatRoleLabel(profile.role)}
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold border ${
+              cloudSyncError
+                ? 'bg-amber-50 border-amber-200 text-amber-800'
+                : 'bg-[#EBF3EF] border-[#3B665A]/15 text-[#2F5249]'
+            }`}
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
-            <span>Beranda</span>
-          </Link>
+            <Cloud size={13} weight="fill" />
+            <span>{lastSyncText}</span>
+          </span>
         </div>
 
-        <div className="sm:text-right">
-          <h1 className="text-xl sm:text-2xl font-semibold text-stone-800 tracking-tight">
-            Pengaturan
+        {/* Mobile Segmented Tabs */}
+        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-stone-200/60 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(6);
+              setMobileTab('akun');
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
+              mobileTab === 'akun'
+                ? 'bg-white text-[#2F5249] shadow-xs'
+                : 'text-stone-600 hover:text-stone-800'
+            }`}
+          >
+            <User size={14} weight={mobileTab === 'akun' ? 'fill' : 'bold'} />
+            <span>Akun</span>
+          </button>
+          {!isKid && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(6);
+                setMobileTab('keuangan');
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
+                mobileTab === 'keuangan'
+                  ? 'bg-white text-[#2F5249] shadow-xs'
+                  : 'text-stone-600 hover:text-stone-800'
+              }`}
+            >
+              <Wallet
+                size={14}
+                weight={mobileTab === 'keuangan' ? 'fill' : 'bold'}
+              />
+              <span>Keuangan</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(6);
+              setMobileTab('data');
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-bold transition-all cursor-pointer ${
+              mobileTab === 'data'
+                ? 'bg-white text-[#2F5249] shadow-xs'
+                : 'text-stone-600 hover:text-stone-800'
+            }`}
+          >
+            <Database
+              size={14}
+              weight={mobileTab === 'data' ? 'fill' : 'bold'}
+            />
+            <span>Data</span>
+          </button>
+        </div>
+      </header>
+
+      {/* HEADER DESKTOP */}
+      <div className="hidden lg:flex items-center justify-between gap-3">
+        <Link
+          href="/beranda"
+          className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 px-3.5 py-2 text-xs font-semibold text-stone-600 hover:bg-stone-50 transition-colors"
+        >
+          <ArrowLeft size={14} weight="bold" />
+          <span>Beranda</span>
+        </Link>
+
+        <div className="text-right">
+          <h1 className="text-2xl font-bold text-stone-800 tracking-tight">
+            Pengaturan Akun & Keluarga
           </h1>
           <p className="text-xs font-normal text-stone-500 mt-0.5">
             Kelola profil, rutinitas keuangan, pagu anggaran, enkripsi & cadangan data
@@ -935,19 +1029,23 @@ export default function PengaturanPage() {
         </div>
       </div>
 
-      {/* GRID UTAMA 2 KOLOM: Kiri (5 Kolom) & Kanan (7 Kolom) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* KOLOM KIRI: Kartu Ruang Keluarga, Anggota, Enkripsi E2EE, Sinkronisasi & Sesi */}
+      {/* GRID UTAMA */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-start">
+        {/* KOLOM KIRI */}
         <div className="lg:col-span-5 lg:sticky lg:top-8 space-y-5">
-          {/* Kartu Identitas Ruang Keluarga & Kode Undangan */}
-          <section className="rounded-[26px] bg-gradient-to-br from-[#3B665A] to-[#527F72] text-white p-5 sm:p-6 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.25)] space-y-4">
+          {/* Kartu Identitas Ruang Keluarga — tampil di Mobile tab 'akun' & Desktop */}
+          <section
+            className={`${
+              mobileTab === 'akun' ? 'block' : 'hidden lg:block'
+            } rounded-[26px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#527F72] text-white p-5 sm:p-6 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)] space-y-4`}
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-normal text-white/90">
-                  <Home className="h-3 w-3" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-white/95">
+                  <House size={13} weight="fill" />
                   Ruang Keluarga Aktif
                 </span>
-                <h2 className="mt-2 text-lg font-semibold text-white">
+                <h2 className="mt-2.5 text-lg font-bold text-white">
                   {profile.familyName}
                 </h2>
                 <p className="text-xs font-normal text-white/80 mt-0.5">
@@ -963,23 +1061,23 @@ export default function PengaturanPage() {
                   <p className="text-[11px] font-normal text-white/75">
                     Kode Undangan Keluarga
                   </p>
-                  <p className="text-sm font-semibold tracking-widest text-white mt-0.5">
+                  <p className="text-sm font-bold tracking-widest text-white mt-0.5 font-mono">
                     {profile.inviteCode}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={handleCopyInviteCode}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-3 py-2 text-xs font-medium transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white text-[#2F5249] hover:bg-[#F3F7F5] px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer shrink-0 active:scale-95"
                 >
                   {copiedCode ? (
                     <>
-                      <Check className="h-3.5 w-3.5" />
+                      <Check size={14} weight="bold" />
                       <span>Tersalin</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="h-3.5 w-3.5" />
+                      <Copy size={14} weight="bold" />
                       <span>Salin</span>
                     </>
                   )}
@@ -987,18 +1085,17 @@ export default function PengaturanPage() {
               </div>
             )}
 
-            {/* Daftar Anggota Terdaftar */}
             {members.length > 0 && (
               <div className="pt-1 space-y-2">
-                <p className="text-[11px] font-normal text-white/80 flex items-center gap-1.5">
-                  <Users className="h-3.5 w-3.5" />
+                <p className="text-[11px] font-medium text-white/85 flex items-center gap-1.5">
+                  <Users size={14} weight="duotone" />
                   <span>Anggota Terhubung ({members.length})</span>
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {members.map((m) => (
                     <span
                       key={m.id}
-                      className="rounded-full bg-white/15 px-3 py-1 text-xs font-normal text-white"
+                      className="rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-white"
                     >
                       {m.full_name} • {formatRoleLabel(m.role)}
                     </span>
@@ -1008,18 +1105,20 @@ export default function PengaturanPage() {
             )}
           </section>
 
-          {/* Kartu Kunci Enkripsi E2EE Obrolan */}
+          {/* Kartu Kunci Enkripsi E2EE — tampil di Mobile tab 'data' & Desktop */}
           <form
             onSubmit={handleSaveE2eeKey}
-            className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5"
+            className={`${
+              mobileTab === 'data' ? 'block' : 'hidden lg:block'
+            } rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5 shadow-2xs`}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                  <KeyRound className="h-4 w-4" strokeWidth={1.8} />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A] shrink-0">
+                  <Key size={18} weight="duotone" />
                 </span>
-                <div>
-                  <h3 className="text-sm font-semibold text-stone-800">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-stone-800 truncate">
                     Kunci Enkripsi Obrolan (E2EE)
                   </h3>
                   <p className="text-[11px] font-normal text-stone-500">
@@ -1031,12 +1130,12 @@ export default function PengaturanPage() {
               <button
                 type="button"
                 onClick={handleCopyE2eeKey}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-2.5 py-1.5 text-[11px] font-medium text-stone-700 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-[#F3F1EC] hover:bg-[#E7ECE9] px-3 py-1.5 text-[11px] font-semibold text-stone-700 cursor-pointer shrink-0"
               >
                 {copiedKey ? (
-                  <Check className="h-3.5 w-3.5 text-[#3B665A]" />
+                  <Check size={13} weight="bold" className="text-[#3B665A]" />
                 ) : (
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy size={13} weight="bold" />
                 )}
                 <span>{copiedKey ? 'Tersalin' : 'Salin'}</span>
               </button>
@@ -1056,33 +1155,37 @@ export default function PengaturanPage() {
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
                 >
                   {showE2eeSecret ? (
-                    <EyeOff className="h-3.5 w-3.5" />
+                    <EyeSlash size={15} weight="bold" />
                   ) : (
-                    <Eye className="h-3.5 w-3.5" />
+                    <Eye size={15} weight="bold" />
                   )}
                 </button>
               </div>
               <button
                 type="submit"
-                className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-3 py-2 text-xs font-medium text-white shrink-0 cursor-pointer"
+                className="rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-bold text-white shrink-0 cursor-pointer active:scale-95 transition-all"
               >
                 Simpan
               </button>
             </div>
           </form>
 
-          {/* Kartu Status Sinkronisasi & Sesi */}
-          <section className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                  <Cloud className="h-4 w-4" strokeWidth={1.8} />
+          {/* Kartu Sinkronisasi — tampil di Mobile tab 'data' & Desktop */}
+          <section
+            className={`${
+              mobileTab === 'data' ? 'block' : 'hidden lg:block'
+            } rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-4 shadow-2xs`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A] shrink-0">
+                  <Cloud size={18} weight="duotone" />
                 </span>
-                <div>
-                  <h3 className="text-sm font-semibold text-stone-800">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-stone-800">
                     Sinkronisasi Data
                   </h3>
-                  <p className="text-[11px] font-normal text-stone-500">
+                  <p className="text-[11px] font-normal text-stone-500 truncate">
                     {lastSyncText}
                   </p>
                 </div>
@@ -1092,52 +1195,59 @@ export default function PengaturanPage() {
                 type="button"
                 onClick={handleManualSync}
                 disabled={isSyncing}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] px-3 py-2 text-xs font-medium text-stone-700 transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F1EC] hover:bg-[#E7ECE9] px-3.5 py-2 text-xs font-semibold text-stone-700 transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                <ArrowsClockwise
+                  size={14}
+                  weight="bold"
+                  className={isSyncing ? 'animate-spin' : ''}
                 />
-                <span>{isSyncing ? 'Menyinkronkan...' : 'Sinkronkan'}</span>
+                <span>{isSyncing ? 'Sinkron...' : 'Sinkronkan'}</span>
               </button>
             </div>
 
             {cloudSyncError && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200/80 p-3 flex items-start gap-2 text-[11px] text-amber-900">
-                <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="rounded-2xl bg-amber-50 border border-amber-200/80 p-3 flex items-start gap-2 text-[11px] text-amber-900">
+                <WarningCircle
+                  size={16}
+                  weight="fill"
+                  className="text-amber-600 shrink-0 mt-0.5"
+                />
                 <div className="min-w-0">
-                  <p className="font-semibold">Info Sinkronisasi Cloud:</p>
+                  <p className="font-bold">Info Sinkronisasi Cloud:</p>
                   <p className="break-words mt-0.5">{cloudSyncError}</p>
                 </div>
               </div>
             )}
 
-            <div className="pt-3 border-t border-stone-100">
+            {/* Logout Desktop (di mobile ada di tab Akun) */}
+            <div className="hidden lg:block pt-3 border-t border-stone-100">
               {!confirmLogout ? (
                 <button
                   type="button"
                   onClick={() => setConfirmLogout(true)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-200/90 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 px-4 py-2.5 text-xs font-medium text-stone-600 transition-colors cursor-pointer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full border border-stone-200/90 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 px-4 py-2.5 text-xs font-semibold text-stone-600 transition-colors cursor-pointer"
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <SignOut size={15} weight="bold" />
                   <span>Keluar dari Perangkat Ini</span>
                 </button>
               ) : (
                 <div className="rounded-2xl bg-rose-50/70 border border-rose-200/80 p-3.5 space-y-2.5">
-                  <p className="text-xs font-normal text-rose-900">
+                  <p className="text-xs font-medium text-rose-900">
                     Yakin ingin keluar dari perangkat ini?
                   </p>
                   <div className="flex items-center justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => setConfirmLogout(false)}
-                      className="rounded-xl bg-white px-3 py-1.5 text-xs font-medium text-stone-600 border border-stone-200 cursor-pointer"
+                      className="rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-stone-600 border border-stone-200 cursor-pointer"
                     >
                       Batal
                     </button>
                     <button
                       type="button"
                       onClick={handleLogout}
-                      className="rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-rose-700 cursor-pointer"
+                      className="rounded-full bg-rose-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
                     >
                       Ya, Keluar
                     </button>
@@ -1148,19 +1258,21 @@ export default function PengaturanPage() {
           </section>
         </div>
 
-        {/* KOLOM KANAN: Profil, Rutinitas Keuangan, Pagu Anggaran & Cadangan Data */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* 1. Form Profil & Peran Anggota */}
+        {/* KOLOM KANAN */}
+        <div className="lg:col-span-7 space-y-5 lg:space-y-6">
+          {/* 1. Form Profil & Peran Anggota — tampil di Mobile tab 'akun' & Desktop */}
           <form
             onSubmit={handleSaveProfile}
-            className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4"
+            className={`${
+              mobileTab === 'akun' ? 'block' : 'hidden lg:block'
+            } rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4 shadow-2xs`}
           >
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-700">
-                <User className="h-4 w-4" strokeWidth={1.8} />
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-700">
+                <User size={18} weight="duotone" />
               </span>
               <div>
-                <h2 className="text-base font-semibold text-stone-800">
+                <h2 className="text-base font-bold text-stone-800">
                   Profil & Peran Anggota
                 </h2>
                 <p className="text-xs font-normal text-stone-500">
@@ -1171,7 +1283,7 @@ export default function PengaturanPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
+                <label className="block text-xs font-semibold text-stone-600 mb-1">
                   Nama Panggilan
                 </label>
                 <input
@@ -1184,7 +1296,7 @@ export default function PengaturanPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
+                <label className="block text-xs font-semibold text-stone-600 mb-1">
                   Peran Anggota
                 </label>
                 <select
@@ -1202,7 +1314,7 @@ export default function PengaturanPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
+                <label className="block text-xs font-semibold text-stone-600 mb-1">
                   Nama Ruang Keluarga
                 </label>
                 <input
@@ -1219,24 +1331,68 @@ export default function PengaturanPage() {
               <button
                 type="submit"
                 disabled={savingProfile}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-50"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-bold text-white transition-all cursor-pointer disabled:opacity-50 active:scale-95"
               >
-                <Save className="h-3.5 w-3.5" />
+                <FloppyDisk size={15} weight="bold" />
                 <span>{savingProfile ? 'Menyimpan...' : 'Simpan Profil'}</span>
               </button>
             </div>
           </form>
 
-          {/* 2. Pengaturan Rutinitas Pemasukan & Pengeluaran Bulanan (Khusus Orang Tua) */}
+          {/* Logout Mobile (khusus tab Akun) */}
+          <div
+            className={`${
+              mobileTab === 'akun' ? 'block lg:hidden' : 'hidden'
+            }`}
+          >
+            {!confirmLogout ? (
+              <button
+                type="button"
+                onClick={() => setConfirmLogout(true)}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-white border border-stone-200/80 hover:bg-rose-50 hover:text-rose-700 px-4 py-3.5 text-xs font-bold text-rose-600 shadow-2xs transition-colors cursor-pointer"
+              >
+                <SignOut size={16} weight="bold" />
+                <span>Keluar dari Perangkat Ini</span>
+              </button>
+            ) : (
+              <div className="rounded-2xl bg-rose-50 border border-rose-200/80 p-4 space-y-3">
+                <p className="text-xs font-medium text-rose-900">
+                  Yakin ingin keluar dari perangkat ini?
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmLogout(false)}
+                    className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-stone-600 border border-stone-200 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="rounded-full bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+                  >
+                    Ya, Keluar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Rutinitas Pemasukan & Pengeluaran Bulanan — tampil di Mobile tab 'keuangan' & Desktop */}
           {!isKid && (
-            <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
+            <section
+              className={`${
+                mobileTab === 'keuangan' ? 'block' : 'hidden lg:block'
+              } rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4 shadow-2xs`}
+            >
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                    <Repeat className="h-4 w-4" strokeWidth={1.8} />
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
+                    <Repeat size={18} weight="duotone" />
                   </span>
                   <div>
-                    <h2 className="text-base font-semibold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-800">
                       Rutinitas Pemasukan & Pengeluaran
                     </h2>
                     <p className="text-xs font-normal text-stone-500">
@@ -1245,7 +1401,7 @@ export default function PengaturanPage() {
                   </div>
                 </div>
 
-                <label className="inline-flex items-center gap-2 text-xs text-stone-600 cursor-pointer select-none">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-600 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={autoApplyRecurring}
@@ -1257,22 +1413,28 @@ export default function PengaturanPage() {
               </div>
 
               {/* Ringkasan Arus Rutin Bulanan */}
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60">
-                  <p className="text-[11px] text-stone-500">Pemasukan Rutin</p>
-                  <p className="text-xs sm:text-sm font-semibold text-[#3B665A] mt-0.5">
+              <div className="grid grid-cols-3 gap-2">
+                <div className="rounded-2xl bg-[#F8F7F4] p-2.5 sm:p-3 border border-stone-200/60">
+                  <p className="text-[10px] sm:text-[11px] text-stone-500">
+                    Pemasukan
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold text-[#3B665A] mt-0.5 tabular-nums">
                     +Rp {recurringSummary.totalIncome.toLocaleString('id-ID')}
                   </p>
                 </div>
-                <div className="rounded-2xl bg-[#F8F7F4] p-3 border border-stone-200/60">
-                  <p className="text-[11px] text-stone-500">Pengeluaran Rutin</p>
-                  <p className="text-xs sm:text-sm font-semibold text-rose-700 mt-0.5">
+                <div className="rounded-2xl bg-[#F8F7F4] p-2.5 sm:p-3 border border-stone-200/60">
+                  <p className="text-[10px] sm:text-[11px] text-stone-500">
+                    Pengeluaran
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold text-rose-700 mt-0.5 tabular-nums">
                     -Rp {recurringSummary.totalExpense.toLocaleString('id-ID')}
                   </p>
                 </div>
-                <div className="rounded-2xl bg-[#EBF3EF]/70 p-3 border border-[#3B665A]/15">
-                  <p className="text-[11px] text-[#2F5249]">Selisih Bersih</p>
-                  <p className="text-xs sm:text-sm font-semibold text-[#2F5249] mt-0.5">
+                <div className="rounded-2xl bg-[#EBF3EF]/70 p-2.5 sm:p-3 border border-[#3B665A]/15">
+                  <p className="text-[10px] sm:text-[11px] text-[#2F5249]">
+                    Selisih
+                  </p>
+                  <p className="text-xs sm:text-sm font-bold text-[#2F5249] mt-0.5 tabular-nums">
                     {recurringSummary.net >= 0 ? '+' : '-'}Rp{' '}
                     {Math.abs(recurringSummary.net).toLocaleString('id-ID')}
                   </p>
@@ -1286,7 +1448,7 @@ export default function PengaturanPage() {
               >
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-500 mb-1">
                       Jenis Transaksi
                     </label>
                     <select
@@ -1304,7 +1466,7 @@ export default function PengaturanPage() {
                   </div>
 
                   <div className="sm:col-span-8">
-                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-500 mb-1">
                       Keterangan Jadwal
                     </label>
                     <input
@@ -1314,8 +1476,8 @@ export default function PengaturanPage() {
                       onChange={(e) => setRecTitle(e.target.value)}
                       placeholder={
                         recType === 'income'
-                          ? 'Contoh: Gaji Bulanan / Tunjangan / Bagi Hasil'
-                          : 'Contoh: Listrik & WiFi / SPP Anak / Cicilan'
+                          ? 'Contoh: Gaji Bulanan / Tunjangan'
+                          : 'Contoh: Listrik & WiFi / SPP Anak'
                       }
                       className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs text-stone-800 focus:border-[#4D7C72] focus:outline-none"
                     />
@@ -1324,7 +1486,7 @@ export default function PengaturanPage() {
 
                 <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
                   <div className="col-span-2 sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-500 mb-1">
                       {recType === 'income'
                         ? 'Sumber Pemasukan'
                         : 'Pos Pengeluaran'}
@@ -1349,7 +1511,7 @@ export default function PengaturanPage() {
                   </div>
 
                   <div className="col-span-1 sm:col-span-4">
-                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-500 mb-1">
                       Nominal (Rp)
                     </label>
                     <div className="relative">
@@ -1367,13 +1529,13 @@ export default function PengaturanPage() {
                         }
                         onChange={(e) => handleRecAmountChange(e.target.value)}
                         placeholder="0"
-                        className="w-full rounded-xl border border-stone-200 bg-white pl-8 pr-3 py-2 text-right text-xs font-semibold text-stone-800 focus:border-[#4D7C72] focus:outline-none"
+                        className="w-full rounded-xl border border-stone-200 bg-white pl-8 pr-3 py-2 text-right text-xs font-bold text-stone-800 focus:border-[#4D7C72] focus:outline-none tabular-nums"
                       />
                     </div>
                   </div>
 
                   <div className="col-span-1 sm:col-span-2">
-                    <label className="block text-[11px] font-medium text-stone-500 mb-1">
+                    <label className="block text-[11px] font-semibold text-stone-500 mb-1">
                       Tanggal Rutin
                     </label>
                     <select
@@ -1393,9 +1555,9 @@ export default function PengaturanPage() {
                   <div className="col-span-2 sm:col-span-2 flex justify-end">
                     <button
                       type="submit"
-                      className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-3 py-2 text-xs font-medium text-white cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-3 py-2 text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus size={14} weight="bold" />
                       <span>Tambah</span>
                     </button>
                   </div>
@@ -1408,7 +1570,7 @@ export default function PengaturanPage() {
                   Belum ada jadwal pemasukan atau pengeluaran rutin bulanan.
                 </p>
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-stone-100 rounded-2xl border border-stone-200/75 overflow-hidden">
                   {safeRecurringRules.map((rule) => {
                     const categoryLabel = resolveRecurringCategoryLabel(rule);
                     const appliedThisMonth =
@@ -1417,10 +1579,10 @@ export default function PengaturanPage() {
                     return (
                       <div
                         key={rule.id}
-                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl p-3.5 border transition-colors ${
+                        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3.5 transition-colors ${
                           rule.isActive
-                            ? 'bg-white border-stone-200/80'
-                            : 'bg-stone-50/60 border-stone-100 opacity-60'
+                            ? 'bg-white'
+                            : 'bg-stone-50/70 opacity-60'
                         }`}
                       >
                         <div className="flex items-start gap-2.5">
@@ -1435,15 +1597,23 @@ export default function PengaturanPage() {
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               {rule.type === 'income' ? (
-                                <ArrowUpCircle className="h-3.5 w-3.5 text-[#3B665A]" />
+                                <ArrowCircleUp
+                                  size={16}
+                                  weight="fill"
+                                  className="text-[#3B665A]"
+                                />
                               ) : (
-                                <ArrowDownCircle className="h-3.5 w-3.5 text-rose-600" />
+                                <ArrowCircleDown
+                                  size={16}
+                                  weight="fill"
+                                  className="text-rose-600"
+                                />
                               )}
-                              <span className="text-xs sm:text-sm font-semibold text-stone-800">
+                              <span className="text-xs sm:text-sm font-bold text-stone-800">
                                 {rule.title}
                               </span>
                               <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                   rule.type === 'income'
                                     ? 'bg-[#EBF3EF] text-[#2F5249]'
                                     : 'bg-[#F3F1EC] text-stone-600'
@@ -1454,12 +1624,12 @@ export default function PengaturanPage() {
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-stone-500">
                               <span className="inline-flex items-center gap-1">
-                                <CalendarClock className="h-3 w-3" />
+                                <CalendarBlank size={12} weight="bold" />
                                 Tiap tgl {rule.dayOfMonth}
                               </span>
                               <span>•</span>
                               <span
-                                className={`font-semibold ${
+                                className={`font-bold tabular-nums ${
                                   rule.type === 'income'
                                     ? 'text-[#3B665A]'
                                     : 'text-stone-700'
@@ -1469,8 +1639,8 @@ export default function PengaturanPage() {
                                 {rule.amount.toLocaleString('id-ID')}
                               </span>
                               {appliedThisMonth && (
-                                <span className="rounded-full bg-[#EBF3EF] text-[#2F5249] px-2 py-0.5 text-[10px] font-medium">
-                                  Tercatat bulan ini
+                                <span className="rounded-full bg-[#EBF3EF] text-[#2F5249] px-2 py-0.5 text-[10px] font-semibold">
+                                  Tercatat
                                 </span>
                               )}
                             </div>
@@ -1481,20 +1651,19 @@ export default function PengaturanPage() {
                           <button
                             type="button"
                             onClick={() => handleApplyRuleNow(rule)}
-                            title="Catat transaksi untuk bulan ini sekarang"
-                            className="inline-flex items-center gap-1 rounded-xl bg-[#EBF3EF] hover:bg-[#dcebe4] text-[#2F5249] px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-full bg-[#EBF3EF] hover:bg-[#dcebe4] text-[#2F5249] px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer"
                           >
-                            <Play className="h-3 w-3" />
-                            <span>Catat Bulan Ini</span>
+                            <Play size={11} weight="fill" />
+                            <span>Catat</span>
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleDeleteRecurringRule(rule.id)}
                             title="Hapus rutinitas"
-                            className="p-1.5 rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                            className="p-2 rounded-full text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={15} weight="bold" />
                           </button>
                         </div>
                       </div>
@@ -1505,19 +1674,21 @@ export default function PengaturanPage() {
             </section>
           )}
 
-          {/* 3. Konfigurasi Pos Anggaran Bulanan (Khusus Orang Tua) */}
+          {/* 3. Pos & Pagu Anggaran Bulanan — tampil di Mobile tab 'keuangan' & Desktop */}
           {!isKid && (
             <form
               onSubmit={handleSaveBudgetConfig}
-              className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4"
+              className={`${
+                mobileTab === 'keuangan' ? 'block' : 'hidden lg:block'
+              } rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4 shadow-2xs`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-                    <Wallet className="h-4 w-4" strokeWidth={1.8} />
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
+                    <Wallet size={18} weight="duotone" />
                   </span>
                   <div>
-                    <h2 className="text-base font-semibold text-stone-800">
+                    <h2 className="text-base font-bold text-stone-800">
                       Pos & Pagu Anggaran Bulanan
                     </h2>
                     <p className="text-xs font-normal text-stone-500">
@@ -1526,15 +1697,15 @@ export default function PengaturanPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#F7F5F0] px-3 py-1.5 text-xs">
+                <div className="rounded-full bg-[#F7F5F0] px-3.5 py-1.5 text-xs tabular-nums">
                   <span className="text-stone-500">Total Pagu: </span>
-                  <strong className="font-semibold text-[#3B665A]">
+                  <strong className="font-bold text-[#3B665A]">
                     Rp {totalMonthlyBudget.toLocaleString('id-ID')}
                   </strong>
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="divide-y divide-stone-100 rounded-2xl border border-stone-200/75 overflow-hidden">
                 {allPockets.map((pocket) => {
                   const isActive = activePocketKeys.includes(pocket.key);
                   const limitVal =
@@ -1543,30 +1714,28 @@ export default function PengaturanPage() {
                   return (
                     <div
                       key={pocket.key}
-                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl p-3.5 border transition-colors ${
-                        isActive
-                          ? 'bg-[#F8F7F4] border-stone-200/80'
-                          : 'bg-stone-50/50 border-stone-100 opacity-65'
+                      className={`flex items-center justify-between gap-3 p-3.5 transition-colors ${
+                        isActive ? 'bg-white' : 'bg-stone-50/70 opacity-65'
                       }`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <input
                           type="checkbox"
                           checked={isActive}
                           onChange={() => handleTogglePocketActive(pocket.key)}
-                          className="h-4 w-4 rounded border-stone-300 accent-[#3B665A] cursor-pointer"
+                          className="h-4 w-4 rounded border-stone-300 accent-[#3B665A] cursor-pointer shrink-0"
                         />
-                        <div>
-                          <p className="text-sm font-medium text-stone-800">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-stone-800 truncate">
                             {pocket.shortLabel}
                           </p>
-                          <p className="text-[11px] font-normal text-stone-500">
+                          <p className="text-[11px] font-normal text-stone-500 truncate">
                             {pocket.description}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 self-end sm:self-auto">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-xs font-normal text-stone-400">
                           Rp
                         </span>
@@ -1578,7 +1747,7 @@ export default function PengaturanPage() {
                           onChange={(e) =>
                             handleLimitChange(pocket.key, e.target.value)
                           }
-                          className="w-32 rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-right text-xs font-semibold text-stone-800 disabled:bg-stone-100 focus:border-[#4D7C72] focus:outline-none"
+                          className="w-28 sm:w-32 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-1.5 text-right text-xs font-bold text-stone-800 disabled:bg-stone-100 focus:bg-white focus:border-[#4D7C72] focus:outline-none tabular-nums"
                         />
                       </div>
                     </div>
@@ -1590,9 +1759,9 @@ export default function PengaturanPage() {
                 <button
                   type="submit"
                   disabled={savingBudget}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-4 py-2.5 text-xs font-medium text-white transition-colors cursor-pointer disabled:opacity-50"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-5 py-2.5 text-xs font-bold text-white transition-all cursor-pointer disabled:opacity-50 active:scale-95"
                 >
-                  <Save className="h-3.5 w-3.5" />
+                  <FloppyDisk size={15} weight="bold" />
                   <span>
                     {savingBudget ? 'Menyimpan...' : 'Simpan Pagu Anggaran'}
                   </span>
@@ -1601,14 +1770,18 @@ export default function PengaturanPage() {
             </form>
           )}
 
-          {/* 4. Cadangan & Pemulihan Data Lokal */}
-          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
+          {/* 4. Cadangan & Pemulihan Data Lokal — tampil di Mobile tab 'data' & Desktop */}
+          <section
+            className={`${
+              mobileTab === 'data' ? 'block' : 'hidden lg:block'
+            } rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4 shadow-2xs`}
+          >
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-700">
-                <ShieldCheck className="h-4 w-4" strokeWidth={1.8} />
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-700">
+                <ShieldCheck size={18} weight="duotone" />
               </span>
               <div>
-                <h2 className="text-base font-semibold text-stone-800">
+                <h2 className="text-base font-bold text-stone-800">
                   Cadangan & Pemulihan Data
                 </h2>
                 <p className="text-xs font-normal text-stone-500">
@@ -1621,9 +1794,9 @@ export default function PengaturanPage() {
               <button
                 type="button"
                 onClick={handleExportBackup}
-                className="flex items-center justify-center gap-2 rounded-2xl bg-[#F8F7F4] hover:bg-[#F0EFEA] border border-stone-200/80 px-4 py-3 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-full bg-[#F8F7F4] hover:bg-[#F0EFEA] border border-stone-200/80 px-4 py-3 text-xs font-bold text-stone-800 transition-colors cursor-pointer"
               >
-                <Download className="h-4 w-4 text-[#3B665A]" />
+                <DownloadSimple size={16} weight="bold" className="text-[#3B665A]" />
                 <span>Unduh Cadangan (.JSON)</span>
               </button>
 
@@ -1637,9 +1810,9 @@ export default function PengaturanPage() {
               <button
                 type="button"
                 onClick={() => restoreInputRef.current?.click()}
-                className="flex items-center justify-center gap-2 rounded-2xl bg-[#F8F7F4] hover:bg-[#F0EFEA] border border-stone-200/80 px-4 py-3 text-xs font-medium text-stone-800 transition-colors cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-full bg-[#F8F7F4] hover:bg-[#F0EFEA] border border-stone-200/80 px-4 py-3 text-xs font-bold text-stone-800 transition-colors cursor-pointer"
               >
-                <Upload className="h-4 w-4 text-stone-600" />
+                <UploadSimple size={16} weight="bold" className="text-stone-600" />
                 <span>Pulihkan dari File Cadangan</span>
               </button>
             </div>

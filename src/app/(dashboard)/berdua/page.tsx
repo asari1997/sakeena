@@ -16,21 +16,22 @@ import {
   Heart,
   CalendarHeart,
   Plus,
-  Trash2,
-  Sparkles,
+  Trash,
+  Sparkle,
   Check,
   X,
-  Pencil,
-  ImagePlus,
+  PencilSimple,
+  ImageSquare,
   Cloud,
-  RefreshCw,
+  ArrowsClockwise,
   Sun,
-  Mountain,
+  Mountains,
   CloudRain,
-  Award,
-  ZoomIn,
+  Medal,
+  MagnifyingGlassPlus,
   ShieldCheck,
-} from 'lucide-react';
+  type Icon,
+} from '@phosphor-icons/react';
 
 interface MemberProfile {
   memberId: string;
@@ -76,7 +77,7 @@ const MOOD_META: Record<
     badgeText: string;
     dotBg: string;
     cardBorder: string;
-    icon: typeof Heart;
+    icon: Icon;
   }
 > = {
   joy: {
@@ -95,7 +96,7 @@ const MOOD_META: Record<
     badgeText: 'text-amber-800',
     dotBg: 'bg-amber-500',
     cardBorder: 'border-amber-200/80',
-    icon: Award,
+    icon: Medal,
   },
   warmth: {
     label: 'Ketenangan & Kebersamaan',
@@ -135,6 +136,16 @@ const DEFAULT_MILESTONES: CoupleMilestone[] = [
     photo: null,
   },
 ];
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function compressImageFile(
   file: File,
@@ -177,6 +188,73 @@ function getCoupleRecordId(familyId: string): string {
     return `00000000-0000-4000-8000-${familyId.slice(-12)}`;
   }
   return `couple-space-${familyId}`;
+}
+
+function SwipeableSheet({
+  open,
+  onClose,
+  children,
+  maxWidthClass = 'max-w-md',
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  maxWidthClass?: string;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition:
+            dragY > 0 ? 'none' : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className={`w-full ${maxWidthClass} rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[88dvh] overflow-y-auto`}
+      >
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 export default function BerduaPage() {
@@ -228,10 +306,9 @@ export default function BerduaPage() {
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3200);
+    setTimeout(() => setToastMsg(null), 2800);
   }, []);
 
-  // Kunci derivasi konsisten berbasis familyId agar Incognito, Browser Utama, & HP Pasangan selalu cocok
   const getFamilySecret = useCallback((target: MemberProfile) => {
     return target.familyId;
   }, []);
@@ -262,7 +339,6 @@ export default function BerduaPage() {
         }))
       );
 
-      // Tarik juga jadwal berdua dari Supabase agar sinkron lintas sesi/browser
       const { data: remoteDates } = await supabase
         .from('family_activities')
         .select('id, title, scheduled_date')
@@ -345,7 +421,6 @@ export default function BerduaPage() {
       }
 
       if (error) {
-        console.error('[Berdua Supabase Upsert Error]:', error);
         setCloudErrorDetail(error.message);
         setCloudSynced(false);
         return { ok: false, errorMsg: error.message };
@@ -373,9 +448,8 @@ export default function BerduaPage() {
           .maybeSingle();
 
         if (error) {
-          console.error('[Berdua Pull Error]:', error);
           setCloudErrorDetail(error.message);
-          if (!silent) showToast(`Gagal tarik data: ${error.message}`);
+          if (!silent) showToast(`Gagal tarik: ${error.message}`);
           return;
         }
 
@@ -422,9 +496,8 @@ export default function BerduaPage() {
                 localPayload.updatedAt
               );
             }
-            if (!silent) showToast('Ruang berdua terenkripsi & tersinkronisasi');
+            if (!silent) showToast('Terenkripsi & sinkron');
           } catch {
-            // Data lama memakai kunci versi sebelumnya: timpa otomatis dengan data lokal terenkripsi kunci baru
             const localRaw = localStorage.getItem(
               `sakeena_berdua_${targetProfile.familyId}`
             );
@@ -446,7 +519,7 @@ export default function BerduaPage() {
               reEncrypted,
               new Date().toISOString()
             );
-            if (!silent) showToast('Kunci enkripsi diperbarui & disinkronkan');
+            if (!silent) showToast('Kunci diperbarui & sinkron');
           }
         } else {
           const localRaw = localStorage.getItem(
@@ -474,14 +547,13 @@ export default function BerduaPage() {
           );
 
           if (!res.ok) {
-            if (!silent) showToast(`Gagal simpan cloud: ${res.errorMsg}`);
+            if (!silent) showToast(`Gagal simpan: ${res.errorMsg}`);
             return;
           }
-          if (!silent) showToast('Data berdua berhasil diunggah & dienkripsi');
+          if (!silent) showToast('Tersimpan & terenkripsi');
         }
-      } catch (err) {
-        console.error('[Berdua Exception]:', err);
-        if (!silent) showToast('Gagal terhubung ke server Supabase');
+      } catch {
+        if (!silent) showToast('Gagal terhubung ke cloud');
       } finally {
         if (!silent) setIsSyncingCloud(false);
       }
@@ -519,7 +591,7 @@ export default function BerduaPage() {
           plainJson
         );
       } catch {
-        showToast('Kapasitas lokal penuh, coba kurangi ukuran/jumlah foto');
+        showToast('Memori lokal penuh, kurangi ukuran foto');
       }
 
       const recordId = getCoupleRecordId(targetProfile.familyId);
@@ -557,7 +629,6 @@ export default function BerduaPage() {
 
         return res;
       } catch (err) {
-        console.error('[Berdua Persist Exception]:', err);
         setCloudSynced(false);
         return {
           ok: false,
@@ -570,7 +641,6 @@ export default function BerduaPage() {
     [getFamilySecret, showToast, upsertEncryptedRow]
   );
 
-  // Inisialisasi halaman 1x saat mount (kompatibel dengan React Strict Mode)
   useEffect(() => {
     if (didInitRef.current) return;
     didInitRef.current = true;
@@ -702,13 +772,9 @@ export default function BerduaPage() {
       const compressed = await compressImageFile(file, 460, 0.68);
       setPolaroidPhoto(compressed);
       const res = await persistCoupleState({ photo: compressed });
-      showToast(
-        res.ok
-          ? 'Foto utama terenkripsi & tersinkronisasi'
-          : `Tersimpan lokal saja (${res.errorMsg})`
-      );
+      showToast(res.ok ? 'Foto utama tersimpan' : `Lokal saja (${res.errorMsg})`);
     } catch {
-      showToast('Gagal memproses gambar');
+      showToast('Gagal memproses foto');
     }
   };
 
@@ -718,14 +784,11 @@ export default function BerduaPage() {
     const res = await persistCoupleState({
       caption: polaroidCaption.trim() || 'Kita, hari ini',
     });
-    showToast(
-      res.ok
-        ? 'Keterangan foto tersimpan & sinkron'
-        : `Tersimpan lokal saja (${res.errorMsg})`
-    );
+    showToast(res.ok ? 'Caption diperbarui' : `Lokal saja (${res.errorMsg})`);
   };
 
   const openNewMilestoneModal = () => {
+    triggerHaptic(8);
     setIsNewMilestone(true);
     setEditingMilestone({
       id: uuidv4(),
@@ -738,6 +801,7 @@ export default function BerduaPage() {
   };
 
   const openEditMilestoneModal = (item: CoupleMilestone) => {
+    triggerHaptic(6);
     setIsNewMilestone(false);
     setEditingMilestone({ mood: 'joy', ...item });
   };
@@ -751,7 +815,7 @@ export default function BerduaPage() {
       const compressed = await compressImageFile(file, 400, 0.62);
       setEditingMilestone({ ...editingMilestone, photo: compressed });
     } catch {
-      showToast('Gagal memuat foto momen');
+      showToast('Gagal memuat foto');
     }
   };
 
@@ -759,6 +823,7 @@ export default function BerduaPage() {
     e.preventDefault();
     if (!editingMilestone || !editingMilestone.title.trim()) return;
 
+    triggerHaptic(12);
     const cleaned: CoupleMilestone = {
       ...editingMilestone,
       title: editingMilestone.title.trim(),
@@ -773,31 +838,23 @@ export default function BerduaPage() {
     setMilestones(updated);
     setEditingMilestone(null);
     const res = await persistCoupleState({ milestones: updated });
-    showToast(
-      res.ok
-        ? isNewMilestone
-          ? 'Momen baru terenkripsi & tersinkronisasi'
-          : 'Perubahan momen tersimpan & sinkron'
-        : `Tersimpan lokal saja (${res.errorMsg})`
-    );
+    showToast(res.ok ? 'Momen tersimpan' : `Lokal saja (${res.errorMsg})`);
   };
 
   const handleDeleteMilestone = async (id: string) => {
+    triggerHaptic(12);
     const updated = milestones.filter((m) => m.id !== id);
     setMilestones(updated);
     setEditingMilestone(null);
     const res = await persistCoupleState({ milestones: updated });
-    showToast(
-      res.ok
-        ? 'Momen dihapus & disinkronkan'
-        : `Terhapus lokal saja (${res.errorMsg})`
-    );
+    showToast(res.ok ? 'Momen dihapus' : `Lokal saja (${res.errorMsg})`);
   };
 
   const handleScheduleDateNight = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !dateNightTitle.trim()) return;
 
+    triggerHaptic(12);
     const newActivity = {
       id: uuidv4(),
       family_id: profile.familyId,
@@ -824,10 +881,10 @@ export default function BerduaPage() {
       await localDB.family_activities.update(newActivity.id, {
         sync_status: 'synced',
       });
-      showToast('Waktu berdua tersimpan & sinkron ke cloud');
+      showToast('Jadwal berdua tersimpan');
     } else {
       syncEngine.syncAll(profile.familyId);
-      showToast(`Jadwal tersimpan lokal (Cloud: ${error.message})`);
+      showToast(`Tersimpan lokal (${error.message})`);
     }
 
     await refreshDateNights(profile.familyId);
@@ -835,7 +892,7 @@ export default function BerduaPage() {
   };
 
   const formatShortDate = (dateStr: string) => {
-    if (!dateStr) return 'Ketuk untuk atur tanggal';
+    if (!dateStr) return 'Atur tanggal';
     const d = new Date(dateStr + 'T00:00:00');
     return d.toLocaleDateString('id-ID', {
       day: 'numeric',
@@ -865,7 +922,6 @@ export default function BerduaPage() {
     });
   }, [milestones, moodFilter]);
 
-  // Hitung lama usia pernikahan (jika tanggal Akad/Nikah sudah diisi), atau lama perjalanan bersama
   const journeyDurationLabel = useMemo(() => {
     const formatSpan = (startMs: number, suffix: string) => {
       const diffDays = Math.max(
@@ -876,20 +932,18 @@ export default function BerduaPage() {
       const months = Math.floor((diffDays % 365) / 30);
 
       if (years > 0) {
-        return `${years} tahun${months > 0 ? ` ${months} bulan` : ''} ${suffix}`;
+        return `${years} thn${months > 0 ? ` ${months} bln` : ''} ${suffix}`;
       }
       if (months > 0) {
-        return `${months} bulan ${suffix}`;
+        return `${months} bln ${suffix}`;
       }
       return `${diffDays} hari ${suffix}`;
     };
 
-    // 1. Cek momen pernikahan (id m-2 atau judul mengandung nikah/akad)
     const weddingMilestone = milestones.find(
       (m) =>
         Boolean(m.dateStr) &&
-        (m.id === 'm-2' ||
-          /nikah|akad|wedding/i.test(m.title))
+        (m.id === 'm-2' || /nikah|akad|wedding/i.test(m.title))
     );
 
     if (weddingMilestone?.dateStr) {
@@ -897,18 +951,17 @@ export default function BerduaPage() {
         weddingMilestone.dateStr + 'T00:00:00'
       ).getTime();
       if (!Number.isNaN(weddingTime) && weddingTime <= Date.now()) {
-        return formatSpan(weddingTime, 'usia pernikahan');
+        return formatSpan(weddingTime, 'pernikahan');
       }
     }
 
-    // 2. Fallback: momen paling awal di linimasa
     const dated = milestones
       .filter((m) => Boolean(m.dateStr))
       .map((m) => new Date(m.dateStr + 'T00:00:00').getTime())
       .filter((t) => !Number.isNaN(t));
 
     if (dated.length === 0) return null;
-    return formatSpan(Math.min(...dated), 'perjalanan bersama');
+    return formatSpan(Math.min(...dated), 'bersama');
   }, [milestones]);
 
   if (!profile) return null;
@@ -917,98 +970,101 @@ export default function BerduaPage() {
     return (
       <div className="max-w-md mx-auto py-16 text-center space-y-3">
         <p className="text-sm font-medium text-stone-700">
-          Halaman ini khusus untuk Ayah & Ibu.
+          Ruang ini khusus Ayah & Ibu.
         </p>
         <Link
           href="/beranda"
-          className="inline-block rounded-xl bg-[#3B665A] px-4 py-2 text-xs font-medium text-white"
+          className="inline-block rounded-full bg-[#3B665A] px-5 py-2.5 text-xs font-bold text-white"
         >
-          Kembali ke Beranda
+          Kembali
         </Link>
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-5xl mx-auto space-y-5 md:space-y-6 pb-8 antialiased">
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md max-w-sm">
-          <Check className="h-3.5 w-3.5 text-emerald-200 shrink-0" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200 shrink-0" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {cloudErrorDetail && (
         <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 flex items-center justify-between gap-3">
-          <span>
-            <strong>Sinkronisasi Cloud tertunda:</strong> {cloudErrorDetail}
-          </span>
+          <span className="truncate">Cloud tertunda: {cloudErrorDetail}</span>
           <button
             type="button"
             onClick={() => pullCoupleFromCloud(profile, false)}
-            className="shrink-0 rounded-lg bg-amber-800 px-3 py-1.5 text-white font-medium cursor-pointer"
+            className="shrink-0 rounded-full bg-amber-800 px-3 py-1 text-white font-semibold cursor-pointer"
           >
-            Coba Lagi
+            Ulang
           </button>
         </div>
       )}
 
+      {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/beranda"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 transition-colors active:scale-95"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+            <ArrowLeft size={14} weight="bold" />
             <span>Beranda</span>
           </Link>
 
           <button
             type="button"
-            onClick={() => pullCoupleFromCloud(profile, false)}
+            onClick={() => {
+              triggerHaptic(8);
+              pullCoupleFromCloud(profile, false);
+            }}
             disabled={isSyncingCloud}
-            title="Sinkronkan foto & cerita terenkripsi dengan perangkat pasangan"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 hover:border-[#8AB0A2] px-3 py-2 text-xs font-medium text-[#3B665A] transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 hover:border-[#3B665A]/40 px-3.5 py-2 text-xs font-semibold text-[#3B665A] transition-colors cursor-pointer disabled:opacity-60 active:scale-95"
           >
             {isSyncingCloud ? (
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              <ArrowsClockwise size={14} weight="bold" className="animate-spin" />
             ) : cloudSynced ? (
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+              <ShieldCheck size={15} weight="fill" className="text-emerald-600" />
             ) : (
-              <Cloud className="h-3.5 w-3.5" />
+              <Cloud size={15} weight="duotone" />
             )}
             <span>
               {isSyncingCloud
-                ? 'Menyinkronkan...'
+                ? 'Sinkron...'
                 : cloudSynced
-                ? 'Terenkripsi & Sinkron'
-                : 'Sinkron Pasangan'}
+                ? 'Terenkripsi'
+                : 'Sinkron'}
             </span>
           </button>
         </div>
 
-        <div className="text-center lg:text-right space-y-1 px-2 lg:px-0">
+        <div className="text-center lg:text-right space-y-1">
           <div className="inline-flex flex-wrap items-center justify-center lg:justify-end gap-2">
-            <h1 className="text-2xl font-semibold text-[#5E494C] tracking-tight">
+            <h1 className="text-2xl font-bold text-[#5E494C] tracking-tight">
               Berdua
             </h1>
             {coupleNames && (
-              <span className="rounded-full bg-[#F7ECEE] border border-[#EBD8DC] px-3 py-0.5 text-xs font-medium text-[#6B4D52]">
+              <span className="rounded-full bg-[#F7ECEE] border border-[#EBD8DC] px-3 py-0.5 text-xs font-semibold text-[#6B4D52]">
                 {coupleNames}
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm font-normal text-stone-500">
+          <p className="text-xs text-stone-500">
             {journeyDurationLabel
-              ? `${journeyDurationLabel} • Enkripsi end-to-end`
-              : 'Hubungan yang hangat dibangun dari perhatian-perhatian kecil.'}
+              ? `${journeyDurationLabel} • Enkripsi privat`
+              : 'Ruang hangat untuk Ayah & Ibu'}
           </p>
         </div>
       </div>
 
+      {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start pt-1">
+        {/* Polaroid Card */}
         <div className="lg:col-span-5 lg:sticky lg:top-8 flex justify-center">
-          <div className="w-full max-w-[320px] lg:max-w-none rounded-[28px] lg:bg-white/70 lg:border lg:border-stone-200/70 lg:p-6 flex flex-col items-center">
+          <div className="w-full max-w-[320px] lg:max-w-none rounded-[28px] lg:bg-white lg:border lg:border-stone-200/70 lg:p-6 flex flex-col items-center">
             <div className="relative w-full max-w-[300px] rounded-2xl bg-white p-3.5 pb-5 shadow-[0_14px_34px_-12px_rgba(60,50,50,0.14)] border border-stone-200/70 transition-transform duration-300 lg:-rotate-1 lg:hover:rotate-0">
               <div className="absolute -top-3 left-1/2 -translate-x-1/2 h-6 w-20 bg-[#E6DEC8]/85 backdrop-blur-xs rounded-xs shadow-2xs" />
 
@@ -1023,7 +1079,7 @@ export default function BerduaPage() {
               <button
                 type="button"
                 onClick={() => polaroidInputRef.current?.click()}
-                className="group relative aspect-square w-full overflow-hidden rounded-xl bg-[#EFECE6] flex flex-col items-center justify-center gap-2 text-stone-500 hover:bg-[#E7E3DB] transition-colors cursor-pointer"
+                className="group relative aspect-square w-full overflow-hidden rounded-xl bg-[#EFECE6] flex flex-col items-center justify-center gap-2 text-stone-500 hover:bg-[#E7E3DB] transition-colors cursor-pointer active:scale-[0.98]"
               >
                 {polaroidPhoto ? (
                   <>
@@ -1032,15 +1088,15 @@ export default function BerduaPage() {
                       alt={polaroidCaption}
                       className="h-full w-full object-cover"
                     />
-                    <span className="absolute bottom-2.5 right-2.5 rounded-full bg-black/50 backdrop-blur-xs px-2.5 py-1 text-[10px] font-medium text-white opacity-95 group-hover:opacity-100">
-                      Ganti foto
+                    <span className="absolute bottom-2.5 right-2.5 rounded-full bg-black/50 backdrop-blur-xs px-2.5 py-1 text-[10px] font-semibold text-white">
+                      Ganti
                     </span>
                   </>
                 ) : (
                   <>
-                    <Camera className="h-6 w-6 text-stone-400" strokeWidth={1.6} />
-                    <span className="text-xs font-normal text-stone-500">
-                      Pilih foto pasangan
+                    <Camera size={26} weight="duotone" className="text-stone-400" />
+                    <span className="text-xs font-medium text-stone-500">
+                      Pilih foto
                     </span>
                   </>
                 )}
@@ -1057,21 +1113,20 @@ export default function BerduaPage() {
                       autoFocus
                       value={polaroidCaption}
                       onChange={(e) => setPolaroidCaption(e.target.value)}
-                      className="w-full rounded-lg border border-stone-200 bg-[#F8F7F4] px-2.5 py-1 text-center text-sm font-medium text-stone-800 focus:outline-none"
+                      className="w-full rounded-xl border border-stone-200 bg-[#F6F5F1] px-2.5 py-1 text-center text-sm font-semibold text-stone-800 focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="rounded-lg bg-[#3B665A] px-2.5 py-1 text-xs font-medium text-white cursor-pointer"
+                      className="rounded-xl bg-[#3B665A] px-3 py-1 text-xs font-bold text-white cursor-pointer"
                     >
-                      Simpan
+                      OK
                     </button>
                   </form>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setEditingCaption(true)}
-                    className="text-sm font-medium text-stone-800 hover:text-[#3B665A] transition-colors cursor-pointer"
-                    title="Ketuk untuk ubah tulisan"
+                    className="text-sm font-bold text-stone-800 hover:text-[#3B665A] transition-colors cursor-pointer"
                   >
                     {polaroidCaption}
                   </button>
@@ -1079,84 +1134,79 @@ export default function BerduaPage() {
               </div>
             </div>
 
-            <p className="mt-4 text-center text-[11px] font-normal text-stone-400 px-2">
-              Ketuk foto untuk memperbarui potret utama, atau ketuk tulisan untuk mengganti keterangan.
-              {lastUpdatedAt && (
-                <span className="block mt-0.5 text-stone-400/80">
-                  Pembaruan terakhir:{' '}
-                  {new Date(lastUpdatedAt).toLocaleDateString('id-ID', {
-                    day: 'numeric',
-                    month: 'short',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}
-                </span>
-              )}
-            </p>
+            {lastUpdatedAt && (
+              <p className="mt-4 text-center text-[11px] text-stone-400">
+                Update:{' '}
+                {new Date(lastUpdatedAt).toLocaleDateString('id-ID', {
+                  day: 'numeric',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="lg:col-span-7 space-y-6">
-          <div className="relative rounded-[24px] bg-[#F7ECEE] border border-[#EBD8DC] p-5 sm:p-6">
-            <div className="absolute -top-2.5 right-6 h-5 w-14 bg-[#E6C7CD]/75 rounded-xs" />
-
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+        {/* Date Night + Timeline */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Date Night Banner */}
+          <div className="relative rounded-[26px] bg-[#F7ECEE] border border-[#EBD8DC] p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <p className="text-sm font-semibold text-[#5E4448]">
-                  {nextDateNight
-                    ? 'Waktu berdua sudah terjadwal'
-                    : 'Luangkan waktu sejenak berdua'}
+                <p className="text-sm font-bold text-[#5E4448]">
+                  {nextDateNight ? 'Waktu Berdua Terjadwal' : 'Rencanakan Date Night'}
                 </p>
-                <p className="mt-1 text-xs font-normal text-[#7A5D62] leading-relaxed">
+                <p className="mt-0.5 text-xs text-[#7A5D62]">
                   {nextDateNight
                     ? `${nextDateNight.title} • ${formatShortDate(
                         nextDateNight.scheduled_date
                       )}`
-                    : 'Belum ada date night dijadwalkan. Yuk rencanakan akhir pekan ini.'}
+                    : 'Luangkan waktu sejenak akhir pekan ini.'}
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={() => setShowDateNightModal(true)}
-                className="self-start sm:self-auto inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-[#FFF9FA] border border-[#E2C9CE] px-3.5 py-2 text-xs font-medium text-[#5E4448] transition-colors cursor-pointer shrink-0"
+                onClick={() => {
+                  triggerHaptic(8);
+                  setShowDateNightModal(true);
+                }}
+                className="self-start sm:self-auto inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-[#FFF9FA] border border-[#E2C9CE] px-4 py-2 text-xs font-bold text-[#5E4448] transition-all cursor-pointer shrink-0 active:scale-95"
               >
-                <CalendarHeart className="h-3.5 w-3.5 text-[#B56E79]" />
-                <span>{nextDateNight ? 'Tambah Lagi' : 'Jadwalkan'}</span>
+                <CalendarHeart size={15} weight="duotone" className="text-[#B56E79]" />
+                <span>{nextDateNight ? 'Tambah' : 'Jadwalkan'}</span>
               </button>
             </div>
           </div>
 
-          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base font-semibold text-stone-800 flex items-center gap-2">
-                  <Mountain className="h-4 w-4 text-[#B56E79]" />
-                  <span>Lini Masa Perjalanan Bersama</span>
-                </h2>
-                <p className="text-xs font-normal text-stone-500 mt-0.5">
-                  Jejak tawa, syukur, dan ujian yang berhasil dilalui bersama
-                </p>
-              </div>
+          {/* Lini Masa */}
+          <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/70 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-stone-900 flex items-center gap-2">
+                <Mountains size={18} weight="duotone" className="text-[#B56E79]" />
+                <span>Lini Masa</span>
+              </h2>
 
               <button
                 type="button"
                 onClick={openNewMilestoneModal}
-                className="self-start sm:self-auto inline-flex items-center gap-1 rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-3.5 py-2 text-xs font-medium text-white transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-3.5 py-2 text-xs font-bold text-white transition-all cursor-pointer shrink-0 active:scale-95"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Tambah Momen</span>
+                <Plus size={14} weight="bold" />
+                <span>Tambah</span>
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {/* Filter Chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
               <button
                 type="button"
                 onClick={() => setMoodFilter('all')}
-                className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                   moodFilter === 'all'
                     ? 'bg-[#5E494C] text-white'
-                    : 'bg-[#F5F3EE] text-stone-600 hover:bg-stone-200/70'
+                    : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-200/70'
                 }`}
               >
                 Semua ({milestones.length})
@@ -1178,7 +1228,7 @@ export default function BerduaPage() {
                         prev === moodKey ? 'all' : moodKey
                       )
                     }
-                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                       isSelected
                         ? `${meta.dotBg} text-white`
                         : `${meta.badgeBg} ${meta.badgeText} hover:opacity-85`
@@ -1192,21 +1242,19 @@ export default function BerduaPage() {
             </div>
 
             {sortedMilestones.length === 0 ? (
-              <div className="rounded-2xl bg-[#FAF8F6] border border-dashed border-stone-200 p-8 text-center space-y-2">
-                <p className="text-xs font-medium text-stone-600">
-                  Belum ada momen pada kategori fase ini.
-                </p>
+              <div className="rounded-2xl bg-[#F6F5F1] p-8 text-center space-y-2">
+                <p className="text-xs text-stone-500">Belum ada momen di fase ini.</p>
                 <button
                   type="button"
                   onClick={openNewMilestoneModal}
-                  className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200 px-3 py-1.5 text-xs font-medium text-[#3B665A] hover:bg-[#F3F7F5] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-stone-200 px-3.5 py-1.5 text-xs font-semibold text-[#3B665A] cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>Catat Momen Sekarang</span>
+                  <Plus size={13} weight="bold" />
+                  <span>Catat Momen</span>
                 </button>
               </div>
             ) : (
-              <div className="relative pl-6 sm:pl-8 space-y-5 before:content-[''] before:absolute before:left-[11px] sm:before:left-[15px] before:top-2 before:bottom-2 before:w-[2px] before:bg-gradient-to-b before:from-[#EBD8DC] before:via-[#CFE2DB] before:to-stone-200">
+              <div className="relative pl-6 sm:pl-8 space-y-4 before:content-[''] before:absolute before:left-[11px] sm:before:left-[15px] before:top-2 before:bottom-2 before:w-[2px] before:bg-gradient-to-b before:from-[#EBD8DC] before:via-[#CFE2DB] before:to-stone-200">
                 {sortedMilestones.map((item) => {
                   const moodKey: MilestoneMood = item.mood || 'joy';
                   const meta = MOOD_META[moodKey];
@@ -1218,18 +1266,18 @@ export default function BerduaPage() {
                   return (
                     <div key={item.id} className="relative group">
                       <span
-                        className={`absolute -left-6 sm:-left-8 top-4 flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full ${meta.dotBg} text-white ring-4 ring-white shadow-2xs transition-transform duration-200 group-hover:scale-110`}
+                        className={`absolute -left-6 sm:-left-8 top-4 flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full ${meta.dotBg} text-white ring-4 ring-white shadow-2xs`}
                       >
-                        <MoodIcon className="h-3.5 w-3.5" strokeWidth={2} />
+                        <MoodIcon size={13} weight="fill" />
                       </span>
 
                       <div
-                        className={`rounded-2xl bg-[#FAF8F6] hover:bg-white border ${meta.cardBorder} p-3.5 sm:p-4 transition-all duration-200 hover:shadow-sm`}
+                        className={`rounded-2xl bg-[#FAF9F6] hover:bg-white border ${meta.cardBorder} p-3.5 transition-all`}
                       >
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full ${meta.badgeBg} ${meta.badgeText} px-2.5 py-0.5 text-[10px] font-semibold`}
+                              className={`rounded-full ${meta.badgeBg} ${meta.badgeText} px-2.5 py-0.5 text-[10px] font-bold`}
                             >
                               {meta.shortLabel}
                             </span>
@@ -1237,7 +1285,7 @@ export default function BerduaPage() {
                               {formatShortDate(item.dateStr)}
                             </span>
                             {yearLabel && (
-                              <span className="rounded-md bg-stone-200/60 px-1.5 py-0.2 text-[10px] font-semibold text-stone-600">
+                              <span className="rounded-md bg-stone-200/60 px-1.5 text-[10px] font-bold text-stone-600">
                                 {yearLabel}
                               </span>
                             )}
@@ -1246,38 +1294,37 @@ export default function BerduaPage() {
                           <button
                             type="button"
                             onClick={() => openEditMilestoneModal(item)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-white border border-stone-200/80 hover:border-[#3B665A] px-2 py-1 text-[11px] font-medium text-stone-600 hover:text-[#3B665A] transition-colors cursor-pointer shrink-0"
-                            title="Edit momen ini"
+                            className="inline-flex items-center gap-1 rounded-full bg-white border border-stone-200/80 px-2.5 py-1 text-[11px] font-semibold text-stone-600 hover:text-[#3B665A] cursor-pointer active:scale-95"
                           >
-                            <Pencil className="h-3 w-3" />
+                            <PencilSimple size={12} weight="bold" />
                             <span>Edit</span>
                           </button>
                         </div>
 
-                        <div className="mt-2.5 flex flex-col sm:flex-row gap-3.5">
+                        <div className="mt-2.5 flex flex-col sm:flex-row gap-3">
                           {item.photo ? (
                             <button
                               type="button"
                               onClick={() => setPreviewMilestone(item)}
-                              className="group/img relative aspect-[16/10] sm:aspect-square sm:w-28 sm:h-28 rounded-xl overflow-hidden bg-stone-200 shrink-0 cursor-pointer"
+                              className="relative aspect-[16/10] sm:aspect-square sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-stone-200 shrink-0 cursor-pointer"
                             >
                               <img
                                 src={item.photo}
                                 alt={item.title}
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover/img:scale-105"
+                                className="h-full w-full object-cover"
                               />
-                              <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-xs">
-                                <ZoomIn className="h-3 w-3" />
+                              <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-black/45 text-white">
+                                <MagnifyingGlassPlus size={12} weight="bold" />
                               </span>
                             </button>
                           ) : (
                             <button
                               type="button"
                               onClick={() => openEditMilestoneModal(item)}
-                              className="aspect-[16/9] sm:aspect-square sm:w-24 sm:h-24 rounded-xl border border-dashed border-stone-300/90 bg-white/70 hover:bg-[#F7ECEE]/50 flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-[#B56E79] shrink-0 transition-colors cursor-pointer"
+                              className="aspect-[16/9] sm:aspect-square sm:w-20 sm:h-20 rounded-xl border border-dashed border-stone-300 bg-white/70 hover:bg-[#F7ECEE]/50 flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-[#B56E79] shrink-0 cursor-pointer"
                             >
-                              <ImagePlus className="h-4 w-4" />
-                              <span className="text-[10px] font-medium">
+                              <ImageSquare size={18} weight="duotone" />
+                              <span className="text-[10px] font-semibold">
                                 + Foto
                               </span>
                             </button>
@@ -1287,16 +1334,12 @@ export default function BerduaPage() {
                             onClick={() => openEditMilestoneModal(item)}
                             className="flex-1 min-w-0 cursor-pointer space-y-1"
                           >
-                            <h3 className="text-sm font-semibold text-stone-800 leading-snug">
+                            <h3 className="text-sm font-bold text-stone-800 leading-snug">
                               {item.title}
                             </h3>
-                            {item.note ? (
-                              <p className="text-xs font-normal text-stone-600 leading-relaxed whitespace-pre-line">
+                            {item.note && (
+                              <p className="text-xs text-stone-600 leading-relaxed whitespace-pre-line">
                                 {item.note}
-                              </p>
-                            ) : (
-                              <p className="text-xs italic text-stone-400">
-                                Ketuk untuk menuliskan cerita di balik momen ini...
                               </p>
                             )}
                           </div>
@@ -1311,35 +1354,26 @@ export default function BerduaPage() {
         </div>
       </div>
 
-      {previewMilestone && (
-        <div
-          onClick={() => setPreviewMilestone(null)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/75 backdrop-blur-xs p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-3xl bg-white overflow-hidden shadow-2xl border border-stone-200"
-          >
+      {/* BOTTOM SHEET: PREVIEW FOTO */}
+      <SwipeableSheet
+        open={Boolean(previewMilestone)}
+        onClose={() => setPreviewMilestone(null)}
+        maxWidthClass="max-w-lg"
+      >
+        {previewMilestone && (
+          <div className="space-y-3.5">
             {previewMilestone.photo && (
-              <div className="relative bg-stone-900 max-h-[60vh] flex items-center justify-center overflow-hidden">
+              <div className="relative rounded-2xl bg-stone-900 max-h-[55dvh] flex items-center justify-center overflow-hidden">
                 <img
                   src={previewMilestone.photo}
                   alt={previewMilestone.title}
-                  className="w-full h-full max-h-[60vh] object-contain"
+                  className="w-full h-full max-h-[55dvh] object-contain"
                 />
-                <button
-                  type="button"
-                  onClick={() => setPreviewMilestone(null)}
-                  className="absolute top-3 right-3 rounded-full bg-black/50 p-2 text-white hover:bg-black/70 cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             )}
-
-            <div className="p-5 space-y-2">
+            <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[#B56E79]">
+                <span className="text-xs font-semibold text-[#B56E79]">
                   {formatShortDate(previewMilestone.dateStr)}
                 </span>
                 <button
@@ -1349,13 +1383,13 @@ export default function BerduaPage() {
                     setPreviewMilestone(null);
                     openEditMilestoneModal(target);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#F3F1EC] px-3 py-1 text-xs font-medium text-stone-700 hover:bg-stone-200 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#F6F5F1] px-3 py-1 text-xs font-semibold text-stone-700 cursor-pointer"
                 >
-                  <Pencil className="h-3 w-3" />
-                  <span>Edit Momen</span>
+                  <PencilSimple size={12} weight="bold" />
+                  <span>Edit</span>
                 </button>
               </div>
-              <h3 className="text-base font-semibold text-stone-800">
+              <h3 className="text-base font-bold text-stone-900">
                 {previewMilestone.title}
               </h3>
               {previewMilestone.note && (
@@ -1365,280 +1399,218 @@ export default function BerduaPage() {
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </SwipeableSheet>
 
-      {editingMilestone && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200 max-h-[90vh] overflow-y-auto">
+      {/* BOTTOM SHEET: EDIT / TAMBAH MOMEN */}
+      <SwipeableSheet
+        open={Boolean(editingMilestone)}
+        onClose={() => setEditingMilestone(null)}
+      >
+        {editingMilestone && (
+          <>
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <h3 className="text-base font-semibold text-stone-800">
-                {isNewMilestone ? 'Tambah Momen Berdua' : 'Edit Momen Kenangan'}
+              <h3 className="text-base font-bold text-stone-900">
+                {isNewMilestone ? 'Tambah Momen' : 'Edit Momen'}
               </h3>
               <button
                 type="button"
                 onClick={() => setEditingMilestone(null)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X size={20} weight="bold" />
               </button>
             </div>
 
             <form onSubmit={handleSaveMilestone} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Nuansa Fase Perjalanan
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(Object.keys(MOOD_META) as MilestoneMood[]).map(
-                    (moodKey) => {
-                      const meta = MOOD_META[moodKey];
-                      const MoodIcon = meta.icon;
-                      const active =
-                        (editingMilestone.mood || 'joy') === moodKey;
+              <div className="grid grid-cols-2 gap-2">
+                {(Object.keys(MOOD_META) as MilestoneMood[]).map((moodKey) => {
+                  const meta = MOOD_META[moodKey];
+                  const MoodIcon = meta.icon;
+                  const active = (editingMilestone.mood || 'joy') === moodKey;
 
-                      return (
-                        <button
-                          key={moodKey}
-                          type="button"
-                          onClick={() =>
-                            setEditingMilestone({
-                              ...editingMilestone,
-                              mood: moodKey,
-                            })
-                          }
-                          className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium border text-left transition-all cursor-pointer ${
-                            active
-                              ? `${meta.badgeBg} ${meta.badgeText} border-current shadow-2xs`
-                              : 'bg-[#F8F7F4] text-stone-600 border-stone-200/70 hover:bg-stone-100'
-                          }`}
-                        >
-                          <MoodIcon className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{meta.shortLabel}</span>
-                        </button>
-                      );
-                    }
-                  )}
-                </div>
+                  return (
+                    <button
+                      key={moodKey}
+                      type="button"
+                      onClick={() =>
+                        setEditingMilestone({
+                          ...editingMilestone,
+                          mood: moodKey,
+                        })
+                      }
+                      className={`flex items-center gap-2 rounded-2xl px-3 py-2 text-xs font-semibold border transition-all cursor-pointer ${
+                        active
+                          ? `${meta.badgeBg} ${meta.badgeText} border-current`
+                          : 'bg-[#F6F5F1] text-stone-600 border-transparent'
+                      }`}
+                    >
+                      <MoodIcon size={15} weight={active ? 'fill' : 'regular'} />
+                      <span className="truncate">{meta.shortLabel}</span>
+                    </button>
+                  );
+                })}
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Foto Kenangan (Otomatis Terenkripsi & Sinkron ke Pasangan)
-                </label>
-                <input
-                  ref={milestonePhotoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleMilestonePhotoUpload}
-                  className="hidden"
-                />
+              <input
+                ref={milestonePhotoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleMilestonePhotoUpload}
+                className="hidden"
+              />
 
-                {editingMilestone.photo ? (
-                  <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-stone-200 bg-stone-100">
-                    <img
-                      src={editingMilestone.photo}
-                      alt={editingMilestone.title}
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => milestonePhotoInputRef.current?.click()}
-                        className="rounded-xl bg-white/90 backdrop-blur-xs px-3 py-1.5 text-xs font-medium text-stone-800 shadow-xs hover:bg-white cursor-pointer"
-                      >
-                        Ganti Foto
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditingMilestone({
-                            ...editingMilestone,
-                            photo: null,
-                          })
-                        }
-                        className="rounded-xl bg-white/90 backdrop-blur-xs p-1.5 text-rose-600 shadow-xs hover:bg-white cursor-pointer"
-                        title="Hapus foto"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+              {editingMilestone.photo ? (
+                <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl bg-stone-100">
+                  <img
+                    src={editingMilestone.photo}
+                    alt={editingMilestone.title}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => milestonePhotoInputRef.current?.click()}
+                      className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-stone-800 shadow-xs cursor-pointer"
+                    >
+                      Ganti
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingMilestone({ ...editingMilestone, photo: null })
+                      }
+                      className="rounded-full bg-white/90 p-1.5 text-rose-600 shadow-xs cursor-pointer"
+                    >
+                      <Trash size={14} weight="bold" />
+                    </button>
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => milestonePhotoInputRef.current?.click()}
-                    className="w-full rounded-2xl border border-dashed border-stone-300 bg-[#FAF8F6] hover:bg-[#F4F1ED] py-4 flex flex-col items-center justify-center gap-1 text-stone-500 transition-colors cursor-pointer"
-                  >
-                    <ImagePlus
-                      className="h-5 w-5 text-[#B56E79]"
-                      strokeWidth={1.7}
-                    />
-                    <span className="text-xs font-medium text-stone-700">
-                      Pilih foto dari galeri
-                    </span>
-                    <span className="text-[11px] font-normal text-stone-400">
-                      Otomatis dikompres & dienkripsi sebelum dikirim
-                    </span>
-                  </button>
-                )}
-              </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => milestonePhotoInputRef.current?.click()}
+                  className="w-full rounded-2xl border border-dashed border-stone-300 bg-[#F6F5F1] py-4 flex flex-col items-center justify-center gap-1 text-stone-500 cursor-pointer"
+                >
+                  <ImageSquare size={22} weight="duotone" className="text-[#B56E79]" />
+                  <span className="text-xs font-semibold text-stone-700">
+                    Unggah foto kenangan
+                  </span>
+                </button>
+              )}
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Judul Momen
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editingMilestone.title}
-                  onChange={(e) =>
-                    setEditingMilestone({
-                      ...editingMilestone,
-                      title: e.target.value,
-                    })
-                  }
-                  placeholder="Misal: Akad Nikah, Pindah Rumah Pertama, Ujian Berat..."
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-medium text-stone-800 focus:bg-white focus:outline-none"
-                />
-              </div>
+              <input
+                type="text"
+                required
+                placeholder="Judul momen..."
+                value={editingMilestone.title}
+                onChange={(e) =>
+                  setEditingMilestone({
+                    ...editingMilestone,
+                    title: e.target.value,
+                  })
+                }
+                className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:outline-none"
+              />
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Tanggal Momen
-                </label>
-                <input
-                  type="date"
-                  value={editingMilestone.dateStr}
-                  onChange={(e) =>
-                    setEditingMilestone({
-                      ...editingMilestone,
-                      dateStr: e.target.value,
-                    })
-                  }
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:outline-none"
-                />
-              </div>
+              <input
+                type="date"
+                value={editingMilestone.dateStr}
+                onChange={(e) =>
+                  setEditingMilestone({
+                    ...editingMilestone,
+                    dateStr: e.target.value,
+                  })
+                }
+                className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:outline-none"
+              />
 
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Cerita & Pelajaran Berdua
-                </label>
-                <textarea
-                  rows={3}
-                  value={editingMilestone.note || ''}
-                  onChange={(e) =>
-                    setEditingMilestone({
-                      ...editingMilestone,
-                      note: e.target.value,
-                    })
-                  }
-                  placeholder="Tuliskan cerita suka maupun duka yang membuat kita semakin kuat..."
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2 text-xs font-normal text-stone-800 focus:bg-white focus:outline-none leading-relaxed"
-                />
-              </div>
+              <textarea
+                rows={3}
+                value={editingMilestone.note || ''}
+                onChange={(e) =>
+                  setEditingMilestone({
+                    ...editingMilestone,
+                    note: e.target.value,
+                  })
+                }
+                placeholder="Cerita singkat..."
+                className="w-full rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 py-3 text-xs text-stone-800 focus:bg-white focus:outline-none leading-relaxed"
+              />
 
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex items-center justify-between pt-1">
                 {!isNewMilestone ? (
                   <button
                     type="button"
                     onClick={() => handleDeleteMilestone(editingMilestone.id)}
-                    className="inline-flex items-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash size={14} weight="bold" />
                     <span>Hapus</span>
                   </button>
                 ) : (
                   <div />
                 )}
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingMilestone(null)}
-                    className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-xl bg-[#3B665A] px-5 py-2 text-xs font-medium text-white hover:bg-[#31554B] cursor-pointer"
-                  >
-                    Simpan
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showDateNightModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[#B56E79]" />
-                <h3 className="text-base font-semibold text-stone-800">
-                  Jadwalkan Waktu Berdua
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDateNightModal(false)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleScheduleDateNight} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Rencana Kegiatan
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={dateNightTitle}
-                  onChange={(e) => setDateNightTitle(e.target.value)}
-                  placeholder="Misal: Ngopi berdua, Jalan pagi, Makan malam..."
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1">
-                  Tanggal
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={dateNightDate}
-                  onChange={(e) => setDateNightDate(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDateNightModal(false)}
-                  className="rounded-xl px-4 py-2.5 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Batal
-                </button>
                 <button
                   type="submit"
-                  className="rounded-xl bg-[#3B665A] px-5 py-2.5 text-xs font-medium text-white hover:bg-[#31554B] cursor-pointer"
+                  className="rounded-full bg-[#3B665A] px-6 py-2.5 text-xs font-bold text-white hover:bg-[#31554B] cursor-pointer active:scale-95"
                 >
-                  Simpan ke Jadwal
+                  Simpan
                 </button>
               </div>
             </form>
+          </>
+        )}
+      </SwipeableSheet>
+
+      {/* BOTTOM SHEET: JADWALKAN DATE NIGHT */}
+      <SwipeableSheet
+        open={showDateNightModal}
+        onClose={() => setShowDateNightModal(false)}
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-stone-100">
+          <div className="flex items-center gap-2">
+            <Sparkle size={18} weight="fill" className="text-[#B56E79]" />
+            <h3 className="text-base font-bold text-stone-900">
+              Jadwalkan Waktu Berdua
+            </h3>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowDateNightModal(false)}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
+          >
+            <X size={20} weight="bold" />
+          </button>
         </div>
-      )}
+
+        <form onSubmit={handleScheduleDateNight} className="mt-4 space-y-3.5">
+          <input
+            type="text"
+            required
+            value={dateNightTitle}
+            onChange={(e) => setDateNightTitle(e.target.value)}
+            placeholder="Ngopi berdua, makan malam..."
+            className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:outline-none"
+          />
+
+          <input
+            type="date"
+            required
+            value={dateNightDate}
+            onChange={(e) => setDateNightDate(e.target.value)}
+            className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm text-stone-800 focus:bg-white focus:outline-none"
+          />
+
+          <button
+            type="submit"
+            className="w-full min-h-[50px] rounded-full bg-[#3B665A] text-sm font-bold text-white hover:bg-[#31554B] cursor-pointer active:scale-[0.98]"
+          >
+            Simpan Jadwal
+          </button>
+        </form>
+      </SwipeableSheet>
     </div>
   );
 }

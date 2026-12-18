@@ -4,25 +4,25 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  BookMarked,
+  BookmarkSimple,
   BookOpen,
   Check,
-  ChevronLeft,
-  ChevronRight,
+  CaretLeft,
+  CaretRight,
   Clock,
   Headphones,
-  Library,
+  Books,
   Moon,
   Pause,
   Play,
   Plus,
-  RotateCcw,
-  Settings,
-  Sparkles,
+  ArrowCounterClockwise,
+  GearSix,
+  Sparkle,
   Sun,
-  Trash2,
-  Volume2,
-} from 'lucide-react';
+  Trash,
+  SpeakerHigh,
+} from '@phosphor-icons/react';
 import { supabase } from '@/lib/supabase/client';
 import {
   STORY_CATEGORY_LABELS,
@@ -51,6 +51,16 @@ interface ReadingLogItem {
 type ShelfSection = 'storybook' | 'adult_library';
 
 const AUTO_ADVANCE_DELAY_SECONDS = 30;
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function normalizeCategory(raw: string | null | undefined): StoryCategory {
   if (!raw) return 'adab';
@@ -146,7 +156,10 @@ export default function RuangBukuPage() {
       if (error || !remoteBooks || !isMounted) return;
 
       const mappedRemote: StorybookItem[] = remoteBooks
-        .filter((b: any) => Array.isArray(b.storybook_pages) && b.storybook_pages.length > 0)
+        .filter(
+          (b: any) =>
+            Array.isArray(b.storybook_pages) && b.storybook_pages.length > 0
+        )
         .map((b: any) => {
           const sortedPages = [...b.storybook_pages].sort(
             (a: any, c: any) => Number(a.page_number) - Number(c.page_number)
@@ -168,7 +181,9 @@ export default function RuangBukuPage() {
               interactivePrompt: p.interactive_prompt || undefined,
               imageUrl:
                 p.image_url ||
-                (Number(p.page_number) === 1 ? b.cover_image_url || undefined : undefined),
+                (Number(p.page_number) === 1
+                  ? b.cover_image_url || undefined
+                  : undefined),
               audioUrl: p.audio_url || b.audio_full_url || undefined,
             })),
           } as StorybookItem;
@@ -177,7 +192,9 @@ export default function RuangBukuPage() {
       const remoteIds = new Set(mappedRemote.map((b) => b.id));
       const merged = [
         ...mappedRemote,
-        ...STORYBOOK_LIBRARY.filter((localBook) => !remoteIds.has(localBook.id)),
+        ...STORYBOOK_LIBRARY.filter(
+          (localBook) => !remoteIds.has(localBook.id)
+        ),
       ];
 
       if (isMounted) {
@@ -389,6 +406,7 @@ export default function RuangBukuPage() {
   };
 
   const handleOpenBook = (book: StorybookItem, startWithAudio = false) => {
+    triggerHaptic(10);
     haltAllAudio();
     if (startWithAudio) {
       unlockBrowserAudio();
@@ -399,6 +417,7 @@ export default function RuangBukuPage() {
   };
 
   const handleCloseBook = () => {
+    triggerHaptic(8);
     setIsPlaying(false);
     haltAllAudio();
     setActiveBook(null);
@@ -409,6 +428,7 @@ export default function RuangBukuPage() {
   const handleGoPage = (nextIdx: number, forceAutoPlayAudio = false) => {
     if (!activeBook) return;
     if (nextIdx < 0 || nextIdx >= activeBook.pages.length) return;
+    triggerHaptic(6);
     clearAutoDelayTimer();
 
     if (forceAutoPlayAudio || isPlaying) {
@@ -422,6 +442,7 @@ export default function RuangBukuPage() {
 
   const handleTogglePlay = () => {
     if (!activeBook) return;
+    triggerHaptic(10);
     if (isPlaying) {
       setIsPlaying(false);
       haltAllAudio();
@@ -434,6 +455,7 @@ export default function RuangBukuPage() {
   const handleSaveFinishedBook = (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !activeBook || !childName.trim()) return;
+    triggerHaptic(12);
 
     const nowStr = new Date().toLocaleDateString('id-ID', {
       day: 'numeric',
@@ -456,11 +478,12 @@ export default function RuangBukuPage() {
       JSON.stringify(nextLogs)
     );
     setFavoriteNote('');
-    showToast('Cerita tercatat di Jurnal Baca Keluarga');
+    showToast('Tercatat di Jurnal Baca');
   };
 
   const handleDeleteLog = (id: string) => {
     if (!profile) return;
+    triggerHaptic(8);
     const nextLogs = readingLogs.filter((item) => item.id !== id);
     setReadingLogs(nextLogs);
     localStorage.setItem(
@@ -482,75 +505,73 @@ export default function RuangBukuPage() {
     <div className="max-w-5xl mx-auto space-y-5 pb-28 md:pb-12 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#233E37] text-white px-4 py-2 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#233E37] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* ================================================================= */}
-      {/* TAMPILAN 1: RAK PUSTAKA (CLEAN & ROLE-AWARE)                     */}
+      {/* TAMPILAN 1: RAK PUSTAKA                                           */}
       {/* ================================================================= */}
       {!activeBook && (
         <>
-          {/* Top Bar Ringkas */}
           <header className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-2.5">
               <Link
                 href="/beranda"
                 aria-label="Kembali ke Beranda"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-white border border-stone-200/80 hover:bg-stone-100 text-stone-700 transition-colors shrink-0"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white border border-stone-200/80 hover:bg-stone-100 text-stone-700 transition-colors shrink-0 active:scale-95"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft size={16} weight="bold" />
               </Link>
               <div>
-                <h1 className="text-lg sm:text-xl font-bold text-stone-800 tracking-tight">
-                  {isKidRole ? 'Cerita & Dongeng Anak' : 'Ruang Buku Keluarga'}
+                <h1 className="text-lg sm:text-xl font-bold text-stone-900 tracking-tight">
+                  {isKidRole ? 'Cerita Anak' : 'Ruang Buku'}
                 </h1>
                 <p className="text-xs text-stone-500">
                   {isKidRole
-                    ? 'Ketuk gambar untuk baca sendiri, atau tekan Dengar Cerita'
-                    : 'Audio Storybook untuk anak & bacaan pilihan orang tua'}
+                    ? 'Baca sendiri atau dengar cerita'
+                    : 'Audio Storybook & pustaka keluarga'}
                 </p>
               </div>
             </div>
 
-            {/* Switcher Rak & Tombol Admin Khusus Dewasa */}
             {!isKidRole && (
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href="/buku/admin"
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-white border border-stone-200/80 hover:border-[#2F574D] px-3 py-2 text-xs font-semibold text-[#2F574D] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 hover:border-[#2F574D] px-3.5 py-2 text-xs font-semibold text-[#2F574D] transition-colors active:scale-95"
                 >
-                  <Settings className="h-3.5 w-3.5" />
-                  <span>Kelola Buku</span>
+                  <GearSix size={14} weight="bold" />
+                  <span>Kelola</span>
                 </Link>
 
-                <div className="inline-flex rounded-2xl bg-white border border-stone-200/80 p-1">
+                <div className="inline-flex rounded-full bg-white border border-stone-200/80 p-1">
                   <button
                     type="button"
                     onClick={() => setShelfSection('storybook')}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                       shelfSection === 'storybook'
                         ? 'bg-[#2F574D] text-white'
                         : 'text-stone-600 hover:bg-stone-100'
                     }`}
                   >
-                    <Headphones className="h-3.5 w-3.5" />
-                    <span>Audio Storybook</span>
+                    <Headphones size={14} weight="bold" />
+                    <span>Storybook</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setShelfSection('adult_library')}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                       shelfSection === 'adult_library'
                         ? 'bg-[#2F574D] text-white'
                         : 'text-stone-600 hover:bg-stone-100'
                     }`}
                   >
-                    <Library className="h-3.5 w-3.5" />
-                    <span>Pustaka Umum</span>
+                    <Books size={14} weight="bold" />
+                    <span>Pustaka</span>
                   </button>
                 </div>
               </div>
@@ -561,7 +582,7 @@ export default function RuangBukuPage() {
           {(isKidRole || shelfSection === 'storybook') && (
             <div className="space-y-5">
               {/* Filter Genre Cerita */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                 {(
                   Object.keys(STORY_CATEGORY_LABELS) as (StoryCategory | 'all')[]
                 ).map((cat) => {
@@ -570,7 +591,10 @@ export default function RuangBukuPage() {
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => setSelectedCategory(cat)}
+                      onClick={() => {
+                        triggerHaptic(6);
+                        setSelectedCategory(cat);
+                      }}
                       className={`rounded-full px-4 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#2F574D] text-white'
@@ -609,17 +633,21 @@ export default function RuangBukuPage() {
                             {STORY_CATEGORY_LABELS[book.category].label}
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-full bg-white/95 text-stone-700 px-2.5 py-0.5 text-[10px] font-semibold">
-                            <Clock className="h-3 w-3 text-[#2F574D]" />
+                            <Clock
+                              size={11}
+                              weight="bold"
+                              className="text-[#2F574D]"
+                            />
                             <span>{book.durationLabel}</span>
                           </span>
                         </div>
                       </button>
 
-                      <div className="px-5 pt-3 pb-4 space-y-1.5">
-                        <h2 className="text-base sm:text-lg font-bold text-stone-800 tracking-tight">
+                      <div className="px-5 pt-3.5 pb-4 space-y-1.5">
+                        <h2 className="text-base sm:text-lg font-bold text-stone-900 tracking-tight">
                           {book.title}
                         </h2>
-                        <p className="text-[11px] font-medium text-[#2F574D]">
+                        <p className="text-[11px] font-semibold text-[#2F574D]">
                           {book.subtitle} • {book.ageRange}
                         </p>
                         <p className="text-xs text-stone-500 leading-relaxed line-clamp-2 pt-0.5">
@@ -632,19 +660,27 @@ export default function RuangBukuPage() {
                       <button
                         type="button"
                         onClick={() => handleOpenBook(book, false)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#F4F3EF] hover:bg-stone-200/75 py-2.5 px-3 text-xs font-semibold text-stone-800 transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#F6F5F1] hover:bg-stone-200/75 py-2.5 px-3 text-xs font-bold text-stone-800 transition-all cursor-pointer active:scale-95"
                       >
-                        <BookOpen className="h-3.5 w-3.5 text-[#2F574D]" />
-                        <span>Baca Sendiri</span>
+                        <BookOpen
+                          size={15}
+                          weight="duotone"
+                          className="text-[#2F574D]"
+                        />
+                        <span>Baca</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => handleOpenBook(book, true)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#2F574D] hover:bg-[#23423A] py-2.5 px-3 text-xs font-semibold text-white transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#2F574D] hover:bg-[#23423A] py-2.5 px-3 text-xs font-bold text-white transition-all cursor-pointer active:scale-95"
                       >
-                        <Headphones className="h-3.5 w-3.5 text-emerald-200" />
-                        <span>Dengar Cerita</span>
+                        <Headphones
+                          size={15}
+                          weight="bold"
+                          className="text-emerald-200"
+                        />
+                        <span>Dengar</span>
                       </button>
                     </div>
                   </article>
@@ -655,25 +691,22 @@ export default function RuangBukuPage() {
               {!isKidRole && (
                 <section className="rounded-[26px] bg-white border border-stone-200/80 p-5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-stone-800">
-                      Jurnal Baca Anak ({readingLogs.length})
+                    <h3 className="text-sm font-bold text-stone-900">
+                      Jurnal Baca ({readingLogs.length})
                     </h3>
-                    <span className="text-[11px] text-stone-400">
-                      Tersimpan di perangkat keluarga
-                    </span>
                   </div>
 
                   {readingLogs.length === 0 ? (
                     <p className="text-xs text-stone-500">
-                      Belum ada riwayat cerita selesai. Catat setiap buku yang
-                      tuntas dibaca bersama anak di halaman terakhir cerita.
+                      Belum ada riwayat cerita selesai. Catat di halaman terakhir
+                      cerita.
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {readingLogs.map((log) => (
                         <div
                           key={log.id}
-                          className="rounded-2xl bg-[#FAF8F6] border border-stone-200/70 p-3 flex items-start justify-between gap-2.5"
+                          className="rounded-2xl bg-[#F6F5F1] border border-stone-200/60 p-3.5 flex items-start justify-between gap-2.5"
                         >
                           <div className="space-y-0.5 min-w-0">
                             <p className="text-xs font-bold text-stone-800 truncate">
@@ -695,10 +728,10 @@ export default function RuangBukuPage() {
                           <button
                             type="button"
                             onClick={() => handleDeleteLog(log.id)}
-                            className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer shrink-0"
-                            title="Hapus catatan"
+                            className="p-1.5 rounded-full text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0 active:scale-90"
+                            title="Hapus"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash size={14} weight="bold" />
                           </button>
                         </div>
                       ))}
@@ -713,24 +746,23 @@ export default function RuangBukuPage() {
           {!isKidRole && shelfSection === 'adult_library' && (
             <div className="rounded-[28px] bg-white border border-stone-200/80 p-6 sm:p-8 text-center space-y-3">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF5F1] text-[#2F574D]">
-                <BookMarked className="h-6 w-6" />
+                <BookmarkSimple size={24} weight="duotone" />
               </div>
-              <h2 className="text-base font-bold text-stone-800">
-                Pustaka Bacaan Orang Tua
+              <h2 className="text-base font-bold text-stone-900">
+                Pustaka Orang Tua
               </h2>
               <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
-                Ruang khusus untuk catatan parenting Islami, ringkasan buku
-                keluarga, dan artikel ketahanan rumah tangga. Koleksi ini
-                tersembunyi otomatis saat akun anak yang aktif.
+                Ruang khusus catatan parenting Islami dan ringkasan buku
+                keluarga. Tersembunyi otomatis saat akun anak aktif.
               </p>
               <div className="pt-2">
                 <button
                   type="button"
                   onClick={() => setShelfSection('storybook')}
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[#2F574D] px-4 py-2.5 text-xs font-semibold text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#2F574D] px-5 py-2.5 text-xs font-bold text-white cursor-pointer active:scale-95"
                 >
-                  <Headphones className="h-3.5 w-3.5" />
-                  <span>Kembali ke Audio Storybook</span>
+                  <Headphones size={15} weight="bold" />
+                  <span>Kembali ke Storybook</span>
                 </button>
               </div>
             </div>
@@ -754,14 +786,14 @@ export default function RuangBukuPage() {
               <button
                 type="button"
                 onClick={handleCloseBook}
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 active:scale-95 ${
                   bedtimeMode
                     ? 'bg-indigo-950 text-indigo-200 hover:bg-indigo-900'
-                    : 'bg-[#F4F3EF] text-stone-700 hover:bg-stone-200/75'
+                    : 'bg-[#F6F5F1] text-stone-700 hover:bg-stone-200/75'
                 }`}
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Rak Buku</span>
+                <ArrowLeft size={14} weight="bold" />
+                <span>Rak</span>
               </button>
 
               <p className="text-xs sm:text-sm font-bold truncate">
@@ -773,7 +805,7 @@ export default function RuangBukuPage() {
               <button
                 type="button"
                 onClick={handleTogglePlay}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold text-white transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition-all cursor-pointer active:scale-95 ${
                   isPlaying
                     ? 'bg-amber-600 hover:bg-amber-700'
                     : 'bg-[#2F574D] hover:bg-[#23423A]'
@@ -781,12 +813,12 @@ export default function RuangBukuPage() {
               >
                 {isPlaying ? (
                   <>
-                    <Pause className="h-3.5 w-3.5" />
+                    <Pause size={14} weight="fill" />
                     <span>Jeda</span>
                   </>
                 ) : (
                   <>
-                    <Play className="h-3.5 w-3.5" />
+                    <Play size={14} weight="fill" />
                     <span>Dengar</span>
                   </>
                 )}
@@ -796,31 +828,34 @@ export default function RuangBukuPage() {
                 type="button"
                 onClick={() => handleGoPage(0)}
                 title="Ulang dari halaman 1"
-                className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                className={`p-2 rounded-full border transition-colors cursor-pointer active:scale-90 ${
                   bedtimeMode
                     ? 'bg-indigo-950 border-indigo-800 text-indigo-200'
-                    : 'bg-[#F8F7F4] border-stone-200 text-stone-600 hover:bg-stone-100'
+                    : 'bg-[#F6F5F1] border-stone-200 text-stone-600 hover:bg-stone-100'
                 }`}
               >
-                <RotateCcw className="h-3.5 w-3.5" />
+                <ArrowCounterClockwise size={14} weight="bold" />
               </button>
 
               <button
                 type="button"
-                onClick={() => setAutoAdvance((a) => !a)}
-                title="Lanjut halaman otomatis setelah jeda 30 detik"
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold border cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic(6);
+                  setAutoAdvance((a) => !a);
+                }}
+                title="Lanjut otomatis 30 detik"
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold border cursor-pointer active:scale-95 ${
                   autoAdvance
                     ? bedtimeMode
                       ? 'bg-indigo-900/80 border-indigo-700 text-amber-200'
                       : 'bg-[#EBF3EF] border-[#3B665A] text-[#23423A]'
                     : bedtimeMode
                     ? 'bg-indigo-950 border-indigo-900 text-indigo-400'
-                    : 'bg-[#F8F7F4] border-stone-200 text-stone-500'
+                    : 'bg-[#F6F5F1] border-stone-200 text-stone-500'
                 }`}
               >
-                <Volume2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">
+                <SpeakerHigh size={14} weight="bold" />
+                <span className="hidden sm:inline tabular-nums">
                   {autoCountdown !== null
                     ? `Auto (${autoCountdown}d)`
                     : 'Auto 30d'}
@@ -829,35 +864,39 @@ export default function RuangBukuPage() {
 
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  triggerHaptic(6);
                   setPlaybackSpeed((prev) =>
                     prev === 1.0 ? 0.7 : prev === 0.7 ? 0.85 : 1.0
-                  )
-                }
-                title="Ubah kecepatan suara narator"
-                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold border cursor-pointer ${
+                  );
+                }}
+                title="Kecepatan suara"
+                className={`inline-flex items-center rounded-full px-2.5 py-1.5 text-[11px] font-bold border cursor-pointer tabular-nums active:scale-95 ${
                   bedtimeMode
                     ? 'bg-indigo-950 border-indigo-800 text-indigo-200'
-                    : 'bg-[#F8F7F4] border-stone-200 text-stone-700 hover:bg-stone-100'
+                    : 'bg-[#F6F5F1] border-stone-200 text-stone-700 hover:bg-stone-100'
                 }`}
               >
-                <span>{playbackSpeed === 1 ? '1.0x' : `${playbackSpeed}x`}</span>
+                {playbackSpeed === 1 ? '1.0x' : `${playbackSpeed}x`}
               </button>
 
               <button
                 type="button"
-                onClick={() => setBedtimeMode((m) => !m)}
-                title={bedtimeMode ? 'Mode Siang' : 'Mode Pengantar Tidur'}
-                className={`p-2 rounded-xl border cursor-pointer ${
+                onClick={() => {
+                  triggerHaptic(8);
+                  setBedtimeMode((m) => !m);
+                }}
+                title={bedtimeMode ? 'Mode Siang' : 'Mode Tidur'}
+                className={`p-2 rounded-full border cursor-pointer active:scale-90 ${
                   bedtimeMode
                     ? 'bg-indigo-950 border-indigo-800 text-amber-300'
-                    : 'bg-[#F8F7F4] border-stone-200 text-stone-600 hover:bg-stone-100'
+                    : 'bg-[#F6F5F1] border-stone-200 text-stone-600 hover:bg-stone-100'
                 }`}
               >
                 {bedtimeMode ? (
-                  <Sun className="h-3.5 w-3.5" />
+                  <Sun size={14} weight="fill" />
                 ) : (
-                  <Moon className="h-3.5 w-3.5" />
+                  <Moon size={14} weight="fill" />
                 )}
               </button>
             </div>
@@ -909,7 +948,7 @@ export default function RuangBukuPage() {
                 <div className="px-6 pt-5 pb-8 sm:px-12 sm:pb-10 max-w-2xl mx-auto text-center space-y-3">
                   <div className="flex items-center justify-center gap-2">
                     <span
-                      className={`inline-block text-[11px] font-semibold tracking-wider uppercase ${
+                      className={`inline-block text-[11px] font-bold tracking-wider uppercase tabular-nums ${
                         bedtimeMode ? 'text-amber-300/80' : 'text-[#2F574D]'
                       }`}
                     >
@@ -918,14 +957,14 @@ export default function RuangBukuPage() {
 
                     {autoCountdown !== null && !isLastPage && (
                       <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold tabular-nums ${
                           bedtimeMode
                             ? 'bg-indigo-900/80 text-amber-200'
                             : 'bg-[#EBF3EF] text-[#2F574D]'
                         }`}
                       >
-                        <Clock className="h-2.5 w-2.5" />
-                        <span>Lanjut dalam {autoCountdown}d</span>
+                        <Clock size={11} weight="bold" />
+                        <span>Lanjut {autoCountdown}d</span>
                       </span>
                     )}
                   </div>
@@ -952,7 +991,9 @@ export default function RuangBukuPage() {
                           : 'bg-amber-50/90 border-amber-200/80 text-amber-950'
                       }`}
                     >
-                      <span className="font-bold">💬 Ajak Anak Berinteraksi: </span>
+                      <span className="font-bold">
+                        💬 Ajak Anak Berinteraksi:{' '}
+                      </span>
                       <span>{currentPage.interactivePrompt}</span>
                     </div>
                   )}
@@ -966,7 +1007,11 @@ export default function RuangBukuPage() {
                       }`}
                     >
                       <div className="flex items-center gap-1.5 text-xs font-bold">
-                        <Sparkles className="h-4 w-4 text-amber-500" />
+                        <Sparkle
+                          size={15}
+                          weight="fill"
+                          className="text-amber-500"
+                        />
                         <span>Hikmah Cerita</span>
                       </div>
                       <p className="text-xs sm:text-sm leading-relaxed">
@@ -987,28 +1032,28 @@ export default function RuangBukuPage() {
                     type="button"
                     disabled={pageIndex === 0}
                     onClick={() => handleGoPage(pageIndex - 1)}
-                    className="inline-flex items-center gap-1.5 rounded-2xl px-4 py-2 text-xs font-semibold border border-stone-200/80 bg-white text-stone-700 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold border border-stone-200/80 bg-white text-stone-700 disabled:opacity-40 cursor-pointer active:scale-95"
                   >
-                    <ChevronLeft className="h-4 w-4" />
-                    <span>Sebelumnya</span>
+                    <CaretLeft size={15} weight="bold" />
+                    <span>Kembali</span>
                   </button>
 
                   {!isLastPage ? (
                     <button
                       type="button"
                       onClick={() => handleGoPage(pageIndex + 1, true)}
-                      className="inline-flex items-center gap-1.5 rounded-2xl px-5 py-2 text-xs font-semibold bg-[#2F574D] hover:bg-[#23423A] text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold bg-[#2F574D] hover:bg-[#23423A] text-white cursor-pointer active:scale-95"
                     >
-                      <span>Berikutnya</span>
-                      <ChevronRight className="h-4 w-4" />
+                      <span>Lanjut</span>
+                      <CaretRight size={15} weight="bold" />
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={handleCloseBook}
-                      className="inline-flex items-center gap-1.5 rounded-2xl px-5 py-2 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer active:scale-95"
                     >
-                      <BookOpen className="h-4 w-4" />
+                      <BookOpen size={15} weight="bold" />
                       <span>Selesai</span>
                     </button>
                   )}
@@ -1028,21 +1073,21 @@ export default function RuangBukuPage() {
                 value={childName}
                 onChange={(e) => setChildName(e.target.value)}
                 placeholder="Nama anak..."
-                className="sm:w-40 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
+                className="sm:w-40 min-h-[42px] rounded-full border border-stone-200 bg-[#F6F5F1] px-4 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
               />
               <input
                 type="text"
                 value={favoriteNote}
                 onChange={(e) => setFavoriteNote(e.target.value)}
-                placeholder="Catatan atau bagian favorit anak (opsional)..."
-                className="flex-1 rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
+                placeholder="Bagian favorit anak (opsional)..."
+                className="flex-1 min-h-[42px] rounded-full border border-stone-200 bg-[#F6F5F1] px-4 text-xs font-medium text-stone-800 focus:bg-white focus:outline-none"
               />
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2F574D] hover:bg-[#23423A] px-4 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[42px] rounded-full bg-[#2F574D] hover:bg-[#23423A] px-5 text-xs font-bold text-white cursor-pointer shrink-0 active:scale-95"
               >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Simpan Jurnal</span>
+                <Plus size={14} weight="bold" />
+                <span>Simpan</span>
               </button>
             </form>
           )}

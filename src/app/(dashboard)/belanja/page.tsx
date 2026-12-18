@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
@@ -19,23 +19,23 @@ import {
 import {
   Plus,
   ShoppingBag,
-  ExternalLink,
-  CheckCircle2,
-  Trash2,
+  ArrowSquareOut,
+  CheckCircle,
+  Trash,
   ThumbsUp,
-  Sparkles,
+  Sparkle,
   Tag,
-  Search,
+  MagnifyingGlass,
   Check,
   Minus,
-  RotateCcw,
+  ArrowCounterClockwise,
   X,
   BookOpen,
   Copy,
   ListChecks,
-  LayoutGrid,
+  SquaresFour,
   Circle,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
 interface MemberProfile {
@@ -45,18 +45,99 @@ interface MemberProfile {
   role: string;
 }
 
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
+
+function SwipeableSheet({
+  open,
+  onClose,
+  children,
+  maxWidthClass = 'max-w-sm',
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+  maxWidthClass?: string;
+}) {
+  const startYRef = useRef<number | null>(null);
+  const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    if (!open) setDragY(0);
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    startYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (startYRef.current === null) return;
+    const diff = e.touches[0].clientY - startYRef.current;
+    if (diff > 0) setDragY(diff);
+  };
+
+  const handleTouchEnd = () => {
+    if (dragY > 95) {
+      triggerHaptic(10);
+      onClose();
+    }
+    setDragY(0);
+    startYRef.current = null;
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/45 backdrop-blur-[2px] p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
+          transition:
+            dragY > 0
+              ? 'none'
+              : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)',
+        }}
+        className={`w-full ${maxWidthClass} rounded-t-[2rem] sm:rounded-[2rem] bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 sm:p-6 shadow-2xl border border-stone-200/80 max-h-[88dvh] overflow-y-auto`}
+      >
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          className="sm:hidden flex justify-center py-2 -mt-1 mb-2 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="h-1.5 w-11 rounded-full bg-stone-300" />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function BelanjaPage() {
   const [profile, setProfile] = useState<MemberProfile | null>(null);
-  const [filterTab, setFilterTab] = useState<'active' | 'requested' | 'purchased'>('active');
+  const [filterTab, setFilterTab] = useState<
+    'active' | 'requested' | 'purchased'
+  >('active');
   const [filterPocket, setFilterPocket] = useState<string>('all');
   const [searchListQuery, setSearchListQuery] = useState<string>('');
   const [mobileFormOpen, setMobileFormOpen] = useState<boolean>(false);
 
-  // Mode Tampilan: 'card' (default) vs 'compact' (ceklis ringkas untuk toko fisik/grosir)
+  // Mode Tampilan: 'card' vs 'compact' (ceklis ringkas untuk toko fisik/grosir)
   const [viewMode, setViewMode] = useState<'card' | 'compact'>('card');
   const [copiedList, setCopiedList] = useState<boolean>(false);
 
-  // Pos Anggaran Aktif Milik Keluarga (Sinkron dengan Keuangan)
+  // Pos Anggaran Aktif Milik Keluarga
   const [activePockets, setActivePockets] = useState<BudgetPocketConfig[]>(
     DEFAULT_BUDGET_POCKETS
   );
@@ -67,14 +148,15 @@ export default function BelanjaPage() {
   const [quantity, setQuantity] = useState('1');
   const [unit, setUnit] = useState('pcs');
   const [estimatedPrice, setEstimatedPrice] = useState('');
-  const [selectedAffiliateUrl, setSelectedAffiliateUrl] = useState<string | undefined>(
-    undefined
-  );
+  const [selectedAffiliateUrl, setSelectedAffiliateUrl] = useState<
+    string | undefined
+  >(undefined);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Modal Konfirmasi Harga Aktual saat "Selesai Beli"
-  const [purchasingItem, setPurchasingItem] = useState<LocalShoppingItem | null>(null);
+  const [purchasingItem, setPurchasingItem] =
+    useState<LocalShoppingItem | null>(null);
   const [actualTotalCost, setActualTotalCost] = useState<string>('');
 
   useEffect(() => {
@@ -93,7 +175,6 @@ export default function BelanjaPage() {
 
   const familyId = profile?.familyId || '';
 
-  // Query Reaktif Item Belanja Keluarga
   const allItems = useLiveQuery(
     async () => {
       if (!familyId) return [];
@@ -111,7 +192,6 @@ export default function BelanjaPage() {
     []
   );
 
-  // Query Reaktif Katalog Produk Shopee dari Dexie.js
   const catalogProducts = useLiveQuery(
     async () => {
       return await localDB.catalog_items
@@ -127,7 +207,6 @@ export default function BelanjaPage() {
     [catalogProducts]
   );
 
-  // Saran Autocomplete saat mengetik nama barang
   const suggestions = useMemo(() => {
     const query = itemName.trim().toLowerCase();
     if (!query || query.length < 2) return [];
@@ -143,8 +222,10 @@ export default function BelanjaPage() {
   const filteredItems = useMemo(() => {
     const q = searchListQuery.trim().toLowerCase();
     return allItems.filter((item) => {
-      if (filterTab === 'requested' && item.status !== 'requested') return false;
-      if (filterTab === 'purchased' && item.status !== 'purchased') return false;
+      if (filterTab === 'requested' && item.status !== 'requested')
+        return false;
+      if (filterTab === 'purchased' && item.status !== 'purchased')
+        return false;
       if (
         filterTab === 'active' &&
         item.status !== 'approved' &&
@@ -209,11 +290,12 @@ export default function BelanjaPage() {
     );
   };
 
-  // Salin ringkasan daftar belanja aktif siap kirim ke Obrolan Keluarga / WhatsApp
   const handleCopyShoppingList = async () => {
+    triggerHaptic(10);
     const itemsToCopy = allItems.filter((item) => {
       if (item.status === 'purchased') return false;
-      if (filterPocket !== 'all' && item.category !== filterPocket) return false;
+      if (filterPocket !== 'all' && item.category !== filterPocket)
+        return false;
       return true;
     });
 
@@ -222,7 +304,6 @@ export default function BelanjaPage() {
       return;
     }
 
-    // Kelompokkan per pos anggaran agar rapi saat belanja di toko fisik/grosir
     const grouped = new Map<string, LocalShoppingItem[]>();
     for (const item of itemsToCopy) {
       const list = grouped.get(item.category) || [];
@@ -268,16 +349,18 @@ export default function BelanjaPage() {
     try {
       await navigator.clipboard.writeText(lines.join('\n').trim());
       setCopiedList(true);
-      showToast('Daftar belanja tersalin! Siap ditempel ke Obrolan / WA');
+      showToast('Daftar tersalin, siap ditempel');
       setTimeout(() => setCopiedList(false), 2200);
     } catch {
-      showToast('Gagal menyalin daftar belanja');
+      showToast('Gagal menyalin daftar');
     }
   };
 
   const handleSelectCatalogSuggestion = (catalogItem: LocalCatalogItem) => {
     setItemName(catalogItem.name);
-    const validPocket = activePockets.some((p) => p.key === catalogItem.category)
+    const validPocket = activePockets.some(
+      (p) => p.key === catalogItem.category
+    )
       ? catalogItem.category
       : activePockets[0]?.key || 'dapur';
     setCategory(validPocket);
@@ -289,8 +372,11 @@ export default function BelanjaPage() {
 
   const handleQuickAddFeatured = async (catalogItem: LocalCatalogItem) => {
     if (!profile) return;
+    triggerHaptic(10);
     const initialStatus = profile.role === 'kid' ? 'requested' : 'approved';
-    const validPocket = activePockets.some((p) => p.key === catalogItem.category)
+    const validPocket = activePockets.some(
+      (p) => p.key === catalogItem.category
+    )
       ? catalogItem.category
       : activePockets[0]?.key || 'dapur';
 
@@ -314,13 +400,14 @@ export default function BelanjaPage() {
     });
 
     syncEngine.syncAll(profile.familyId);
-    showToast(`"${catalogItem.name}" masuk ke daftar belanja`);
+    showToast(`"${catalogItem.name}" ditambahkan`);
   };
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemName.trim() || !profile) return;
 
+    triggerHaptic(12);
     const cleanName = itemName.trim();
     const initialStatus = profile.role === 'kid' ? 'requested' : 'approved';
 
@@ -351,17 +438,21 @@ export default function BelanjaPage() {
     setMobileFormOpen(false);
     showToast(
       profile.role === 'kid'
-        ? `Titipan "${cleanName}" terkirim ke orang tua`
-        : `"${cleanName}" ditambahkan ke daftar belanja`
+        ? `Titipan "${cleanName}" terkirim`
+        : `"${cleanName}" ditambahkan`
     );
     syncEngine.syncAll(profile.familyId);
   };
 
-  const handleAdjustQuantity = async (item: LocalShoppingItem, delta: number) => {
+  const handleAdjustQuantity = async (
+    item: LocalShoppingItem,
+    delta: number
+  ) => {
     if (!profile) return;
     const nextQty = Math.max(1, Number(item.quantity || 1) + delta);
     if (nextQty === item.quantity) return;
 
+    triggerHaptic(6);
     await localDB.shopping_items.update(item.id, {
       quantity: nextQty,
       updated_at: new Date().toISOString(),
@@ -372,17 +463,20 @@ export default function BelanjaPage() {
 
   const handleApproveRequest = async (id: string) => {
     if (!profile) return;
+    triggerHaptic(10);
     await localDB.shopping_items.update(id, {
       status: 'approved',
       updated_at: new Date().toISOString(),
       sync_status: 'pending',
     });
-    showToast('Titipan anak disetujui');
+    showToast('Titipan disetujui');
     syncEngine.syncAll(profile.familyId);
   };
 
   const openPurchaseModal = (item: LocalShoppingItem) => {
-    const estTotal = Number(item.estimated_price || 0) * Number(item.quantity || 1);
+    triggerHaptic(8);
+    const estTotal =
+      Number(item.estimated_price || 0) * Number(item.quantity || 1);
     setPurchasingItem(item);
     setActualTotalCost(estTotal > 0 ? String(estTotal) : '');
   };
@@ -391,6 +485,7 @@ export default function BelanjaPage() {
     e.preventDefault();
     if (!profile || !purchasingItem) return;
 
+    triggerHaptic(14);
     const now = new Date().toISOString();
     const finalAmount = Number(actualTotalCost) || 0;
 
@@ -400,7 +495,6 @@ export default function BelanjaPage() {
       sync_status: 'pending',
     });
 
-    // Integrasi otomatis ke Daftar Stok Dapur (/dapur) jika kategori dapur
     const isKitchenItem = purchasingItem.category === 'dapur';
     if (isKitchenItem) {
       upsertPurchasedItemToPantry(
@@ -427,14 +521,12 @@ export default function BelanjaPage() {
       });
       showToast(
         isKitchenItem
-          ? 'Terbeli, tercatat di Keuangan & masuk Stok Dapur'
-          : 'Terbeli & otomatis tercatat ke Pos Keuangan'
+          ? 'Tercatat di Keuangan & Stok Dapur'
+          : 'Tercatat ke Pos Keuangan'
       );
     } else {
       showToast(
-        isKitchenItem
-          ? 'Item ditandai terbeli & masuk Stok Dapur'
-          : 'Item ditandai sudah dibeli'
+        isKitchenItem ? 'Masuk Stok Dapur' : 'Ditandai sudah dibeli'
       );
     }
 
@@ -445,6 +537,7 @@ export default function BelanjaPage() {
 
   const handleReorderItem = async (item: LocalShoppingItem) => {
     if (!profile) return;
+    triggerHaptic(10);
     await localDB.shopping_items.add({
       id: uuidv4(),
       family_id: profile.familyId,
@@ -462,12 +555,13 @@ export default function BelanjaPage() {
       deleted_at: null,
       sync_status: 'pending',
     });
-    showToast(`"${item.item_name}" dimasukkan kembali ke daftar aktif`);
+    showToast(`"${item.item_name}" masuk daftar aktif`);
     syncEngine.syncAll(profile.familyId);
   };
 
   const handleSoftDelete = async (id: string) => {
     if (!profile) return;
+    triggerHaptic(10);
     await localDB.shopping_items.update(id, {
       deleted_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -479,76 +573,78 @@ export default function BelanjaPage() {
   if (!profile) return null;
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased">
+    <div className="max-w-5xl mx-auto space-y-5 md:space-y-6 pb-8 antialiased">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. HERO HEADER HIJAU SAGE KALEM */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)]">
+      {/* 1. HERO HEADER */}
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <p className="text-xs font-normal text-white/80">
-              Daftar Kebutuhan Rumah Tangga
+            <p className="text-xs font-medium text-emerald-100/85">
+              Daftar Kebutuhan Keluarga
             </p>
-            <h1 className="mt-1 text-xl sm:text-2xl font-medium text-white tracking-tight">
-              Belanja & Keranjang Keluarga
+            <h1 className="mt-1 text-xl sm:text-2xl font-bold text-white tracking-tight">
+              Belanja & Keranjang
             </h1>
-            <p className="mt-1 text-xs sm:text-sm font-normal text-white/85">
-              {activeCount} kebutuhan aktif • Estimasi total{' '}
-              <span className="font-semibold text-white">
+            <p className="mt-1 text-xs sm:text-sm text-white/85 tabular-nums">
+              {activeCount} item aktif • Est.{' '}
+              <span className="font-bold text-white">
                 Rp {totalEstimatedActive.toLocaleString('id-ID')}
               </span>
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            {/* Tombol Salin List untuk Toko Fisik / Chat Obrolan */}
             <button
               type="button"
               onClick={handleCopyShoppingList}
-              title="Salin daftar belanja aktif untuk dikirim ke Obrolan atau dibawa ke toko fisik"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 px-3.5 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
+              title="Salin daftar belanja aktif"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 border border-white/15 px-3.5 py-2 text-xs font-semibold text-white transition-all cursor-pointer active:scale-95"
             >
               {copiedList ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-200" />
+                  <Check size={14} weight="bold" className="text-emerald-200" />
                   <span>Tersalin</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Salin List</span>
+                  <Copy size={14} weight="bold" />
+                  <span>Salin</span>
                 </>
               )}
             </button>
 
             <Link
               href="/belanja/katalog"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/15 px-3.5 py-2 text-xs font-medium text-white transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/14 hover:bg-white/22 border border-white/15 px-3.5 py-2 text-xs font-semibold text-white transition-all active:scale-95"
             >
-              <BookOpen className="h-3.5 w-3.5" />
+              <BookOpen size={14} weight="bold" />
               <span>Katalog</span>
             </Link>
 
             <button
               type="button"
-              onClick={() => setMobileFormOpen((prev) => !prev)}
-              className="lg:hidden inline-flex items-center gap-1.5 rounded-xl bg-white text-[#2F5249] px-3.5 py-2 text-xs font-medium shadow-2xs cursor-pointer"
+              onClick={() => {
+                triggerHaptic(8);
+                setMobileFormOpen((prev) => !prev);
+              }}
+              className="lg:hidden inline-flex items-center gap-1.5 rounded-full bg-white text-[#2F5249] px-4 py-2 text-xs font-bold shadow-xs cursor-pointer active:scale-95"
             >
               {mobileFormOpen ? (
                 <>
-                  <X className="h-3.5 w-3.5" />
+                  <X size={14} weight="bold" />
                   <span>Tutup</span>
                 </>
               ) : (
                 <>
-                  <Plus className="h-3.5 w-3.5" />
-                  <span>{profile.role === 'kid' ? 'Titip Beli' : 'Tambah'}</span>
+                  <Plus size={14} weight="bold" />
+                  <span>{profile.role === 'kid' ? 'Titip' : 'Tambah'}</span>
                 </>
               )}
             </button>
@@ -556,44 +652,41 @@ export default function BelanjaPage() {
         </div>
       </section>
 
-      {/* 2. GRID UTAMA 2 KOLOM: Form + Rutin Kiri (4 Kolom) & Daftar Belanja Kanan (8 Kolom) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-7 items-start">
-        {/* KOLOM KIRI: Form Tambah Kebutuhan + Rak Kebutuhan Rutin */}
+      {/* 2. GRID UTAMA */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
+        {/* KOLOM KIRI: Form + Kebutuhan Rutin */}
         <div
           className={`lg:col-span-4 lg:sticky lg:top-8 space-y-5 ${
             mobileFormOpen ? 'block' : 'hidden lg:block'
           }`}
         >
-          {/* Form Tambah Kebutuhan */}
           <form
             onSubmit={handleAddItem}
-            className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3.5"
+            className="rounded-[26px] bg-white p-5 border border-stone-200/70 space-y-3.5"
           >
             <div>
-              <h2 className="text-sm font-semibold text-stone-800">
+              <h2 className="text-sm font-bold text-stone-900">
                 {profile.role === 'kid'
-                  ? 'Titip Kebutuhan ke Ayah & Ibu'
-                  : 'Catat Kebutuhan Baru'}
+                  ? 'Titip Kebutuhan'
+                  : 'Catat Kebutuhan'}
               </h2>
-              <p className="text-[11px] font-normal text-stone-500 mt-0.5">
-                Ketik nama barang untuk saran harga otomatis dari katalog
+              <p className="text-[11px] text-stone-500 mt-0.5">
+                Ketik untuk saran harga otomatis dari katalog
               </p>
             </div>
 
             <div className="relative">
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                Nama Barang
-              </label>
               <div className="relative">
-                <Search
-                  className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-stone-400"
-                  strokeWidth={1.75}
+                <MagnifyingGlass
+                  size={15}
+                  weight="bold"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400"
                 />
                 <input
                   type="text"
                   required
                   autoComplete="off"
-                  placeholder="Misal: Beras 5kg, Popok, Minyak..."
+                  placeholder="Beras 5kg, Popok, Minyak..."
                   value={itemName}
                   onFocus={() => setShowSuggestions(true)}
                   onBlur={() => setTimeout(() => setShowSuggestions(false), 180)}
@@ -602,16 +695,12 @@ export default function BelanjaPage() {
                     setSelectedAffiliateUrl(undefined);
                     setShowSuggestions(true);
                   }}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] pl-8.5 pr-3 py-2.5 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[46px] rounded-2xl border border-stone-200 bg-[#F6F5F1] pl-9 pr-3.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
                 />
               </div>
 
-              {/* Dropdown Saran Katalog Master */}
               {showSuggestions && suggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-full mt-1.5 z-30 rounded-2xl bg-white border border-stone-200 shadow-lg overflow-hidden">
-                  <div className="px-3 py-1.5 bg-[#F8F7F4] border-b border-stone-100 text-[10px] font-medium text-stone-500">
-                    Pilih dari Katalog
-                  </div>
                   {suggestions.map((sug) => {
                     const sugPocket = getPocketInfo(sug.category);
                     return (
@@ -619,17 +708,17 @@ export default function BelanjaPage() {
                         key={sug.id}
                         type="button"
                         onMouseDown={() => handleSelectCatalogSuggestion(sug)}
-                        className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-[#F3F7F5] transition-colors border-b border-stone-100 last:border-b-0 cursor-pointer"
+                        className="w-full flex items-center justify-between px-3.5 py-2.5 text-left hover:bg-[#F6F5F1] border-b border-stone-100 last:border-b-0 cursor-pointer"
                       >
                         <div className="min-w-0 pr-2">
-                          <p className="text-xs font-medium text-stone-800 truncate">
+                          <p className="text-xs font-semibold text-stone-800 truncate">
                             {sug.name}
                           </p>
-                          <p className="text-[10px] font-normal text-stone-500">
-                            Pos {sugPocket.shortLabel} • {sug.default_unit}
+                          <p className="text-[10px] text-stone-500">
+                            {sugPocket.shortLabel} • {sug.default_unit}
                           </p>
                         </div>
-                        <span className="text-xs font-medium text-[#3B665A] shrink-0">
+                        <span className="text-xs font-bold text-[#3B665A] shrink-0 tabular-nums">
                           ~Rp {Number(sug.estimated_price).toLocaleString('id-ID')}
                         </span>
                       </button>
@@ -641,7 +730,7 @@ export default function BelanjaPage() {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
+                <label className="block text-[11px] font-semibold text-stone-500 mb-1">
                   Jumlah ({unit})
                 </label>
                 <input
@@ -649,18 +738,18 @@ export default function BelanjaPage() {
                   min="1"
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                  Pos Anggaran
+                <label className="block text-[11px] font-semibold text-stone-500 mb-1">
+                  Pos
                 </label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-2.5 py-2 text-xs font-medium text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-2.5 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
                 >
                   {activePockets.map((p) => (
                     <option key={p.key} value={p.key}>
@@ -672,38 +761,42 @@ export default function BelanjaPage() {
             </div>
 
             <div>
-              <label className="block text-[11px] font-medium text-stone-600 mb-1">
-                Estimasi Harga Satuan (Rp)
+              <label className="block text-[11px] font-semibold text-stone-500 mb-1">
+                Estimasi Satuan (Rp)
               </label>
               <CurrencyInput
                 allowEmpty
                 placeholder="Opsional"
                 value={estimatedPrice}
-                onValueChange={(val) => setEstimatedPrice(val ? String(val) : '')}
-                className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3 py-2 text-sm font-normal text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                onValueChange={(val) =>
+                  setEstimatedPrice(val ? String(val) : '')
+                }
+                className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-sm text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#3B665A] hover:bg-[#31554B] py-2.5 px-4 text-xs font-medium text-white transition-colors cursor-pointer"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 text-xs font-bold text-white transition-all active:scale-[0.98] cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
-              <span>{profile.role === 'kid' ? 'Kirim Titipan' : 'Simpan ke Daftar'}</span>
+              <Plus size={15} weight="bold" />
+              <span>
+                {profile.role === 'kid' ? 'Kirim Titipan' : 'Simpan ke Daftar'}
+              </span>
             </button>
           </form>
 
-          {/* Rak Cepat Kebutuhan Rutin Keluarga */}
+          {/* Rak Kebutuhan Rutin */}
           {featuredProducts.length > 0 && (
-            <div className="rounded-[26px] bg-white p-5 border border-stone-200/75 space-y-3">
+            <div className="rounded-[26px] bg-white p-5 border border-stone-200/70 space-y-3">
               <div className="flex items-center gap-1.5">
-                <Sparkles className="h-4 w-4 text-[#B08968]" strokeWidth={1.8} />
-                <h2 className="text-xs font-semibold text-stone-800">
-                  Kebutuhan Rutin Keluarga
+                <Sparkle size={16} weight="fill" className="text-[#B08968]" />
+                <h2 className="text-xs font-bold text-stone-900">
+                  Kebutuhan Rutin
                 </h2>
               </div>
 
-              <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0">
+              <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 no-scrollbar">
                 {featuredProducts.slice(0, 6).map((prod) => {
                   const prodPocket = getPocketInfo(prod.category);
                   return (
@@ -711,19 +804,19 @@ export default function BelanjaPage() {
                       key={prod.id}
                       type="button"
                       onClick={() => handleQuickAddFeatured(prod)}
-                      className="shrink-0 lg:shrink flex items-center justify-between gap-2.5 rounded-2xl bg-[#F8F7F4] hover:bg-[#EEF4F1] border border-stone-200/70 hover:border-[#8AB0A2] px-3 py-2.5 text-left transition-colors cursor-pointer"
+                      className="shrink-0 lg:shrink flex items-center justify-between gap-2.5 rounded-2xl bg-[#F6F5F1] hover:bg-[#EBF3EF] px-3.5 py-2.5 text-left transition-colors cursor-pointer active:scale-[0.98]"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-stone-800 truncate">
+                        <p className="text-xs font-semibold text-stone-800 truncate">
                           {prod.name}
                         </p>
-                        <p className="text-[11px] font-normal text-stone-500">
-                          ~Rp {Number(prod.estimated_price).toLocaleString('id-ID')} •{' '}
-                          {prodPocket.shortLabel}
+                        <p className="text-[11px] text-stone-500 tabular-nums">
+                          ~Rp {Number(prod.estimated_price).toLocaleString('id-ID')}{' '}
+                          • {prodPocket.shortLabel}
                         </p>
                       </div>
-                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white border border-stone-200/80 text-[#3B665A] shrink-0">
-                        <Plus className="h-3.5 w-3.5" />
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#3B665A] shrink-0 shadow-2xs">
+                        <Plus size={14} weight="bold" />
                       </span>
                     </button>
                   );
@@ -733,20 +826,19 @@ export default function BelanjaPage() {
           )}
         </div>
 
-        {/* KOLOM KANAN: Filter Status, Mode Ringkas Toko Fisik & Daftar Belanja */}
+        {/* KOLOM KANAN: Filter & Daftar */}
         <div className="lg:col-span-8 space-y-4">
-          {/* Bar Filter Status, Mode Tampilan, Pencarian & Pos Anggaran */}
-          <div className="rounded-[24px] bg-white p-4 border border-stone-200/75 space-y-3">
+          <div className="rounded-[24px] bg-white p-4 border border-stone-200/70 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               {/* Tab Status */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
                 <button
                   type="button"
                   onClick={() => setFilterTab('active')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                     filterTab === 'active'
                       ? 'bg-[#3B665A] text-white'
-                      : 'bg-[#F5F3EE] text-stone-600 hover:bg-stone-200/70'
+                      : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-200/70'
                   }`}
                 >
                   Aktif ({activeCount})
@@ -755,15 +847,15 @@ export default function BelanjaPage() {
                 <button
                   type="button"
                   onClick={() => setFilterTab('requested')}
-                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                     filterTab === 'requested'
                       ? 'bg-amber-700 text-white'
-                      : 'bg-[#F5F3EE] text-stone-600 hover:bg-stone-200/70'
+                      : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-200/70'
                   }`}
                 >
-                  <span>Titipan Anak</span>
+                  <span>Titipan</span>
                   {requestedCount > 0 && (
-                    <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.5 text-[10px] font-semibold">
+                    <span className="rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.2 text-[10px] font-bold">
                       {requestedCount}
                     </span>
                   )}
@@ -772,73 +864,71 @@ export default function BelanjaPage() {
                 <button
                   type="button"
                   onClick={() => setFilterTab('purchased')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer shrink-0 ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
                     filterTab === 'purchased'
                       ? 'bg-stone-800 text-white'
-                      : 'bg-[#F5F3EE] text-stone-600 hover:bg-stone-200/70'
+                      : 'bg-[#F6F5F1] text-stone-600 hover:bg-stone-200/70'
                   }`}
                 >
-                  Sudah Dibeli
+                  Terbeli
                 </button>
               </div>
 
-              {/* Switch Mode Ringkas (Toko Fisik) + Cari */}
+              {/* Switch Mode & Search */}
               <div className="flex items-center gap-2">
-                <div
-                  className="inline-flex rounded-xl bg-[#F5F3EE] p-0.5 shrink-0"
-                  title="Ganti tampilan kartu atau ceklis ringkas untuk belanja di toko fisik"
-                >
+                <div className="inline-flex rounded-full bg-[#F6F5F1] p-0.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setViewMode('card')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                       viewMode === 'card'
                         ? 'bg-white text-stone-800 shadow-2xs'
-                        : 'text-stone-500 hover:text-stone-700'
+                        : 'text-stone-500'
                     }`}
                   >
-                    <LayoutGrid className="h-3 w-3" />
+                    <SquaresFour size={13} weight="bold" />
                     <span>Kartu</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('compact')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all cursor-pointer ${
                       viewMode === 'compact'
                         ? 'bg-white text-[#2F5249] shadow-2xs'
-                        : 'text-stone-500 hover:text-stone-700'
+                        : 'text-stone-500'
                     }`}
                   >
-                    <ListChecks className="h-3 w-3" />
+                    <ListChecks size={13} weight="bold" />
                     <span>Daftar</span>
                   </button>
                 </div>
 
                 <div className="relative flex-1 sm:w-40">
-                  <Search
-                    className="h-3.5 w-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
-                    strokeWidth={1.75}
+                  <MagnifyingGlass
+                    size={14}
+                    weight="bold"
+                    className="text-stone-400 absolute left-3 top-1/2 -translate-y-1/2"
                   />
                   <input
                     type="text"
                     value={searchListQuery}
                     onChange={(e) => setSearchListQuery(e.target.value)}
                     placeholder="Cari..."
-                    className="w-full rounded-xl bg-[#F8F7F4] pl-8 pr-3 py-1.5 text-xs font-normal text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
+                    className="w-full rounded-full bg-[#F6F5F1] pl-8 pr-3 py-1.5 text-xs text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-stone-200"
                   />
                 </div>
               </div>
             </div>
 
-            {/* Chip Filter Pos Anggaran */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-stone-100">
+            {/* Chip Filter Pos */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-stone-100 no-scrollbar">
               <button
                 type="button"
                 onClick={() => setFilterPocket('all')}
-                className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
                   filterPocket === 'all'
                     ? 'bg-stone-800 text-white'
-                    : 'bg-[#F8F7F4] text-stone-500 hover:text-stone-800'
+                    : 'bg-[#F6F5F1] text-stone-500 hover:text-stone-800'
                 }`}
               >
                 Semua Pos
@@ -850,10 +940,10 @@ export default function BelanjaPage() {
                   onClick={() =>
                     setFilterPocket((prev) => (prev === p.key ? 'all' : p.key))
                   }
-                  className={`px-3 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
                     filterPocket === p.key
                       ? 'bg-[#EBF3EF] text-[#2F5249] border border-[#B5CFC6]'
-                      : 'bg-[#F8F7F4] text-stone-500 hover:text-stone-800'
+                      : 'bg-[#F6F5F1] text-stone-500 hover:text-stone-800'
                   }`}
                 >
                   {p.shortLabel}
@@ -862,35 +952,34 @@ export default function BelanjaPage() {
             </div>
           </div>
 
-          {/* Daftar Item Belanja */}
+          {/* Daftar Item */}
           {filteredItems.length === 0 ? (
             <div className="rounded-[26px] bg-white border border-dashed border-stone-200 p-10 text-center space-y-2">
               <ShoppingBag
-                className="h-8 w-8 text-stone-300 mx-auto"
-                strokeWidth={1.5}
+                size={32}
+                weight="duotone"
+                className="text-stone-300 mx-auto"
               />
-              <p className="text-sm font-medium text-stone-700">
-                Belum ada item di tampilan ini
-              </p>
-              <p className="text-xs font-normal text-stone-500 max-w-sm mx-auto">
-                Tambahkan kebutuhan baru atau pilih dari kebutuhan rutin keluarga.
+              <p className="text-sm font-semibold text-stone-700">
+                Belum ada item
               </p>
               <button
                 type="button"
                 onClick={() => setMobileFormOpen(true)}
-                className="lg:hidden mt-2 inline-flex items-center gap-1.5 rounded-xl bg-[#3B665A] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+                className="lg:hidden mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] px-4 py-2 text-xs font-bold text-white cursor-pointer active:scale-95"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus size={14} weight="bold" />
                 <span>Tambah Kebutuhan</span>
               </button>
             </div>
           ) : viewMode === 'compact' ? (
-            /* MODE TOKO FISIK / GROSIR: Daftar Ceklis Ringkas 1-Baris per Item */
-            <div className="rounded-[24px] bg-white border border-stone-200/75 divide-y divide-stone-100 overflow-hidden">
+            /* MODE TOKO FISIK */
+            <div className="rounded-[24px] bg-white border border-stone-200/70 divide-y divide-stone-100 overflow-hidden">
               {filteredItems.map((item) => {
                 const pocketCfg = getPocketInfo(item.category);
                 const subtotal =
-                  Number(item.estimated_price || 0) * Number(item.quantity || 1);
+                  Number(item.estimated_price || 0) *
+                  Number(item.quantity || 1);
                 const isPurchased = item.status === 'purchased';
 
                 return (
@@ -908,20 +997,22 @@ export default function BelanjaPage() {
                       className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
                     >
                       {isPurchased ? (
-                        <CheckCircle2
-                          className="h-5 w-5 text-[#3B665A] shrink-0"
-                          strokeWidth={1.85}
+                        <CheckCircle
+                          size={22}
+                          weight="fill"
+                          className="text-[#3B665A] shrink-0"
                         />
                       ) : (
                         <Circle
-                          className="h-5 w-5 text-stone-300 hover:text-[#3B665A] shrink-0"
-                          strokeWidth={1.85}
+                          size={22}
+                          weight="regular"
+                          className="text-stone-300 hover:text-[#3B665A] shrink-0"
                         />
                       )}
 
                       <div className="min-w-0 flex-1">
                         <p
-                          className={`text-sm font-medium truncate ${
+                          className={`text-sm font-semibold truncate ${
                             isPurchased
                               ? 'line-through text-stone-400'
                               : 'text-stone-800'
@@ -929,7 +1020,7 @@ export default function BelanjaPage() {
                         >
                           {item.item_name}
                         </p>
-                        <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5">
+                        <div className="flex items-center gap-2 text-[11px] text-stone-500 mt-0.5 tabular-nums">
                           <span className="font-medium text-stone-600">
                             {item.quantity} {item.unit}
                           </span>
@@ -938,7 +1029,9 @@ export default function BelanjaPage() {
                           {subtotal > 0 && (
                             <>
                               <span>•</span>
-                              <span>~Rp {subtotal.toLocaleString('id-ID')}</span>
+                              <span>
+                                ~Rp {subtotal.toLocaleString('id-ID')}
+                              </span>
                             </>
                           )}
                         </div>
@@ -947,16 +1040,16 @@ export default function BelanjaPage() {
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       {!isPurchased && (
-                        <div className="inline-flex items-center gap-1 rounded-lg bg-[#F5F3EE] px-1.5 py-1">
+                        <div className="inline-flex items-center gap-1 rounded-full bg-[#F6F5F1] px-1.5 py-1">
                           <button
                             type="button"
                             onClick={() => handleAdjustQuantity(item, -1)}
                             className="p-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
                             aria-label="Kurangi"
                           >
-                            <Minus className="h-3 w-3" />
+                            <Minus size={12} weight="bold" />
                           </button>
-                          <span className="text-[11px] font-semibold text-stone-700 min-w-[1.25rem] text-center">
+                          <span className="text-[11px] font-bold text-stone-700 min-w-[1.25rem] text-center tabular-nums">
                             {item.quantity}
                           </span>
                           <button
@@ -965,7 +1058,7 @@ export default function BelanjaPage() {
                             className="p-0.5 text-stone-500 hover:text-stone-800 cursor-pointer"
                             aria-label="Tambah"
                           >
-                            <Plus className="h-3 w-3" />
+                            <Plus size={12} weight="bold" />
                           </button>
                         </div>
                       )}
@@ -973,10 +1066,10 @@ export default function BelanjaPage() {
                       <button
                         type="button"
                         onClick={() => handleSoftDelete(item.id)}
-                        title="Hapus item"
-                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-lg cursor-pointer"
+                        title="Hapus"
+                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-full cursor-pointer active:scale-90"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash size={15} weight="bold" />
                       </button>
                     </div>
                   </div>
@@ -984,7 +1077,7 @@ export default function BelanjaPage() {
               })}
             </div>
           ) : (
-            /* MODE KARTU LENGKAP */
+            /* MODE KARTU */
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {filteredItems.map((item) => {
                 const pocketCfg = getPocketInfo(item.category);
@@ -994,75 +1087,73 @@ export default function BelanjaPage() {
                   item.category
                 );
                 const subtotal =
-                  Number(item.estimated_price || 0) * Number(item.quantity || 1);
+                  Number(item.estimated_price || 0) *
+                  Number(item.quantity || 1);
 
                 return (
                   <div
                     key={item.id}
-                    className="rounded-[24px] bg-white p-4 sm:p-5 border border-stone-200/75 hover:border-stone-300/90 transition-colors flex flex-col justify-between gap-3.5"
+                    className="rounded-[24px] bg-white p-4 sm:p-5 border border-stone-200/70 hover:border-stone-300 transition-colors flex flex-col justify-between gap-3.5"
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <h3
-                            className={`text-sm sm:text-base font-semibold leading-snug ${
-                              item.status === 'purchased'
-                                ? 'line-through text-stone-400'
-                                : 'text-stone-800'
-                            }`}
-                          >
-                            {item.item_name}
-                          </h3>
-                        </div>
+                        <h3
+                          className={`text-sm sm:text-base font-bold leading-snug ${
+                            item.status === 'purchased'
+                              ? 'line-through text-stone-400'
+                              : 'text-stone-800'
+                          }`}
+                        >
+                          {item.item_name}
+                        </h3>
 
                         <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${pocketCfg.bgLight} ${pocketCfg.textColor}`}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${pocketCfg.bgLight} ${pocketCfg.textColor}`}
                           >
-                            <Tag className="h-2.5 w-2.5" />
+                            <Tag size={11} weight="fill" />
                             {pocketCfg.shortLabel}
                           </span>
                           {item.status === 'requested' && (
-                            <span className="rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 px-2 py-0.5 text-[10px] font-medium">
-                              Titipan Anak
+                            <span className="rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
+                              Titipan
                             </span>
                           )}
                         </div>
 
-                        {/* Stepper Jumlah + Estimasi Harga */}
                         <div className="flex items-center gap-3 mt-3 flex-wrap">
                           {item.status !== 'purchased' ? (
-                            <div className="inline-flex items-center gap-1 rounded-xl bg-[#F5F3EE] p-1">
+                            <div className="inline-flex items-center gap-1 rounded-full bg-[#F6F5F1] p-1">
                               <button
                                 type="button"
                                 onClick={() => handleAdjustQuantity(item, -1)}
-                                className="p-1 rounded-lg bg-white text-stone-600 hover:text-[#3B665A] transition-colors cursor-pointer"
-                                aria-label="Kurangi jumlah"
+                                className="p-1 rounded-full bg-white text-stone-600 hover:text-[#3B665A] cursor-pointer active:scale-90"
+                                aria-label="Kurangi"
                               >
-                                <Minus className="h-3 w-3" />
+                                <Minus size={12} weight="bold" />
                               </button>
-                              <span className="px-2 text-xs font-medium text-stone-800">
+                              <span className="px-2 text-xs font-bold text-stone-800 tabular-nums">
                                 {item.quantity} {item.unit}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => handleAdjustQuantity(item, 1)}
-                                className="p-1 rounded-lg bg-white text-stone-600 hover:text-[#3B665A] transition-colors cursor-pointer"
-                                aria-label="Tambah jumlah"
+                                className="p-1 rounded-full bg-white text-stone-600 hover:text-[#3B665A] cursor-pointer active:scale-90"
+                                aria-label="Tambah"
                               >
-                                <Plus className="h-3 w-3" />
+                                <Plus size={12} weight="bold" />
                               </button>
                             </div>
                           ) : (
-                            <span className="text-xs font-normal text-stone-500">
-                              Jumlah: {item.quantity} {item.unit}
+                            <span className="text-xs text-stone-500">
+                              {item.quantity} {item.unit}
                             </span>
                           )}
 
                           {subtotal > 0 && (
-                            <span className="text-xs font-normal text-stone-500">
+                            <span className="text-xs text-stone-500 tabular-nums">
                               ~Rp{' '}
-                              <strong className="font-semibold text-stone-700">
+                              <strong className="font-bold text-stone-700">
                                 {subtotal.toLocaleString('id-ID')}
                               </strong>
                             </span>
@@ -1073,33 +1164,33 @@ export default function BelanjaPage() {
                       <button
                         type="button"
                         onClick={() => handleSoftDelete(item.id)}
-                        title="Hapus item"
-                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-xl hover:bg-rose-50 transition-colors cursor-pointer shrink-0"
+                        title="Hapus"
+                        className="p-1.5 text-stone-400 hover:text-rose-600 rounded-full hover:bg-rose-50 cursor-pointer shrink-0 active:scale-90"
                       >
-                        <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                        <Trash size={16} weight="bold" />
                       </button>
                     </div>
 
-                    {/* Tombol Aksi Bawah */}
                     {item.status !== 'purchased' ? (
                       <div className="flex items-center justify-between gap-2 pt-3 border-t border-stone-100">
-                        {item.status === 'requested' && profile.role !== 'kid' ? (
+                        {item.status === 'requested' &&
+                        profile.role !== 'kid' ? (
                           <button
                             type="button"
                             onClick={() => handleApproveRequest(item.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-3 py-1.5 text-xs font-medium hover:bg-amber-100 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 px-3.5 py-1.5 text-xs font-bold hover:bg-amber-100 cursor-pointer active:scale-95"
                           >
-                            <ThumbsUp className="h-3.5 w-3.5" />
+                            <ThumbsUp size={14} weight="fill" />
                             <span>Setujui</span>
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => openPurchaseModal(item)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#EBF3EF] text-[#2F5249] hover:bg-[#DFECE6] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] text-[#2F5249] hover:bg-[#DFECE6] px-3.5 py-1.5 text-xs font-bold cursor-pointer active:scale-95"
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Selesai Beli</span>
+                            <CheckCircle size={14} weight="fill" />
+                            <span>Selesai</span>
                           </button>
                         )}
 
@@ -1107,10 +1198,10 @@ export default function BelanjaPage() {
                           href={shopeeUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#C46D3B] hover:bg-[#B05E30] px-3.5 py-1.5 text-xs font-medium text-white transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#C46D3B] hover:bg-[#B05E30] px-4 py-1.5 text-xs font-bold text-white transition-colors active:scale-95"
                         >
                           <span>Shopee</span>
-                          <ExternalLink className="h-3 w-3" strokeWidth={1.8} />
+                          <ArrowSquareOut size={13} weight="bold" />
                         </a>
                       </div>
                     ) : (
@@ -1118,9 +1209,9 @@ export default function BelanjaPage() {
                         <button
                           type="button"
                           onClick={() => handleReorderItem(item)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#F3F1EC] hover:bg-[#E7ECE9] text-[#2F5249] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#F6F5F1] hover:bg-[#EBF3EF] text-[#2F5249] px-3.5 py-1.5 text-xs font-bold cursor-pointer active:scale-95"
                         >
-                          <RotateCcw className="h-3.5 w-3.5" />
+                          <ArrowCounterClockwise size={14} weight="bold" />
                           <span>Beli Lagi</span>
                         </button>
                       </div>
@@ -1133,16 +1224,19 @@ export default function BelanjaPage() {
         </div>
       </div>
 
-      {/* MODAL KONFIRMASI SELESAI BELI & CATAT PENGELUARAN */}
-      {purchasingItem && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-stone-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl border border-stone-200">
+      {/* BOTTOM SHEET: KONFIRMASI SELESAI BELI */}
+      <SwipeableSheet
+        open={Boolean(purchasingItem)}
+        onClose={() => setPurchasingItem(null)}
+      >
+        {purchasingItem && (
+          <>
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div>
-                <h3 className="text-base font-semibold text-stone-800">
-                  Konfirmasi Selesai Beli
+                <h3 className="text-base font-bold text-stone-900">
+                  Selesai Beli
                 </h3>
-                <p className="text-xs font-normal text-stone-500">
+                <p className="text-xs text-stone-500">
                   {purchasingItem.item_name} ({purchasingItem.quantity}{' '}
                   {purchasingItem.unit})
                 </p>
@@ -1150,55 +1244,46 @@ export default function BelanjaPage() {
               <button
                 type="button"
                 onClick={() => setPurchasingItem(null)}
-                className="p-1.5 rounded-xl text-stone-400 hover:bg-stone-100 cursor-pointer"
+                className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
-                <X className="h-5 w-5" />
+                <X size={20} weight="bold" />
               </button>
             </div>
 
             <form onSubmit={handleConfirmPurchased} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-stone-600 mb-1.5">
-                  Total Harga Beli Aktual (Rp)
+                <label className="block text-xs font-semibold text-stone-600 mb-1.5">
+                  Total Harga Aktual (Rp)
                 </label>
                 <input
                   type="number"
                   min="0"
                   step="100"
-                  placeholder="Isi 0 jika tidak ingin dicatat ke Keuangan"
+                  placeholder="Isi 0 jika tidak dicatat ke Keuangan"
                   value={actualTotalCost}
                   onChange={(e) => setActualTotalCost(e.target.value)}
                   autoFocus
-                  className="w-full rounded-xl border border-stone-200 bg-[#F8F7F4] px-3.5 py-2.5 text-sm font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
+                  className="w-full min-h-[48px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-4 text-sm font-bold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
                 />
-                <p className="text-[11px] font-normal text-stone-500 mt-1.5">
-                  Otomatis masuk ke{' '}
-                  <span className="font-medium text-[#3B665A]">
+                <p className="text-[11px] text-stone-500 mt-1.5">
+                  Masuk ke{' '}
+                  <span className="font-semibold text-[#3B665A]">
                     {getPocketInfo(purchasingItem.category).label}
                   </span>{' '}
-                  di halaman Keuangan.
+                  di Keuangan.
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setPurchasingItem(null)}
-                  className="rounded-xl px-4 py-2 text-xs font-medium text-stone-600 hover:bg-stone-100 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-xl bg-[#3B665A] hover:bg-[#31554B] px-5 py-2 text-xs font-medium text-white transition-colors cursor-pointer"
-                >
-                  Simpan & Terbeli
-                </button>
-              </div>
+              <button
+                type="submit"
+                className="w-full min-h-[50px] rounded-full bg-[#3B665A] hover:bg-[#31554B] text-sm font-bold text-white transition-all cursor-pointer active:scale-[0.98]"
+              >
+                Simpan & Terbeli
+              </button>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </SwipeableSheet>
     </div>
   );
 }

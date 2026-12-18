@@ -12,20 +12,20 @@ import {
 } from '@/config/budgetPockets';
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  TrendingUp,
-  TrendingDown,
-  Scale,
-  PieChart,
+  CaretLeft,
+  CaretRight,
+  DownloadSimple,
+  TrendUp,
+  TrendDown,
+  Scales,
+  ChartPieSlice,
   Check,
   Percent,
-  Sparkles,
+  Sparkle,
   Printer,
   ShoppingBag,
   Lightbulb,
-} from 'lucide-react';
+} from '@phosphor-icons/react';
 
 interface MemberProfile {
   memberId: string;
@@ -45,6 +45,16 @@ const POCKET_PALETTE = [
   '#8DA898',
   '#9E7B7F',
 ];
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(ms);
+    } catch {
+      // Abaikan jika browser memblokir
+    }
+  }
+}
 
 function getDeletedTxIds(familyId: string): Set<string> {
   if (typeof window === 'undefined' || !familyId) return new Set();
@@ -108,7 +118,6 @@ export default function LaporanKeuanganPage() {
 
   const familyId = profile?.familyId || '';
 
-  // Ambil seluruh transaksi aktif milik keluarga
   const allTransactions = useLiveQuery(
     async () => {
       if (!familyId) return [];
@@ -123,7 +132,6 @@ export default function LaporanKeuanganPage() {
     []
   );
 
-  // Daftar 6 bulan terakhir berakhir pada bulan terpilih
   const sixMonthKeys = useMemo(() => {
     const keys: string[] = [];
     for (let i = 5; i >= 0; i--) {
@@ -132,7 +140,6 @@ export default function LaporanKeuanganPage() {
     return keys;
   }, [selectedMonth]);
 
-  // Transaksi pada bulan terpilih & bulan sebelumnya (untuk komparasi MoM)
   const monthTransactions = useMemo(() => {
     return allTransactions
       .filter((tx) => tx.transaction_date.startsWith(selectedMonth))
@@ -150,7 +157,6 @@ export default function LaporanKeuanganPage() {
     );
   }, [allTransactions, prevMonthPrefix]);
 
-  // Ringkasan Keuangan Komprehensif Bulan Terpilih
   const summary = useMemo(() => {
     let income = 0;
     let expense = 0;
@@ -211,13 +217,14 @@ export default function LaporanKeuanganPage() {
     };
   }, [monthTransactions, prevMonthTransactions, selectedMonth]);
 
-  // Distribusi Pengeluaran per Pos (Murni Aktual, Tanpa Pagu)
   const pocketBreakdown = useMemo(() => {
     const knownKeys = new Set(activePockets.map((p) => p.key));
     const list = activePockets.map((p, idx) => {
       const stat = summary.byPocket[p.key] || { total: 0, count: 0 };
       const shareOfExpense =
-        summary.expense > 0 ? Math.round((stat.total / summary.expense) * 100) : 0;
+        summary.expense > 0
+          ? Math.round((stat.total / summary.expense) * 100)
+          : 0;
 
       return {
         key: p.key,
@@ -239,8 +246,11 @@ export default function LaporanKeuanganPage() {
           txCount: stat.count,
           avgPerTx: stat.count > 0 ? Math.round(stat.total / stat.count) : 0,
           shareOfExpense:
-            summary.expense > 0 ? Math.round((stat.total / summary.expense) * 100) : 0,
-          color: POCKET_PALETTE[(activePockets.length + idx) % POCKET_PALETTE.length],
+            summary.expense > 0
+              ? Math.round((stat.total / summary.expense) * 100)
+              : 0,
+          color:
+            POCKET_PALETTE[(activePockets.length + idx) % POCKET_PALETTE.length],
         });
       }
     });
@@ -250,7 +260,6 @@ export default function LaporanKeuanganPage() {
       .sort((a, b) => b.spent - a.spent);
   }, [activePockets, summary]);
 
-  // Executive Summary & Rekomendasi Keuangan Otomatis
   const financialInsights = useMemo(() => {
     const labelMonth = formatMonthLabel(selectedMonth);
     const topPocket = pocketBreakdown[0];
@@ -269,7 +278,6 @@ export default function LaporanKeuanganPage() {
       };
     }
 
-    // 1. Evaluasi kesehatan arus kas & saving rate
     let healthBadge: {
       label: string;
       tone: 'healthy' | 'moderate' | 'warning' | 'neutral';
@@ -285,7 +293,6 @@ export default function LaporanKeuanganPage() {
       healthBadge = { label: 'Cukup Sehat (10–19%)', tone: 'moderate' };
     }
 
-    // 2. Narasi ringkasan eksekutif
     const parts: string[] = [];
     if (summary.income > 0) {
       parts.push(
@@ -319,7 +326,6 @@ export default function LaporanKeuanganPage() {
       }
     }
 
-    // 3. Rekomendasi taktis berbasis data
     if (summary.income === 0 && summary.expense > 0) {
       recommendations.push(
         'Catat pemasukan bulanan (gaji atau pendapatan lainnya) agar rasio tabungan dan kesehatan arus kas dapat dihitung akurat.'
@@ -372,7 +378,6 @@ export default function LaporanKeuanganPage() {
     };
   }, [monthTransactions, selectedMonth, prevMonthPrefix, summary, pocketBreakdown]);
 
-  // Tren 6 Bulan Terakhir
   const sixMonthTrend = useMemo(() => {
     return sixMonthKeys.map((prefix) => {
       let income = 0;
@@ -401,7 +406,6 @@ export default function LaporanKeuanganPage() {
     return max || 1;
   }, [sixMonthTrend]);
 
-  // 5 Pengeluaran Terbesar Bulan Ini
   const topExpenses = useMemo(() => {
     return monthTransactions
       .filter((tx) => tx.type !== 'income')
@@ -409,7 +413,6 @@ export default function LaporanKeuanganPage() {
       .slice(0, 5);
   }, [monthTransactions]);
 
-  // Segmen SVG Donut Chart
   const donutSegments = useMemo(() => {
     if (pocketBreakdown.length === 0 || summary.expense <= 0) return [];
 
@@ -441,6 +444,7 @@ export default function LaporanKeuanganPage() {
 
   const handleExportCsv = () => {
     if (monthTransactions.length === 0) return;
+    triggerHaptic(10);
 
     const headers = ['Tanggal', 'Tipe', 'Pos', 'Keterangan', 'Nominal'];
     const rows = monthTransactions.map((tx) => [
@@ -476,8 +480,8 @@ export default function LaporanKeuanganPage() {
     <div className="max-w-5xl mx-auto space-y-6 pb-28 md:pb-12 antialiased print:pb-4">
       {/* Toast Notifikasi */}
       {toastMsg && (
-        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-2xl bg-[#2F5249] text-white px-4 py-2.5 text-xs font-medium shadow-md print:hidden">
-          <Check className="h-3.5 w-3.5 text-emerald-200" />
+        <div className="fixed bottom-24 md:bottom-6 right-4 md:right-8 z-50 flex items-center gap-2 rounded-full bg-[#2F5249] text-white px-4 py-2.5 text-xs font-semibold shadow-lg print:hidden">
+          <Check size={14} weight="bold" className="text-emerald-200" />
           <span>{toastMsg}</span>
         </div>
       )}
@@ -487,27 +491,31 @@ export default function LaporanKeuanganPage() {
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/keuangan"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 px-3.5 py-2 text-xs font-bold text-stone-600 hover:bg-stone-50 transition-colors"
           >
-            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+            <ArrowLeft size={14} weight="bold" />
             <span>Kembali ke Keuangan</span>
           </Link>
 
           <div className="flex sm:hidden items-center gap-1.5">
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1 rounded-xl bg-white border border-stone-200/80 px-2.5 py-2 text-xs font-medium text-stone-700 cursor-pointer"
+              onClick={() => {
+                triggerHaptic(8);
+                window.print();
+              }}
+              className="inline-flex items-center justify-center rounded-full bg-white border border-stone-200/80 h-9 w-9 text-stone-700 cursor-pointer"
+              aria-label="Cetak laporan"
             >
-              <Printer className="h-3.5 w-3.5 text-stone-600" />
+              <Printer size={15} weight="bold" className="text-stone-600" />
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
               disabled={monthTransactions.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-stone-200/80 px-3 py-2 text-xs font-medium text-stone-700 disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200/80 px-3.5 py-2 text-xs font-bold text-stone-700 disabled:opacity-40 cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5 text-[#3B665A]" />
+              <DownloadSimple size={14} weight="bold" className="text-[#3B665A]" />
               <span>CSV</span>
             </button>
           </div>
@@ -515,37 +523,46 @@ export default function LaporanKeuanganPage() {
 
         <div className="flex items-center justify-between sm:justify-end gap-2.5">
           {/* Navigasi Bulan */}
-          <div className="flex items-center gap-1 rounded-2xl bg-white border border-stone-200/80 px-2 py-1">
+          <div className="flex items-center gap-1 rounded-full bg-white border border-stone-200/80 p-1">
             <button
               type="button"
-              onClick={() => setSelectedMonth((m) => shiftMonthPrefix(m, -1))}
+              onClick={() => {
+                triggerHaptic(6);
+                setSelectedMonth((m) => shiftMonthPrefix(m, -1));
+              }}
               aria-label="Bulan sebelumnya"
-              className="p-1.5 rounded-xl text-stone-500 hover:bg-stone-100 transition-colors cursor-pointer"
+              className="p-1.5 rounded-full text-stone-500 hover:bg-stone-100 transition-colors cursor-pointer"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <CaretLeft size={15} weight="bold" />
             </button>
 
-            <span className="min-w-[132px] text-center text-xs sm:text-sm font-medium text-stone-800 capitalize px-2">
+            <span className="min-w-[132px] text-center text-xs sm:text-sm font-bold text-stone-800 capitalize px-2">
               {formatMonthLabel(selectedMonth)}
             </span>
 
             <button
               type="button"
-              onClick={() => setSelectedMonth((m) => shiftMonthPrefix(m, 1))}
+              onClick={() => {
+                triggerHaptic(6);
+                setSelectedMonth((m) => shiftMonthPrefix(m, 1));
+              }}
               disabled={selectedMonth >= currentMonthPrefix}
               aria-label="Bulan berikutnya"
-              className="p-1.5 rounded-xl text-stone-500 hover:bg-stone-100 disabled:opacity-30 transition-colors cursor-pointer"
+              className="p-1.5 rounded-full text-stone-500 hover:bg-stone-100 disabled:opacity-30 transition-colors cursor-pointer"
             >
-              <ChevronRight className="h-4 w-4" />
+              <CaretRight size={15} weight="bold" />
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => window.print()}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl bg-white hover:bg-stone-50 border border-stone-200/80 px-3.5 py-2 text-xs font-medium text-stone-700 transition-colors cursor-pointer"
+            onClick={() => {
+              triggerHaptic(8);
+              window.print();
+            }}
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-white hover:bg-stone-50 border border-stone-200/80 px-4 py-2 text-xs font-bold text-stone-700 transition-colors cursor-pointer"
           >
-            <Printer className="h-3.5 w-3.5 text-stone-600" />
+            <Printer size={14} weight="bold" className="text-stone-600" />
             <span>Cetak / PDF</span>
           </button>
 
@@ -553,29 +570,29 @@ export default function LaporanKeuanganPage() {
             type="button"
             onClick={handleExportCsv}
             disabled={monthTransactions.length === 0}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-2xl bg-[#3B665A] hover:bg-[#31554B] px-3.5 py-2 text-xs font-medium text-white disabled:opacity-40 transition-colors cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#3B665A] hover:bg-[#31554B] px-4 py-2 text-xs font-bold text-white disabled:opacity-40 transition-all cursor-pointer active:scale-95"
           >
-            <Download className="h-3.5 w-3.5" />
+            <DownloadSimple size={14} weight="bold" />
             <span>Unduh CSV</span>
           </button>
         </div>
       </div>
 
       {/* 1. EXECUTIVE SUMMARY & SARAN KEUANGAN KELUARGA */}
-      <section className="rounded-[28px] bg-gradient-to-br from-[#3B665A] via-[#4C7A6D] to-[#6E9488] text-white p-5 sm:p-7 shadow-[0_12px_30px_-12px_rgba(45,82,72,0.24)] space-y-5">
+      <section className="rounded-[28px] bg-gradient-to-br from-[#2F5249] via-[#3B665A] to-[#5F8A7D] text-white p-5 sm:p-7 shadow-[0_12px_28px_-12px_rgba(45,82,72,0.28)] space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-normal text-white/80">
-              <Sparkles className="h-3.5 w-3.5 text-emerald-200" />
+            <div className="inline-flex items-center gap-1.5 text-xs text-white/80">
+              <Sparkle size={14} weight="fill" className="text-emerald-200" />
               <span>Ringkasan Eksekutif • {formatMonthLabel(selectedMonth)}</span>
             </div>
-            <h1 className="mt-1 text-xl sm:text-2xl font-semibold text-white tracking-tight">
+            <h1 className="mt-1 text-xl sm:text-2xl font-bold text-white tracking-tight">
               Laporan Keuangan {profile.familyName || 'Keluarga'}
             </h1>
           </div>
 
           <span
-            className={`self-start rounded-full px-3 py-1 text-xs font-medium border ${
+            className={`self-start rounded-full px-3.5 py-1 text-xs font-bold border ${
               financialInsights.healthBadge.tone === 'healthy'
                 ? 'bg-emerald-400/20 border-emerald-200/30 text-emerald-50'
                 : financialInsights.healthBadge.tone === 'moderate'
@@ -593,10 +610,9 @@ export default function LaporanKeuanganPage() {
           {financialInsights.narrative}
         </p>
 
-        {/* Saran & Rekomendasi Keuangan */}
         <div className="space-y-2">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-white/80 inline-flex items-center gap-1.5">
-            <Lightbulb className="h-3.5 w-3.5 text-amber-200" />
+          <p className="text-[11px] font-bold uppercase tracking-wider text-white/80 inline-flex items-center gap-1.5">
+            <Lightbulb size={14} weight="fill" className="text-amber-200" />
             <span>Rekomendasi Tata Kelola Keuangan</span>
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -612,19 +628,19 @@ export default function LaporanKeuanganPage() {
         </div>
       </section>
 
-      {/* 2. 4 KARTU METRIK KINERJA FINANSIAL (TANPA PAGU) */}
+      {/* 2. 4 KARTU METRIK KINERJA FINANSIAL */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="rounded-[22px] bg-white p-4 sm:p-5 border border-stone-200/75">
           <div className="flex items-center justify-between text-xs text-stone-500">
             <span>Total Pemasukan</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#EBF3EF] text-[#3B665A]">
-              <TrendingUp className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <TrendUp size={15} weight="bold" />
             </span>
           </div>
-          <p className="mt-2 text-base sm:text-lg font-semibold text-stone-800">
+          <p className="mt-2 text-base sm:text-lg font-bold text-stone-900 tabular-nums">
             Rp {summary.income.toLocaleString('id-ID')}
           </p>
-          <p className="mt-0.5 text-[11px] font-normal text-stone-400">
+          <p className="mt-0.5 text-[11px] text-stone-400 tabular-nums">
             {monthTransactions.filter((t) => t.type === 'income').length} catatan masuk
           </p>
         </div>
@@ -633,13 +649,13 @@ export default function LaporanKeuanganPage() {
           <div className="flex items-center justify-between text-xs text-stone-500">
             <span>Total Pengeluaran</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-50 text-amber-800">
-              <TrendingDown className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <TrendDown size={15} weight="bold" />
             </span>
           </div>
-          <p className="mt-2 text-base sm:text-lg font-semibold text-stone-800">
+          <p className="mt-2 text-base sm:text-lg font-bold text-stone-900 tabular-nums">
             Rp {summary.expense.toLocaleString('id-ID')}
           </p>
-          <p className="mt-0.5 text-[11px] font-normal text-stone-400">
+          <p className="mt-0.5 text-[11px] text-stone-400 tabular-nums">
             Rata-rata Rp {summary.dailyAvgExpense.toLocaleString('id-ID')}/hari
           </p>
         </div>
@@ -648,18 +664,18 @@ export default function LaporanKeuanganPage() {
           <div className="flex items-center justify-between text-xs text-stone-500">
             <span>Arus Kas Bersih</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
-              <Scale className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <Scales size={15} weight="duotone" />
             </span>
           </div>
           <p
-            className={`mt-2 text-base sm:text-lg font-semibold ${
+            className={`mt-2 text-base sm:text-lg font-bold tabular-nums ${
               summary.net < 0 ? 'text-rose-700' : 'text-[#3B665A]'
             }`}
           >
             {summary.net < 0 ? '-' : '+'}Rp{' '}
             {Math.abs(summary.net).toLocaleString('id-ID')}
           </p>
-          <p className="mt-0.5 text-[11px] font-normal text-stone-400">
+          <p className="mt-0.5 text-[11px] text-stone-400">
             {summary.net >= 0 ? 'Surplus bulanan' : 'Defisit bulanan'}
           </p>
         </div>
@@ -668,48 +684,48 @@ export default function LaporanKeuanganPage() {
           <div className="flex items-center justify-between text-xs text-stone-500">
             <span>Rasio Tabungan</span>
             <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-[#F3F1EC] text-stone-700">
-              <Percent className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <Percent size={15} weight="bold" />
             </span>
           </div>
           <p
-            className={`mt-2 text-base sm:text-lg font-semibold ${
+            className={`mt-2 text-base sm:text-lg font-bold tabular-nums ${
               summary.savingRate === null
                 ? 'text-stone-400'
                 : summary.savingRate < 0
                 ? 'text-rose-700'
-                : 'text-stone-800'
+                : 'text-stone-900'
             }`}
           >
             {summary.savingRate !== null ? `${summary.savingRate}%` : '—'}
           </p>
-          <p className="mt-0.5 text-[11px] font-normal text-stone-400">
+          <p className="mt-0.5 text-[11px] text-stone-400">
             Target ideal ≥ 20%
           </p>
         </div>
       </section>
 
-      {/* 3. GRID ANALISIS UTAMA: Kiri (7 Kolom) & Kanan (5 Kolom) */}
+      {/* 3. GRID ANALISIS UTAMA */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* KOLOM KIRI: Distribusi Pengeluaran per Pos & Grafik Tren 6 Bulan */}
+        {/* KOLOM KIRI */}
         <div className="lg:col-span-7 space-y-6">
           {/* Distribusi Pengeluaran per Pos */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-base font-semibold text-stone-800">
+                <h2 className="text-base font-bold text-stone-900">
                   Distribusi Pengeluaran per Pos
                 </h2>
-                <p className="text-xs font-normal text-stone-500 mt-0.5">
+                <p className="text-xs text-stone-500 mt-0.5">
                   Porsi realisasi belanja masing-masing pos terhadap total pengeluaran
                 </p>
               </div>
-              <span className="text-xs font-medium text-stone-500">
+              <span className="text-xs font-semibold text-stone-500 tabular-nums">
                 {pocketBreakdown.length} pos aktif
               </span>
             </div>
 
             {pocketBreakdown.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8F7F4] py-8 text-center text-xs text-stone-500">
+              <div className="rounded-2xl bg-[#F6F5F1] py-8 text-center text-xs text-stone-500">
                 Belum ada catatan pengeluaran pada bulan ini.
               </div>
             ) : (
@@ -717,7 +733,7 @@ export default function LaporanKeuanganPage() {
                 {pocketBreakdown.map((item) => (
                   <div
                     key={item.key}
-                    className="rounded-2xl bg-[#F8F7F4] p-3.5 sm:p-4 space-y-2"
+                    className="rounded-2xl bg-[#F6F5F1] p-3.5 sm:p-4 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
@@ -725,15 +741,15 @@ export default function LaporanKeuanganPage() {
                           className="h-2.5 w-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: item.color }}
                         />
-                        <span className="text-sm font-medium text-stone-800 truncate">
+                        <span className="text-sm font-semibold text-stone-800 truncate">
                           {item.label}
                         </span>
-                        <span className="rounded-full bg-white border border-stone-200/80 px-2 py-0.5 text-[10px] font-medium text-stone-600 shrink-0">
+                        <span className="rounded-full bg-white border border-stone-200/80 px-2 py-0.5 text-[10px] font-bold text-stone-600 shrink-0 tabular-nums">
                           {item.shareOfExpense}%
                         </span>
                       </div>
 
-                      <span className="text-sm font-semibold text-stone-800 shrink-0">
+                      <span className="text-sm font-bold text-stone-900 shrink-0 tabular-nums">
                         Rp {item.spent.toLocaleString('id-ID')}
                       </span>
                     </div>
@@ -748,7 +764,7 @@ export default function LaporanKeuanganPage() {
                       />
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] font-normal text-stone-500">
+                    <div className="flex items-center justify-between text-[11px] text-stone-500 tabular-nums">
                       <span>{item.txCount} transaksi tercatat</span>
                       <span>
                         Rata-rata Rp {item.avgPerTx.toLocaleString('id-ID')}/transaksi
@@ -760,14 +776,14 @@ export default function LaporanKeuanganPage() {
             )}
           </section>
 
-          {/* Grafik Tren Pemasukan vs Pengeluaran 6 Bulan Terakhir */}
+          {/* Grafik Tren 6 Bulan Terakhir */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
-                <h2 className="text-base font-semibold text-stone-800">
+                <h2 className="text-base font-bold text-stone-900">
                   Tren Arus Kas 6 Bulan Terakhir
                 </h2>
-                <p className="text-xs font-normal text-stone-500">
+                <p className="text-xs text-stone-500">
                   Ketuk kolom bulan untuk meninjau laporan periode tersebut
                 </p>
               </div>
@@ -801,7 +817,10 @@ export default function LaporanKeuanganPage() {
                     <button
                       key={m.prefix}
                       type="button"
-                      onClick={() => setSelectedMonth(m.prefix)}
+                      onClick={() => {
+                        triggerHaptic(6);
+                        setSelectedMonth(m.prefix);
+                      }}
                       className={`group flex flex-col items-center justify-end h-full rounded-2xl p-1.5 transition-colors cursor-pointer ${
                         isActive ? 'bg-[#F2F6F4]' : 'hover:bg-stone-50'
                       }`}
@@ -821,8 +840,8 @@ export default function LaporanKeuanganPage() {
                       <span
                         className={`text-[11px] capitalize ${
                           isActive
-                            ? 'font-semibold text-[#2F5249]'
-                            : 'font-normal text-stone-500'
+                            ? 'font-bold text-[#2F5249]'
+                            : 'text-stone-500'
                         }`}
                       >
                         {m.label}
@@ -835,19 +854,19 @@ export default function LaporanKeuanganPage() {
           </section>
         </div>
 
-        {/* KOLOM KANAN: Donut Chart, Sumber Belanja & 5 Pengeluaran Terbesar */}
+        {/* KOLOM KANAN */}
         <div className="lg:col-span-5 space-y-6">
           {/* Donut Chart Proporsi Pengeluaran */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-stone-800">
+              <h2 className="text-base font-bold text-stone-900">
                 Proporsi Pengeluaran
               </h2>
-              <PieChart className="h-4 w-4 text-stone-400" strokeWidth={1.75} />
+              <ChartPieSlice size={18} weight="duotone" className="text-stone-400" />
             </div>
 
             {donutSegments.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8F7F4] py-8 text-center text-xs text-stone-500">
+              <div className="rounded-2xl bg-[#F6F5F1] py-8 text-center text-xs text-stone-500">
                 Belum ada data proporsi pengeluaran.
               </div>
             ) : (
@@ -877,10 +896,10 @@ export default function LaporanKeuanganPage() {
                     ))}
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
-                    <span className="text-[10px] font-normal text-stone-400">
+                    <span className="text-[10px] text-stone-400">
                       Total Keluar
                     </span>
-                    <span className="text-xs font-semibold text-stone-800 mt-0.5">
+                    <span className="text-xs font-bold text-stone-900 mt-0.5 tabular-nums">
                       {summary.expense >= 1_000_000
                         ? `Rp ${(summary.expense / 1_000_000).toFixed(1)}jt`
                         : `Rp ${Math.round(summary.expense / 1000)}rb`}
@@ -899,11 +918,11 @@ export default function LaporanKeuanganPage() {
                           className="h-2.5 w-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: seg.color }}
                         />
-                        <span className="font-normal text-stone-700 truncate">
+                        <span className="text-stone-700 truncate">
                           {seg.label}
                         </span>
                       </div>
-                      <span className="font-medium text-stone-800 shrink-0">
+                      <span className="font-bold text-stone-800 shrink-0 tabular-nums">
                         {seg.shareOfExpense}%
                       </span>
                     </div>
@@ -912,22 +931,21 @@ export default function LaporanKeuanganPage() {
               </div>
             )}
 
-            {/* Komposisi Sumber Pencatatan (Belanja Terencana vs Manual) */}
             {summary.expense > 0 && (
               <div className="pt-3 border-t border-stone-100 grid grid-cols-2 gap-2.5">
-                <div className="rounded-xl bg-[#F8F7F4] p-3">
+                <div className="rounded-xl bg-[#F6F5F1] p-3">
                   <div className="flex items-center gap-1.5 text-[11px] text-stone-500">
-                    <ShoppingBag className="h-3 w-3 text-[#3B665A]" />
+                    <ShoppingBag size={13} weight="duotone" className="text-[#3B665A]" />
                     <span>Via Daftar Belanja</span>
                   </div>
-                  <p className="mt-1 text-xs font-semibold text-stone-800">
+                  <p className="mt-1 text-xs font-bold text-stone-800 tabular-nums">
                     Rp {summary.shoppingExpense.toLocaleString('id-ID')}
                   </p>
                 </div>
 
-                <div className="rounded-xl bg-[#F8F7F4] p-3">
+                <div className="rounded-xl bg-[#F6F5F1] p-3">
                   <div className="text-[11px] text-stone-500">Catat Manual</div>
-                  <p className="mt-1 text-xs font-semibold text-stone-800">
+                  <p className="mt-1 text-xs font-bold text-stone-800 tabular-nums">
                     Rp {summary.manualExpense.toLocaleString('id-ID')}
                   </p>
                 </div>
@@ -938,16 +956,16 @@ export default function LaporanKeuanganPage() {
           {/* 5 Pengeluaran Terbesar Bulan Ini */}
           <section className="rounded-[26px] bg-white p-5 sm:p-6 border border-stone-200/75 space-y-3.5">
             <div>
-              <h2 className="text-base font-semibold text-stone-800">
+              <h2 className="text-base font-bold text-stone-900">
                 5 Pengeluaran Terbesar
               </h2>
-              <p className="text-xs font-normal text-stone-500">
+              <p className="text-xs text-stone-500">
                 Transaksi dengan nilai tertinggi pada {formatMonthLabel(selectedMonth)}
               </p>
             </div>
 
             {topExpenses.length === 0 ? (
-              <div className="rounded-2xl bg-[#F8F7F4] py-6 text-center text-xs text-stone-500">
+              <div className="rounded-2xl bg-[#F6F5F1] py-6 text-center text-xs text-stone-500">
                 Belum ada transaksi tercatat.
               </div>
             ) : (
@@ -955,24 +973,24 @@ export default function LaporanKeuanganPage() {
                 {topExpenses.map((tx, idx) => (
                   <div
                     key={tx.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8F7F4] px-3.5 py-3"
+                    className="flex items-center justify-between gap-3 rounded-2xl bg-[#F6F5F1] px-3.5 py-3"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white text-[11px] font-medium text-stone-500 border border-stone-200/70 shrink-0">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white text-[11px] font-bold text-stone-500 border border-stone-200/70 shrink-0 tabular-nums">
                         {idx + 1}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-medium text-stone-800 truncate">
+                        <p className="text-xs sm:text-sm font-semibold text-stone-800 truncate">
                           {tx.title}
                         </p>
-                        <p className="text-[11px] font-normal text-stone-400 capitalize">
+                        <p className="text-[11px] text-stone-400 capitalize">
                           Pos {getPocketLabel(tx.budget_pocket || tx.category || 'dapur')} •{' '}
                           {tx.transaction_date}
                         </p>
                       </div>
                     </div>
 
-                    <span className="text-xs sm:text-sm font-semibold text-stone-800 shrink-0">
+                    <span className="text-xs sm:text-sm font-bold text-stone-900 shrink-0 tabular-nums">
                       Rp {Number(tx.amount || 0).toLocaleString('id-ID')}
                     </span>
                   </div>
