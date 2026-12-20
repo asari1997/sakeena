@@ -50,6 +50,7 @@ interface FamilyMemberItem {
   role: string;
 }
 
+const ASSIGN_ALL_VALUE = '__ALL__';
 const COUPLE_SYNC_MARKER = '[SAKEENA_COUPLE_SPACE]';
 const REWARD_GOAL_MARKER = '[SAKEENA_REWARD_GOAL]';
 const DELETED_ACT_STORAGE_PREFIX = 'sakeena_deleted_act_ids_';
@@ -227,7 +228,7 @@ export default function KeluargaPage() {
   const [activityType, setActivityType] = useState<'schedule' | 'kid_chore'>(
     'schedule'
   );
-  const [assignedTo, setAssignedTo] = useState<string>('');
+  const [assignedTo, setAssignedTo] = useState<string>(ASSIGN_ALL_VALUE);
   const [scheduledDate, setScheduledDate] = useState<string>(todayStr);
   const [rewardPoints, setRewardPoints] = useState<string>('10');
 
@@ -254,7 +255,7 @@ export default function KeluargaPage() {
 
     const parsed: MemberProfile = JSON.parse(raw);
     setProfile(parsed);
-    setAssignedTo(parsed.memberId);
+    setAssignedTo(ASSIGN_ALL_VALUE);
 
     const savedReward = localStorage.getItem(
       `sakeena_reward_goal_${parsed.familyId}`
@@ -434,10 +435,15 @@ export default function KeluargaPage() {
     if (!title.trim() || !profile) return;
     triggerHaptic(12);
 
+    const resolvedAssignee =
+      assignedTo === ASSIGN_ALL_VALUE
+        ? undefined
+        : assignedTo || profile.memberId;
+
     await localDB.family_activities.add({
       id: uuidv4(),
       family_id: profile.familyId,
-      assigned_to: assignedTo || profile.memberId,
+      assigned_to: resolvedAssignee,
       title: title.trim(),
       activity_type: activityType,
       scheduled_date: scheduledDate || todayStr,
@@ -465,7 +471,7 @@ export default function KeluargaPage() {
     await localDB.family_activities.add({
       id: uuidv4(),
       family_id: profile.familyId,
-      assigned_to: profile.memberId,
+      assigned_to: undefined,
       title: presetTitle,
       activity_type: 'schedule',
       scheduled_date: selectedDate || todayStr,
@@ -475,7 +481,7 @@ export default function KeluargaPage() {
       deleted_at: null,
       sync_status: 'pending',
     });
-    showToast(`"${presetTitle}" dijadwalkan`);
+    showToast(`"${presetTitle}" dijadwalkan untuk semua anggota`);
     syncEngine.syncAll(profile.familyId);
   };
 
@@ -489,6 +495,10 @@ export default function KeluargaPage() {
       selectedRoutineIds.includes(t.id)
     );
     const now = new Date().toISOString();
+    const resolvedTarget =
+      targetKidId === ASSIGN_ALL_VALUE
+        ? undefined
+        : targetKidId || profile.memberId;
     let createdCount = 0;
 
     for (const day of weekDates) {
@@ -502,7 +512,7 @@ export default function KeluargaPage() {
         const exists = allActivities.some(
           (a) =>
             a.scheduled_date === day.dateStr &&
-            a.assigned_to === targetKidId &&
+            (a.assigned_to || undefined) === resolvedTarget &&
             a.title.toLowerCase() === tpl.title.toLowerCase()
         );
         if (exists) continue;
@@ -510,7 +520,7 @@ export default function KeluargaPage() {
         await localDB.family_activities.add({
           id: uuidv4(),
           family_id: profile.familyId,
-          assigned_to: targetKidId || profile.memberId,
+          assigned_to: resolvedTarget,
           title: tpl.title,
           activity_type: 'kid_chore',
           scheduled_date: day.dateStr,
@@ -596,7 +606,7 @@ export default function KeluargaPage() {
   };
 
   const getMemberName = (memberId?: string) => {
-    if (!memberId) return 'Semua Anggota';
+    if (!memberId || memberId === ASSIGN_ALL_VALUE) return 'Semua Anggota';
     const found = members.find((m) => m.id === memberId);
     if (found) return found.full_name;
     if (memberId === profile?.memberId) return profile.fullName;
@@ -886,6 +896,7 @@ export default function KeluargaPage() {
                 onChange={(e) => setAssignedTo(e.target.value)}
                 className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3 text-sm text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
               >
+                <option value={ASSIGN_ALL_VALUE}>Semua Anggota Keluarga</option>
                 {memberList.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.full_name} ({formatRoleLabel(m.role)})
@@ -1246,6 +1257,7 @@ export default function KeluargaPage() {
               onChange={(e) => setTargetKidId(e.target.value)}
               className="w-full min-h-[42px] rounded-2xl border border-stone-200 bg-[#F6F5F1] px-3.5 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#4D7C72] focus:outline-none"
             >
+              <option value={ASSIGN_ALL_VALUE}>Semua Anggota Keluarga</option>
               {memberList.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.full_name} ({formatRoleLabel(m.role)})

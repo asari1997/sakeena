@@ -4,14 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
-import { localDB, LocalCatalogItem, LocalFamilyActivity } from '@/lib/db/dexie';
-import { syncEngine } from '@/lib/db/syncEngine';
 import {
-  PantryStockItem,
-  readPantryStock,
-  savePantryStock,
-  upsertPurchasedItemToPantry,
-} from '@/lib/kitchen/pantrySync';
+  localDB,
+  LocalCatalogItem,
+  LocalFamilyActivity,
+  LocalPantryItem,
+} from '@/lib/db/dexie';
+import { syncEngine } from '@/lib/db/syncEngine';
 import { sanitizeShopeeKeyword } from '@/lib/affiliate/shopeeBuilder';
 import { getLocalDateString } from '@/lib/utils/localDate';
 import {
@@ -68,6 +67,9 @@ interface AggregatedGroceryItem {
   count: number;
 }
 
+type PantryCategory = 'pokok' | 'protein' | 'sayur_buah' | 'bumbu' | 'lainnya';
+type PantryStatus = 'tersedia' | 'menipis' | 'habis';
+
 const MEAL_SLOTS: MealSlot[] = ['Sarapan', 'Makan Siang', 'Makan Malam'];
 
 const COMMON_PANTRY_STAPLES = [
@@ -81,7 +83,7 @@ const COMMON_PANTRY_STAPLES = [
   'Gas Elpiji',
 ];
 
-const PANTRY_CATEGORY_LABELS: Record<PantryStockItem['category'], string> = {
+const PANTRY_CATEGORY_LABELS: Record<PantryCategory, string> = {
   pokok: 'Bahan Pokok',
   protein: 'Protein & Lauk',
   sayur_buah: 'Sayur & Buah',
@@ -89,13 +91,25 @@ const PANTRY_CATEGORY_LABELS: Record<PantryStockItem['category'], string> = {
   lainnya: 'Lainnya',
 };
 
-const DEFAULT_PANTRY_STOCK: PantryStockItem[] = [
-  { id: 'def-1', name: 'Beras', qtyLabel: '3 kg', category: 'pokok', status: 'tersedia', updatedAt: new Date().toISOString() },
-  { id: 'def-2', name: 'Telur Ayam', qtyLabel: '10 butir', category: 'protein', status: 'menipis', updatedAt: new Date().toISOString() },
-  { id: 'def-3', name: 'Minyak Goreng', qtyLabel: '1 liter', category: 'pokok', status: 'tersedia', updatedAt: new Date().toISOString() },
-  { id: 'def-4', name: 'Bawang Merah & Putih', qtyLabel: '1/4 kg', category: 'bumbu', status: 'menipis', updatedAt: new Date().toISOString() },
-  { id: 'def-5', name: 'Kecap Manis', qtyLabel: '1 botol', category: 'bumbu', status: 'tersedia', updatedAt: new Date().toISOString() },
-];
+function guessPantryCategory(name: string): PantryCategory {
+  const lower = name.toLowerCase();
+  if (/beras|minyak|tepung|gula|mie|bihun|gas|elpiji/.test(lower)) return 'pokok';
+  if (/ayam|telur|ikan|daging|udang|tahu|tempe|susu/.test(lower)) return 'protein';
+  if (/sayur|bayam|kangkung|tomat|cabai|wortel|buah|pisang|jeruk|apel|sawi|kubis/.test(lower))
+    return 'sayur_buah';
+  if (/bawang|kecap|garam|gula|saus|merica|lada|ketumbar|kunyit|jahe|santan|kaldu/.test(lower))
+    return 'bumbu';
+  return 'lainnya';
+}
+
+function getStatusFromItem(item: LocalPantryItem): PantryStatus {
+  const label = (item.quantity_label || '').toLowerCase();
+  if (!item.is_available) {
+    return label.includes('menipis') ? 'menipis' : 'habis';
+  }
+  if (label.includes('menipis')) return 'menipis';
+  return 'tersedia';
+}
 
 function triggerHaptic(ms = 10) {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -299,13 +313,12 @@ export default function DapurCalendarPage() {
   const [addedFeedback, setAddedFeedback] = useState<string | null>(null);
   const [kitchenMonthlyLimit, setKitchenMonthlyLimit] = useState<number>(2000000);
 
-  // State Daftar Stok Dapur
-  const [pantryItems, setPantryItems] = useState<PantryStockItem[]>([]);
-  const [stockFilter, setStockFilter] = useState<'all' | 'menipis_habis' | PantryStockItem['category']>('all');
+  // State Filter & Form Stok Dapur (Cloud-synced via Dexie)
+  const [stockFilter, setStockFilter] = useState<'all' | 'menipis_habis' | PantryCategory>('all');
   const [newStockName, setNewStockName] = useState('');
   const [newStockQty, setNewStockQty] = useState('');
-  const [newStockCat, setNewStockCat] = useState<PantryStockItem['category']>('pokok');
-  const [newStockStatus, setNewStockStatus] = useState<PantryStockItem['status']>('tersedia');
+  const [newStockCat, setNewStockCat] = useState<PantryCategory>('pokok');
+  const [newStockStatus, setNewStockStatus] = useState<PantryStatus>('tersedia');
 
   // Preferensi Dapur Keluarga
   const [familyPortions, setFamilyPortions] = useState<number>(4);
@@ -371,23 +384,27 @@ export default function DapurCalendarPage() {
       } catch {}
     }
 
-    const savedStock = readPantryStock(parsed.familyId);
-    if (savedStock.length > 0) {
-      setPantryItems(savedStock);
-    } else {
-      setPantryItems(DEFAULT_PANTRY_STOCK);
-      savePantryStock(parsed.familyId, DEFAULT_PANTRY_STOCK);
-    }
+    // Sinkronkan & dengarkan realtime agar stok dapur lintas akun selalu terbaru
+    syncEngine.syncAll(parsed.familyId);
+    syncEngine.subscribeRealtime(parsed.familyId);
   }, []);
 
-  const persistPantry = (next: PantryStockItem[]) => {
-    setPantryItems(next);
-    if (profile) {
-      savePantryStock(profile.familyId, next);
-    }
-  };
-
   const familyId = profile?.familyId || '';
+
+  // Stok Dapur langsung dari Dexie (tersinkron ke Supabase lintas akun satu keluarga)
+  const pantryItems = useLiveQuery(
+    async () => {
+      if (!familyId) return [];
+      const rows = await localDB.pantry_items
+        .where('family_id')
+        .equals(familyId)
+        .filter((item) => !item.deleted_at)
+        .toArray();
+      return rows.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    },
+    [familyId],
+    []
+  );
 
   const catalogProducts = useLiveQuery(
     async () =>
@@ -458,22 +475,52 @@ export default function DapurCalendarPage() {
     setTimeout(() => setAddedFeedback(null), 2600);
   };
 
-  const handleSyncPurchasedToPantry = () => {
+  // Tarik riwayat belanja dapur ("purchased") -> simpan ke localDB.pantry_items + sync ke Supabase
+  const handleSyncPurchasedToPantry = async () => {
     triggerHaptic(10);
     if (!profile || purchasedKitchenItems.length === 0) {
       triggerToast('Belum ada riwayat pembelian dapur');
       return;
     }
+
+    const now = new Date().toISOString();
+    let addedCount = 0;
+
     for (const item of purchasedKitchenItems) {
-      upsertPurchasedItemToPantry(
-        profile.familyId,
-        item.item_name,
-        item.quantity,
-        item.unit
+      const existing = pantryItems.find(
+        (p) => p.name.toLowerCase() === item.item_name.toLowerCase()
       );
+      const qtyLabel = `${item.quantity || 1} ${item.unit || 'pcs'}`.trim();
+
+      if (existing) {
+        await localDB.pantry_items.update(existing.id, {
+          quantity_label: qtyLabel,
+          is_available: true,
+          updated_at: now,
+          sync_status: 'pending',
+        });
+      } else {
+        await localDB.pantry_items.add({
+          id: uuidv4(),
+          family_id: profile.familyId,
+          name: item.item_name,
+          quantity_label: qtyLabel,
+          category: guessPantryCategory(item.item_name),
+          is_available: true,
+          updated_at: now,
+          deleted_at: null,
+          sync_status: 'pending',
+        });
+        addedCount += 1;
+      }
     }
-    setPantryItems(readPantryStock(profile.familyId));
-    triggerToast(`${purchasedKitchenItems.length} item disinkronkan ke stok`);
+
+    await syncEngine.syncAll(profile.familyId);
+    triggerToast(
+      addedCount > 0
+        ? `${addedCount} item baru masuk & tersinkron ke Stok Dapur`
+        : 'Stok dapur diperbarui & tersinkron'
+    );
   };
 
   const handlePrev3Days = () => {
@@ -538,56 +585,88 @@ export default function DapurCalendarPage() {
   );
 
   const lowStockCount = useMemo(
-    () => pantryItems.filter((i) => i.status === 'menipis' || i.status === 'habis').length,
+    () =>
+      pantryItems.filter((i) => {
+        const s = getStatusFromItem(i);
+        return s === 'menipis' || s === 'habis';
+      }).length,
     [pantryItems]
   );
 
   const filteredPantryItems = useMemo(() => {
     return pantryItems.filter((item) => {
       if (stockFilter === 'all') return true;
-      if (stockFilter === 'menipis_habis')
-        return item.status === 'menipis' || item.status === 'habis';
+      if (stockFilter === 'menipis_habis') {
+        const s = getStatusFromItem(item);
+        return s === 'menipis' || s === 'habis';
+      }
       return item.category === stockFilter;
     });
   }, [pantryItems, stockFilter]);
 
-  const handleAddPantryStock = (e: React.FormEvent) => {
+  const handleAddPantryStock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newStockName.trim()) return;
+    if (!profile || !newStockName.trim()) return;
     triggerHaptic(10);
-    const item: PantryStockItem = {
+
+    const baseQty = newStockQty.trim() || '1 porsi';
+    const qtyLabel =
+      newStockStatus === 'menipis' ? `${baseQty} (menipis)` : baseQty;
+
+    await localDB.pantry_items.add({
       id: uuidv4(),
+      family_id: profile.familyId,
       name: newStockName.trim(),
-      qtyLabel: newStockQty.trim() || '1 porsi',
+      quantity_label: qtyLabel,
       category: newStockCat,
-      status: newStockStatus,
-      updatedAt: new Date().toISOString(),
-    };
-    persistPantry([item, ...pantryItems]);
+      is_available: newStockStatus === 'tersedia',
+      updated_at: new Date().toISOString(),
+      deleted_at: null,
+      sync_status: 'pending',
+    });
+
+    syncEngine.syncAll(profile.familyId);
     setNewStockName('');
     setNewStockQty('');
-    triggerToast(`"${item.name}" ditambahkan ke Stok`);
+    triggerToast('Item ditambahkan & disinkronkan ke keluarga');
   };
 
-  const handleCyclePantryStatus = (id: string) => {
+  const handleCyclePantryStatus = async (item: LocalPantryItem) => {
+    if (!profile) return;
     triggerHaptic(8);
-    const order: Record<PantryStockItem['status'], PantryStockItem['status']> = {
-      tersedia: 'menipis',
-      menipis: 'habis',
-      habis: 'tersedia',
-    };
-    const next = pantryItems.map((item) =>
-      item.id === id
-        ? { ...item, status: order[item.status], updatedAt: new Date().toISOString() }
-        : item
-    );
-    persistPantry(next);
+    const current = getStatusFromItem(item);
+    const nextStatus: PantryStatus =
+      current === 'tersedia'
+        ? 'menipis'
+        : current === 'menipis'
+        ? 'habis'
+        : 'tersedia';
+
+    const cleanQty = (item.quantity_label || '1 porsi')
+      .replace(/\s*\(menipis\)\s*/gi, '')
+      .trim();
+
+    await localDB.pantry_items.update(item.id, {
+      quantity_label:
+        nextStatus === 'menipis' ? `${cleanQty} (menipis)` : cleanQty,
+      is_available: nextStatus === 'tersedia',
+      updated_at: new Date().toISOString(),
+      sync_status: 'pending',
+    });
+
+    syncEngine.syncAll(profile.familyId);
   };
 
-  const handleDeletePantryStock = (id: string) => {
+  const handleDeletePantryStock = async (id: string) => {
+    if (!profile) return;
     triggerHaptic(10);
-    persistPantry(pantryItems.filter((i) => i.id !== id));
-    triggerToast('Item dihapus dari Stok');
+    await localDB.pantry_items.update(id, {
+      deleted_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      sync_status: 'pending',
+    });
+    syncEngine.syncAll(profile.familyId);
+    triggerToast('Item dihapus dari Stok Dapur');
   };
 
   const pickRecipeForSlot = (
@@ -1409,7 +1488,7 @@ export default function DapurCalendarPage() {
         </div>
       )}
 
-      {/* TAB 2: DAFTAR STOK DAPUR */}
+      {/* TAB 2: DAFTAR STOK DAPUR (Tersinkron ke Supabase lintas akun satu keluarga) */}
       {activeTab === 'stok' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <form
@@ -1422,7 +1501,7 @@ export default function DapurCalendarPage() {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-stone-900">Tambah Stok Dapur</h2>
-                <p className="text-[11px] text-stone-500">Pantau ketersediaan bahan</p>
+                <p className="text-[11px] text-stone-500">Tersinkron ke seluruh anggota keluarga</p>
               </div>
             </div>
 
@@ -1459,7 +1538,7 @@ export default function DapurCalendarPage() {
                 </label>
                 <select
                   value={newStockStatus}
-                  onChange={(e) => setNewStockStatus(e.target.value as PantryStockItem['status'])}
+                  onChange={(e) => setNewStockStatus(e.target.value as PantryStatus)}
                   className="w-full min-h-[42px] rounded-2xl bg-[#F6F5F1] border border-stone-200 px-3 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
                 >
                   <option value="tersedia">Tersedia</option>
@@ -1475,10 +1554,10 @@ export default function DapurCalendarPage() {
               </label>
               <select
                 value={newStockCat}
-                onChange={(e) => setNewStockCat(e.target.value as PantryStockItem['category'])}
+                onChange={(e) => setNewStockCat(e.target.value as PantryCategory)}
                 className="w-full min-h-[42px] rounded-2xl bg-[#F6F5F1] border border-stone-200 px-3 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none"
               >
-                {(Object.keys(PANTRY_CATEGORY_LABELS) as PantryStockItem['category'][]).map((k) => (
+                {(Object.keys(PANTRY_CATEGORY_LABELS) as PantryCategory[]).map((k) => (
                   <option key={k} value={k}>
                     {PANTRY_CATEGORY_LABELS[k]}
                   </option>
@@ -1500,7 +1579,7 @@ export default function DapurCalendarPage() {
                 {[
                   { key: 'all', label: `Semua (${pantryItems.length})` },
                   { key: 'menipis_habis', label: `Menipis (${lowStockCount})` },
-                  ...(Object.keys(PANTRY_CATEGORY_LABELS) as PantryStockItem['category'][]).map(
+                  ...(Object.keys(PANTRY_CATEGORY_LABELS) as PantryCategory[]).map(
                     (k) => ({ key: k, label: PANTRY_CATEGORY_LABELS[k] })
                   ),
                 ].map((f) => (
@@ -1533,22 +1612,43 @@ export default function DapurCalendarPage() {
 
             <div className="rounded-[26px] bg-white border border-stone-200/80 p-4 sm:p-5">
               {filteredPantryItems.length === 0 ? (
-                <p className="text-xs text-stone-400 text-center py-8">
-                  Tidak ada item stok pada filter ini.
-                </p>
+                <div className="text-center py-8 space-y-2.5">
+                  <p className="text-xs text-stone-400">
+                    Belum ada stok dapur pada filter ini.
+                  </p>
+                  {purchasedKitchenItems.length > 0 && stockFilter === 'all' && (
+                    <button
+                      type="button"
+                      onClick={handleSyncPurchasedToPantry}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#EBF3EF] hover:bg-[#DCE9E3] text-[#2F5249] px-4 py-2 text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <ArrowsClockwise size={14} weight="bold" />
+                      <span>Tarik {purchasedKitchenItems.length} item dari Riwayat Belanja</span>
+                    </button>
+                  )}
+                </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {filteredPantryItems.map((item) => {
+                    const status = getStatusFromItem(item);
+                    const cat = (item.category in PANTRY_CATEGORY_LABELS
+                      ? item.category
+                      : 'lainnya') as PantryCategory;
+
                     const statusBadge =
-                      item.status === 'tersedia'
+                      status === 'tersedia'
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200/70'
-                        : item.status === 'menipis'
+                        : status === 'menipis'
                         ? 'bg-amber-50 text-amber-800 border-amber-200/70'
                         : 'bg-rose-50 text-rose-700 border-rose-200/70';
 
                     const inCart = activeKitchenCart.some(
                       (c) => c.item_name.toLowerCase() === item.name.toLowerCase()
                     );
+
+                    const displayQty = (item.quantity_label || '1 porsi')
+                      .replace(/\s*\(menipis\)\s*/gi, '')
+                      .trim();
 
                     return (
                       <div
@@ -1561,7 +1661,7 @@ export default function DapurCalendarPage() {
                               {item.name}
                             </p>
                             <p className="text-[11px] text-stone-500 mt-0.5">
-                              {item.qtyLabel} • {PANTRY_CATEGORY_LABELS[item.category]}
+                              {displayQty} • {PANTRY_CATEGORY_LABELS[cat]}
                             </p>
                           </div>
 
@@ -1578,11 +1678,11 @@ export default function DapurCalendarPage() {
                         <div className="flex items-center justify-between gap-2 pt-1">
                           <button
                             type="button"
-                            onClick={() => handleCyclePantryStatus(item.id)}
+                            onClick={() => handleCyclePantryStatus(item)}
                             title="Ketuk untuk ubah status"
                             className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold capitalize cursor-pointer active:scale-95 ${statusBadge}`}
                           >
-                            {item.status}
+                            {status}
                           </button>
 
                           {inCart ? (

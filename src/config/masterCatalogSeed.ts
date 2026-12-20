@@ -8,75 +8,52 @@ export interface CatalogSeedItem {
   is_featured: boolean; // true = muncul di Rak Kebutuhan Rutin
 }
 
+// Versi INTI (Offline Seed) - Kebutuhan pokok harian yang paling sering dibeli
+// Item pelengkap/lanjutan dikelola di tabel `catalog_items` Supabase
 export const MASTER_CATALOG_SEED: CatalogSeedItem[] = [
-  // ===================== DAPUR: BAHAN =====================
-  { name: 'Beras Pandan Wangi 5kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'sak', estimated_price: 78000, shopee_keyword: 'beras 5kg', is_featured: true },
-  { name: 'Minyak Goreng 2L', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 36000, shopee_keyword: 'minyak goreng 2 liter', is_featured: true },
-  { name: 'Telur Ayam Negeri 1kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'kg', estimated_price: 28000, shopee_keyword: 'telur ayam 1kg', is_featured: true },
-  { name: 'Gula Pasir 1kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 18000, shopee_keyword: 'gula pasir 1kg', is_featured: true },
-  { name: 'Garam Halus 500gr', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 7000, shopee_keyword: 'garam dapur beryodium', is_featured: true },
-  { name: 'Bawang Merah 500gr', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 20000, shopee_keyword: 'bawang merah segar', is_featured: true },
-  { name: 'Bawang Putih 500gr', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 22000, shopee_keyword: 'bawang putih kating', is_featured: true },
-  { name: 'Kecap Manis Refill 550ml', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 24000, shopee_keyword: 'kecap manis refill', is_featured: true },
-  { name: 'Saus Tiram 270ml', category: 'dapur', subGroup: 'Bahan', default_unit: 'botol', estimated_price: 18000, shopee_keyword: 'saus tiram', is_featured: false },
-  { name: 'Tepung Terigu 1kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 14000, shopee_keyword: 'tepung terigu serbaguna', is_featured: false },
+  // ===================== DAPUR: INTI =====================
+  { name: 'Beras Pandan Wangi 5kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'sak', estimated_price: 78000, shopee_keyword: 'beras pandan wangi 5kg', is_featured: true },
+  { name: 'Minyak Goreng 2L', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 38000, shopee_keyword: 'minyak goreng 2 liter', is_featured: true },
+  { name: 'Telur Ayam Negeri 1kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'kg', estimated_price: 29000, shopee_keyword: 'telur ayam negeri 1kg', is_featured: true },
+  { name: 'Gula Pasir 1kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'kg', estimated_price: 18000, shopee_keyword: 'gula pasir 1kg', is_featured: true },
+  { name: 'Garam Dapur 500gr', category: 'dapur', subGroup: 'Bahan', default_unit: 'pack', estimated_price: 6000, shopee_keyword: 'garam dapur beryodium 500gr', is_featured: true },
+  { name: 'Tepung Terigu 1kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'kg', estimated_price: 13000, shopee_keyword: 'tepung terigu serbaguna 1kg', is_featured: true },
+  { name: 'Gas LPG 3kg', category: 'dapur', subGroup: 'Bahan', default_unit: 'tabung', estimated_price: 20000, shopee_keyword: 'gas lpg 3kg', is_featured: true },
+  { name: 'Air Galon Isi Ulang', category: 'dapur', subGroup: 'Bahan', default_unit: 'galon', estimated_price: 20000, shopee_keyword: 'air galon isi ulang', is_featured: true },
+  { name: 'Bawang Merah', category: 'dapur', subGroup: 'Bumbu', default_unit: 'kg', estimated_price: 40000, shopee_keyword: 'bawang merah segar', is_featured: true },
+  { name: 'Bawang Putih', category: 'dapur', subGroup: 'Bumbu', default_unit: 'kg', estimated_price: 42000, shopee_keyword: 'bawang putih kating', is_featured: true },
+  { name: 'Kecap Manis Refill 520ml', category: 'dapur', subGroup: 'Bumbu', default_unit: 'pack', estimated_price: 24000, shopee_keyword: 'kecap manis refill 520ml', is_featured: true },
+  { name: 'Saus Tiram 270ml', category: 'dapur', subGroup: 'Bumbu', default_unit: 'botol', estimated_price: 22000, shopee_keyword: 'saus tiram 270ml', is_featured: true },
+  { name: 'Kaldu Jamur / Ayam Bubuk', category: 'dapur', subGroup: 'Bumbu', default_unit: 'pack', estimated_price: 15000, shopee_keyword: 'kaldu jamur ayam bubuk', is_featured: true },
+  { name: 'Ayam Potong Segar', category: 'dapur', subGroup: 'Protein', default_unit: 'kg', estimated_price: 38000, shopee_keyword: 'ayam potong segar 1kg', is_featured: true },
+  { name: 'Tempe Papan', category: 'dapur', subGroup: 'Protein', default_unit: 'papan', estimated_price: 6000, shopee_keyword: 'tempe papan segar', is_featured: true },
+  { name: 'Tahu Putih / Kuning', category: 'dapur', subGroup: 'Protein', default_unit: 'pack', estimated_price: 8000, shopee_keyword: 'tahu putih kuning segar', is_featured: true },
+  { name: 'Susu UHT Full Cream 1L', category: 'dapur', subGroup: 'Sarapan', default_unit: 'pcs', estimated_price: 20000, shopee_keyword: 'susu uht full cream 1 liter', is_featured: true },
 
-  // ===================== DAPUR: ALAT =====================
-  { name: 'Kompor Gas 2 Tungku', category: 'dapur', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 350000, shopee_keyword: 'kompor gas 2 tungku rinnai', is_featured: false },
-  { name: 'Rice Cooker Digital 1.8L', category: 'dapur', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 450000, shopee_keyword: 'rice cooker digital 1.8 liter', is_featured: false },
-  { name: 'Air Fryer Low Watt 4L', category: 'dapur', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 480000, shopee_keyword: 'air fryer low watt 4 liter', is_featured: false },
-  { name: 'Blender & Chopper Multifungsi', category: 'dapur', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 280000, shopee_keyword: 'blender chopper multifungsi', is_featured: false },
-  { name: 'Wajan Anti Lengket 28cm', category: 'dapur', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 165000, shopee_keyword: 'wajan anti lengket granite 28cm', is_featured: false },
-  { name: 'Set Pisau Dapur & Talenan', category: 'dapur', subGroup: 'Alat', default_unit: 'pack', estimated_price: 95000, shopee_keyword: 'set pisau dapur stainless', is_featured: false },
-  { name: 'Timbangan Dapur Digital', category: 'dapur', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 55000, shopee_keyword: 'timbangan dapur digital', is_featured: false },
+  // ===================== RUMAH: INTI =====================
+  { name: 'Sabun Cuci Piring 750ml', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 15000, shopee_keyword: 'sabun cuci piring refill 750ml', is_featured: true },
+  { name: 'Deterjen Cair 750ml', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 22000, shopee_keyword: 'deterjen cair refill', is_featured: true },
+  { name: 'Pewangi & Pelembut Pakaian', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 19000, shopee_keyword: 'pewangi pakaian refill', is_featured: true },
+  { name: 'Pembersih Lantai 750ml', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 14000, shopee_keyword: 'pembersih lantai refill', is_featured: true },
+  { name: 'Tisu Wajah 250s', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 13000, shopee_keyword: 'tisu wajah 250 sheets', is_featured: true },
+  { name: 'Sabun Mandi Cair Refill 800ml', category: 'rumah', subGroup: 'Perawatan Diri', default_unit: 'pack', estimated_price: 35000, shopee_keyword: 'sabun mandi cair refill 800ml', is_featured: true },
+  { name: 'Sampo Keluarga 340ml', category: 'rumah', subGroup: 'Perawatan Diri', default_unit: 'botol', estimated_price: 34000, shopee_keyword: 'sampo keluarga anti ketombe', is_featured: true },
+  { name: 'Pasta Gigi Dewasa', category: 'rumah', subGroup: 'Perawatan Diri', default_unit: 'pcs', estimated_price: 15000, shopee_keyword: 'pasta gigi dewasa', is_featured: true },
 
-  // ===================== RUMAH: HABIS PAKAI =====================
-  { name: 'Sabun Cuci Piring Refill 750ml', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 17000, shopee_keyword: 'sabun cuci piring refill', is_featured: true },
-  { name: 'Deterjen Cair 1L', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 28000, shopee_keyword: 'deterjen cair refill', is_featured: true },
-  { name: 'Pewangi & Pelembut Pakaian', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 22000, shopee_keyword: 'pewangi pakaian refill', is_featured: true },
-  { name: 'Pembersih Lantai 800ml', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 18000, shopee_keyword: 'pembersih lantai refill', is_featured: true },
-  { name: 'Tisu Wajah Pack 4 pcs', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 38000, shopee_keyword: 'tisu wajah multipack', is_featured: true },
-  { name: 'Plastik Sampah Roll', category: 'rumah', subGroup: 'Habis Pakai', default_unit: 'pack', estimated_price: 15000, shopee_keyword: 'plastik sampah roll', is_featured: false },
+  // ===================== ANAK: INTI =====================
+  { name: 'Popok / Diapers Anak', category: 'anak', subGroup: 'Rutin', default_unit: 'pack', estimated_price: 68000, shopee_keyword: 'popok celana anak', is_featured: true },
+  { name: 'Tisu Basah Non-Alkohol', category: 'anak', subGroup: 'Rutin', default_unit: 'pack', estimated_price: 16000, shopee_keyword: 'tisu basah bayi non alkohol', is_featured: true },
+  { name: 'Susu Pertumbuhan Anak', category: 'anak', subGroup: 'Rutin', default_unit: 'box', estimated_price: 98000, shopee_keyword: 'susu pertumbuhan anak', is_featured: true },
 
-  // ===================== RUMAH: ALAT & ELEKTRONIK =====================
-  { name: 'AC Inverter 1/2 PK', category: 'rumah', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 3400000, shopee_keyword: 'ac inverter setengah pk', is_featured: false },
-  { name: 'Kipas Angin Stand Fan', category: 'rumah', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 290000, shopee_keyword: 'kipas angin berdiri stand fan', is_featured: false },
-  { name: 'Vacuum Cleaner Cordless', category: 'rumah', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 650000, shopee_keyword: 'vacuum cleaner cordless portable', is_featured: false },
-  { name: 'Setrika Uap / Kering', category: 'rumah', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 240000, shopee_keyword: 'setrika philips anti lengket', is_featured: false },
-  { name: 'Stopkontak Surge Protector', category: 'rumah', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 85000, shopee_keyword: 'stop kontak surge protector', is_featured: false },
-  { name: 'Dispenser Galon Bawah', category: 'rumah', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 1450000, shopee_keyword: 'dispenser galon bawah low watt', is_featured: false },
-
-  // ===================== ANAK: KEBUTUHAN, MAINAN & BUKU =====================
-  { name: 'Popok Celana Anak (1 Pack)', category: 'anak', subGroup: 'Rutin', default_unit: 'pack', estimated_price: 85000, shopee_keyword: 'popok celana anak', is_featured: true },
-  { name: 'Tisu Basah Non-Alkohol', category: 'anak', subGroup: 'Rutin', default_unit: 'pack', estimated_price: 18000, shopee_keyword: 'tisu basah bayi non alkohol', is_featured: true },
-  { name: 'Buku Cerita Edukasi Anak', category: 'anak', subGroup: 'Buku', default_unit: 'pcs', estimated_price: 45000, shopee_keyword: 'buku cerita anak edukasi bergambar', is_featured: false },
-  { name: 'Buku Mewarnai & Krayon Washable', category: 'anak', subGroup: 'Buku', default_unit: 'pack', estimated_price: 38000, shopee_keyword: 'krayon washable buku mewarnai anak', is_featured: false },
-  { name: 'Mainan Balok Susun / Lego Edukasi', category: 'anak', subGroup: 'Mainan', default_unit: 'pack', estimated_price: 95000, shopee_keyword: 'mainan balok susun edukasi anak', is_featured: false },
-  { name: 'Sepeda Anak / Balance Bike', category: 'anak', subGroup: 'Mainan', default_unit: 'pcs', estimated_price: 380000, shopee_keyword: 'balance bike sepeda anak', is_featured: false },
-
-  // ===================== KESEHATAN: VITAMIN, OBAT & P3K =====================
-  { name: 'Kotak P3K Lengkap Darurat', category: 'kesehatan', subGroup: 'P3K', default_unit: 'pack', estimated_price: 75000, shopee_keyword: 'kotak p3k lengkap rumah', is_featured: false },
-  { name: 'Termometer Digital Infrared', category: 'kesehatan', subGroup: 'Alat', default_unit: 'pcs', estimated_price: 95000, shopee_keyword: 'termometer digital bayi infrared', is_featured: false },
-  { name: 'Bundling Obat Darurat (Plester, Antiseptik, Kasa)', category: 'kesehatan', subGroup: 'P3K', default_unit: 'pack', estimated_price: 55000, shopee_keyword: 'plester kasa antiseptik p3k', is_featured: false },
-  { name: 'Vitamin D3 + C Dewasa', category: 'kesehatan', subGroup: 'Vitamin', default_unit: 'botol', estimated_price: 85000, shopee_keyword: 'vitamin d3 c dewasa', is_featured: true },
-  { name: 'Multivitamin Anak Sirup', category: 'kesehatan', subGroup: 'Vitamin', default_unit: 'botol', estimated_price: 48000, shopee_keyword: 'multivitamin anak nafsu makan', is_featured: true },
+  // ===================== KESEHATAN: INTI =====================
+  { name: 'Parasetamol / Obat Demam', category: 'kesehatan', subGroup: 'Obat', default_unit: 'pack', estimated_price: 10000, shopee_keyword: 'paracetamol obat demam', is_featured: true },
   { name: 'Minyak Telon / Kayu Putih 150ml', category: 'kesehatan', subGroup: 'Rutin', default_unit: 'botol', estimated_price: 38000, shopee_keyword: 'minyak telon 150ml', is_featured: true },
-  { name: 'Masker Medis Box 50 pcs', category: 'kesehatan', subGroup: 'Rutin', default_unit: 'dus', estimated_price: 25000, shopee_keyword: 'masker medis 3ply box', is_featured: false },
 
-  // ===================== TAGIHAN & UTILITAS =====================
+  // ===================== TAGIHAN: INTI =====================
   { name: 'Token Listrik PLN', category: 'tagihan', subGroup: 'Rutin', default_unit: 'pcs', estimated_price: 200000, shopee_keyword: 'token listrik pln', is_featured: true },
   { name: 'Tagihan Air PDAM', category: 'tagihan', subGroup: 'Rutin', default_unit: 'pcs', estimated_price: 100000, shopee_keyword: 'tagihan pdam', is_featured: true },
   { name: 'Internet Rumah / WiFi', category: 'tagihan', subGroup: 'Rutin', default_unit: 'pcs', estimated_price: 300000, shopee_keyword: 'router wifi dual band', is_featured: true },
-  { name: 'Iuran BPJS Kesehatan', category: 'tagihan', subGroup: 'Rutin', default_unit: 'pcs', estimated_price: 150000, shopee_keyword: 'bpjs kesehatan', is_featured: true },
-  { name: 'Pulsa / Paket Data Keluarga', category: 'tagihan', subGroup: 'Rutin', default_unit: 'pcs', estimated_price: 100000, shopee_keyword: 'paket data internet', is_featured: true },
 
-  // ===================== KENDARAAN: MOTOR / SEPEDA LISTRIK & AKSESORIS =====================
-  { name: 'Sepeda Listrik Dewasa / Keluarga', category: 'kendaraan', subGroup: 'Unit', default_unit: 'pcs', estimated_price: 3800000, shopee_keyword: 'sepeda listrik dewasa uwinfly exotic', is_featured: false },
-  { name: 'Boncengan Anak Depan / Belakang Motor', category: 'kendaraan', subGroup: 'Aksesoris', default_unit: 'pcs', estimated_price: 165000, shopee_keyword: 'kursi boncengan anak motor matic', is_featured: false },
-  { name: 'Keranjang Depan Sepeda Listrik', category: 'kendaraan', subGroup: 'Aksesoris', default_unit: 'pcs', estimated_price: 65000, shopee_keyword: 'keranjang sepeda listrik besi', is_featured: false },
-  { name: 'Jas Hujan Setelan Dewasa Tebal', category: 'kendaraan', subGroup: 'Aksesoris', default_unit: 'pcs', estimated_price: 120000, shopee_keyword: 'jas hujan setelan tebal anti rembes', is_featured: false },
-  { name: 'Helm Anak SNI', category: 'kendaraan', subGroup: 'Aksesoris', default_unit: 'pcs', estimated_price: 95000, shopee_keyword: 'helm anak sni', is_featured: false },
-  { name: 'Gembok Cakram / Kunci Anti Maling', category: 'kendaraan', subGroup: 'Aksesoris', default_unit: 'pcs', estimated_price: 55000, shopee_keyword: 'gembok cakram motor anti maling', is_featured: false },
+  // ===================== KENDARAAN: INTI =====================
   { name: 'Oli Mesin Motor Matic 800ml', category: 'kendaraan', subGroup: 'Perawatan', default_unit: 'botol', estimated_price: 55000, shopee_keyword: 'oli mesin motor matic 800ml', is_featured: true },
-  { name: 'Pompa Ban Portable Elektrik', category: 'kendaraan', subGroup: 'Perawatan', default_unit: 'pcs', estimated_price: 185000, shopee_keyword: 'pompa ban portable elektrik', is_featured: false },
 ];

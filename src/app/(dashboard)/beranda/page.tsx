@@ -59,6 +59,9 @@ import {
   Plant,
   Baby,
   Compass,
+  UsersThree,
+  Copy,
+  WhatsappLogo,
   type Icon,
 } from '@phosphor-icons/react';
 
@@ -578,6 +581,10 @@ export default function BerandaPage() {
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshingAll, setIsRefreshingAll] = useState(false);
 
+  // Popup Ajak Anggota Keluarga (jika masih 1 orang)
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+
   // Kustomisasi Shortcut Beranda
   const [pinnedShortcutIds, setPinnedShortcutIds] = useState<string[]>(
     DEFAULT_PARENT_SHORTCUT_IDS
@@ -678,6 +685,39 @@ export default function BerandaPage() {
     setPinnedShortcutIds(defaultForRole);
   }, []);
 
+  // Cek apakah anggota keluarga masih 1 orang → tampilkan popup undang
+  useEffect(() => {
+    if (!profile?.familyId || !profile?.inviteCode) return;
+
+    const normalizedRole = (profile.role || '').trim().toLowerCase();
+    if (normalizedRole === 'kid' || normalizedRole === 'anak') return;
+
+    const dismissKey = `sakeena_invite_nudge_dismissed_${profile.familyId}`;
+    if (sessionStorage.getItem(dismissKey) === '1') return;
+
+    let cancelled = false;
+    const checkSoloFamily = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        const { count, error } = await supabase
+          .from('family_members')
+          .select('id', { count: 'exact', head: true })
+          .eq('family_id', profile.familyId);
+
+        if (!cancelled && !error && count === 1) {
+          setShowInviteModal(true);
+        }
+      } catch {
+        // Abaikan jika gagal memuat jumlah anggota
+      }
+    };
+
+    checkSoloFamily();
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.familyId, profile?.inviteCode, profile?.role]);
+
   useEffect(() => {
     let cancelled = false;
     const loadCloudShortcutPrefs = async () => {
@@ -729,6 +769,39 @@ export default function BerandaPage() {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
   }, []);
+
+  const handleCloseInviteModal = () => {
+    if (profile?.familyId) {
+      sessionStorage.setItem(
+        `sakeena_invite_nudge_dismissed_${profile.familyId}`,
+        '1'
+      );
+    }
+    setShowInviteModal(false);
+  };
+
+  const handleCopyInviteCode = async () => {
+    if (!profile?.inviteCode) return;
+    triggerHaptic(10);
+    try {
+      await navigator.clipboard.writeText(profile.inviteCode);
+      setCopiedInvite(true);
+      showToast('Kode undangan disalin');
+      setTimeout(() => setCopiedInvite(false), 2000);
+    } catch {
+      showToast(`Kode: ${profile.inviteCode}`);
+    }
+  };
+
+  const handleShareWhatsApp = () => {
+    if (!profile?.inviteCode) return;
+    triggerHaptic(10);
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : '';
+    const text = `Assalamu'alaikum, yuk gabung ke ruang keluarga *${profile.familyName}* di Sakeena!\n\nKode Undangan: *${profile.inviteCode}*\nDaftar di: ${origin}/register`;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+  };
 
   // Handler Pull-to-Refresh
   const handlePullTouchStart = (e: React.TouchEvent) => {
@@ -1677,6 +1750,82 @@ export default function BerandaPage() {
           <Plus size={24} weight="bold" />
         </button>
       </div>
+
+      {/* POPUP: AJAK ANGGOTA KELUARGA (Jika member masih 1 orang) */}
+      <SwipeableSheet
+        open={showInviteModal}
+        onClose={handleCloseInviteModal}
+        maxWidthClass="max-w-sm"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#EBF3EF] text-[#3B665A]">
+            <UsersThree size={24} weight="duotone" />
+          </div>
+          <button
+            type="button"
+            onClick={handleCloseInviteModal}
+            className="p-1.5 rounded-full text-stone-400 hover:bg-stone-100 cursor-pointer shrink-0"
+            aria-label="Tutup"
+          >
+            <X size={20} weight="bold" />
+          </button>
+        </div>
+
+        <div className="mt-4">
+          <h3 className="text-lg font-bold text-stone-900 leading-snug">
+            Undang Pasangan & Keluarga
+          </h3>
+          <p className="mt-1.5 text-xs text-stone-500 leading-relaxed">
+            Saat ini baru Anda yang tergabung di{' '}
+            <span className="font-semibold text-stone-700">
+              {profile.familyName}
+            </span>
+            . Bagikan kode ini agar jadwal, belanja, dan catatan tersinkron bersama.
+          </p>
+        </div>
+
+        <div className="mt-4 rounded-2xl bg-[#F6F5F1] border border-stone-200/80 px-4 py-3.5 flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+              Kode Undangan
+            </p>
+            <p className="mt-0.5 font-mono text-xl font-bold tracking-[0.22em] text-[#2F5249]">
+              {profile.inviteCode}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyInviteCode}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white border border-stone-200 hover:border-[#3B665A] px-3.5 py-2 text-xs font-bold text-[#2F5249] shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+          >
+            {copiedInvite ? (
+              <Check size={14} weight="bold" className="text-[#3B665A]" />
+            ) : (
+              <Copy size={14} weight="bold" />
+            )}
+            <span>{copiedInvite ? 'Disalin' : 'Salin'}</span>
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-2">
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-full bg-[#3B665A] hover:bg-[#31554B] text-sm font-bold text-white shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+          >
+            <WhatsappLogo size={18} weight="fill" />
+            <span>Bagikan ke WhatsApp</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCloseInviteModal}
+            className="w-full min-h-[42px] rounded-full text-xs font-semibold text-stone-500 hover:text-stone-800 hover:bg-stone-100 transition-colors cursor-pointer"
+          >
+            Nanti Saja
+          </button>
+        </div>
+      </SwipeableSheet>
 
       {/* BOTTOM SHEET: SEMUA PINTASAN */}
       <SwipeableSheet

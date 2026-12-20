@@ -38,6 +38,7 @@ class SakeenaSyncEngine {
         () => this.pushShoppingItems(familyId),
         () => this.pushTransactions(familyId),
         () => this.pushFamilyActivities(familyId),
+        () => this.pushPantryItems(familyId),
         // Data Tumbuh Kembang Anak (children harus duluan agar foreign key child_id valid)
         () => this.pushChildren(familyId),
         () => this.pushGrowthRecords(familyId),
@@ -150,6 +151,27 @@ class SakeenaSyncEngine {
           }
           if (payload.new && 'id' in payload.new) {
             await localDB.family_activities.put({
+              ...(payload.new as any),
+              sync_status: 'synced',
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'pantry_items',
+          filter: `family_id=eq.${familyId}`,
+        },
+        async (payload) => {
+          if (payload.eventType === 'DELETE' && payload.old && 'id' in payload.old) {
+            await localDB.pantry_items.delete(String(payload.old.id));
+            return;
+          }
+          if (payload.new && 'id' in payload.new) {
+            await localDB.pantry_items.put({
               ...(payload.new as any),
               sync_status: 'synced',
             });
@@ -345,6 +367,7 @@ class SakeenaSyncEngine {
       family_id: familyId,
       assigned_to: item.assigned_to ?? null,
       title: item.title,
+      description: item.description ?? null,
       activity_type: item.activity_type,
       scheduled_date: item.scheduled_date,
       is_completed: Boolean(item.is_completed),
@@ -369,6 +392,47 @@ class SakeenaSyncEngine {
 
     console.error('[SakeenaSyncEngine] pushFamilyActivities error:', error);
     return `family_activities: ${error.message}`;
+  }
+
+  private async pushPantryItems(familyId: string): Promise<string | null> {
+    const pending = await localDB.pantry_items
+      .where('sync_status')
+      .equals('pending')
+      .filter((item) => item.family_id === familyId)
+      .toArray();
+    if (pending.length === 0) return null;
+
+    const payload = pending.map((item) => ({
+      id: item.id,
+      family_id: familyId,
+      name: item.name,
+      quantity_label: item.quantity_label,
+      category: item.category,
+      is_available: Boolean(item.is_available),
+      updated_at: item.updated_at || new Date().toISOString(),
+      deleted_at: item.deleted_at ?? null,
+    }));
+
+    const { error } = await supabase
+      .from('pantry_items')
+      .upsert(payload, { onConflict: 'id' });
+
+    if (!error) {
+      await localDB.pantry_items.bulkUpdate(
+        pending.map((item) => ({
+          key: item.id,
+          changes: { sync_status: 'synced' },
+        }))
+      );
+      return null;
+    }
+
+    console.error('[SakeenaSyncEngine] pushPantryItems error:', {
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
+    return `pantry_items: ${error.message}`;
   }
 
   private async pushChildren(familyId: string): Promise<string | null> {
@@ -572,6 +636,7 @@ class SakeenaSyncEngine {
       shopRes,
       txRes,
       actRes,
+      pantryRes,
       childrenRes,
       growthRes,
       milestonesRes,
@@ -580,6 +645,7 @@ class SakeenaSyncEngine {
       supabase.from('shopping_items').select('*').eq('family_id', familyId),
       supabase.from('transactions').select('*').eq('family_id', familyId),
       supabase.from('family_activities').select('*').eq('family_id', familyId),
+      supabase.from('pantry_items').select('*').eq('family_id', familyId),
       supabase.from('children').select('*').eq('family_id', familyId),
       supabase.from('growth_records').select('*').eq('family_id', familyId),
       supabase.from('child_milestones').select('*').eq('family_id', familyId),
@@ -620,6 +686,14 @@ class SakeenaSyncEngine {
       const pendingIds = await getPendingIds(localDB.family_activities);
       await localDB.family_activities.bulkPut(
         actRes.data
+          .filter((row) => !pendingIds.has(row.id))
+          .map((row) => ({ ...row, sync_status: 'synced' }))
+      );
+    }
+    if (pantryRes.data) {
+      const pendingIds = await getPendingIds(localDB.pantry_items);
+      await localDB.pantry_items.bulkPut(
+        pantryRes.data
           .filter((row) => !pendingIds.has(row.id))
           .map((row) => ({ ...row, sync_status: 'synced' }))
       );

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { v4 as uuidv4 } from 'uuid';
@@ -32,6 +32,7 @@ import {
   Trash,
   X,
   Minus,
+  Broom,
 } from '@phosphor-icons/react';
 import { CurrencyInput } from '@/components/ui/CurrencyInput';
 
@@ -54,7 +55,20 @@ const UNIT_OPTIONS = [
   'botol',
   'ikat',
   'papan',
+  'box',
+  'kaleng',
+  'galon',
+  'tabung',
 ];
+
+// Normalisasi nama/keyword untuk mencegah duplikat (beda spasi, tanda baca, kapitalisasi)
+function normalizeItemName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 function triggerHaptic(ms = 10) {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -189,30 +203,123 @@ export default function KatalogBelanjaPage() {
     setTimeout(() => setToastMsg(null), 2400);
   };
 
+  // Harus berada di atas duplicateCount agar tidak memicu ReferenceError
+  const resolveValidCategory = useCallback(
+    (cat: string) => {
+      if (activePockets.some((p) => p.key === cat)) return cat;
+      const fallbackMap: Record<string, string> = {
+        rumah: 'rumah_tangga',
+        anak: 'anak',
+        kesehatan: 'kesehatan',
+      };
+      const mapped = fallbackMap[cat];
+      if (mapped && activePockets.some((p) => p.key === mapped)) return mapped;
+      return activePockets[0]?.key || cat || 'dapur';
+    },
+    [activePockets]
+  );
+
+  // Deteksi apakah ada item duplikat di katalog lokal (berdasarkan nama ATAU kategori+keyword)
+  const duplicateCount = useMemo(() => {
+    const seenNames = new Set<string>();
+    const seenKeywords = new Set<string>();
+    let count = 0;
+
+    for (const item of catalogProducts) {
+      const nameKey = normalizeItemName(item.name);
+      const kwNorm = normalizeItemName(item.shopee_keyword || '');
+      const kwKey = kwNorm
+        ? `${resolveValidCategory(item.category)}::${kwNorm}`
+        : '';
+
+      if (seenNames.has(nameKey) || (kwKey && seenKeywords.has(kwKey))) {
+        count += 1;
+      } else {
+        seenNames.add(nameKey);
+        if (kwKey) seenKeywords.add(kwKey);
+      }
+    }
+    return count;
+  }, [catalogProducts, resolveValidCategory]);
+
+  const handleRemoveDuplicates = async () => {
+    triggerHaptic(12);
+    const seenNames = new Set<string>();
+    const seenKeywords = new Set<string>();
+    const idsToDelete: string[] = [];
+
+    for (const item of catalogProducts) {
+      const nameKey = normalizeItemName(item.name);
+      const kwNorm = normalizeItemName(item.shopee_keyword || '');
+      const kwKey = kwNorm
+        ? `${resolveValidCategory(item.category)}::${kwNorm}`
+        : '';
+
+      if (seenNames.has(nameKey) || (kwKey && seenKeywords.has(kwKey))) {
+        idsToDelete.push(item.id);
+      } else {
+        seenNames.add(nameKey);
+        if (kwKey) seenKeywords.add(kwKey);
+      }
+    }
+
+    if (idsToDelete.length === 0) {
+      showToast('Tidak ada barang duplikat');
+      return;
+    }
+
+    await localDB.catalog_items.bulkDelete(idsToDelete);
+    showToast(`${idsToDelete.length} barang duplikat dibersihkan`);
+  };
+
   const handleLoadMasterSeed = async () => {
     triggerHaptic(12);
-    const existingNames = new Set(
-      catalogProducts.map((item) => item.name.trim().toLowerCase())
-    );
-    const now = new Date().toISOString();
+    const existingNames = new Set<string>();
+    const existingKeywords = new Set<string>();
 
-    const toInsert = MASTER_CATALOG_SEED.filter(
-      (seed) => !existingNames.has(seed.name.trim().toLowerCase())
-    ).map((seed) => ({
-      id: uuidv4(),
-      item_type: 'product' as const,
-      name: seed.name,
-      category: seed.category,
-      default_unit: seed.default_unit,
-      estimated_price: seed.estimated_price,
-      shopee_keyword: sanitizeShopeeKeyword(seed.shopee_keyword || seed.name),
-      shopee_affiliate_url: undefined,
-      is_featured: seed.is_featured,
-      updated_at: now,
-    }));
+    for (const item of catalogProducts) {
+      existingNames.add(normalizeItemName(item.name));
+      const kwNorm = normalizeItemName(item.shopee_keyword || '');
+      if (kwNorm) {
+        existingKeywords.add(
+          `${resolveValidCategory(item.category)}::${kwNorm}`
+        );
+      }
+    }
+
+    const now = new Date().toISOString();
+    const toInsert = [];
+
+    for (const seed of MASTER_CATALOG_SEED) {
+      const normName = normalizeItemName(seed.name);
+      const resolvedCat = resolveValidCategory(seed.category);
+      const seedKwNorm = normalizeItemName(seed.shopee_keyword || seed.name);
+      const kwKey = `${resolvedCat}::${seedKwNorm}`;
+
+      // Lewati jika nama sudah ada ATAU kategori + shopee_keyword sudah ada dari Supabase
+      if (existingNames.has(normName) || existingKeywords.has(kwKey)) {
+        continue;
+      }
+
+      existingNames.add(normName);
+      existingKeywords.add(kwKey);
+
+      toInsert.push({
+        id: uuidv4(),
+        item_type: 'product' as const,
+        name: seed.name,
+        category: resolvedCat,
+        default_unit: seed.default_unit,
+        estimated_price: seed.estimated_price,
+        shopee_keyword: sanitizeShopeeKeyword(seed.shopee_keyword || seed.name),
+        shopee_affiliate_url: undefined,
+        is_featured: seed.is_featured,
+        updated_at: now,
+      });
+    }
 
     if (toInsert.length === 0) {
-      showToast('Semua paket katalog sudah ada');
+      showToast('Semua paket katalog lengkap sudah ada');
       return;
     }
 
@@ -411,6 +518,15 @@ export default function KatalogBelanjaPage() {
       });
       showToast(`"${cleanName}" diperbarui`);
     } else {
+      const normalized = normalizeItemName(cleanName);
+      const exists = catalogProducts.some(
+        (c) => normalizeItemName(c.name) === normalized
+      );
+      if (exists) {
+        showToast(`"${cleanName}" sudah ada di katalog`);
+        return;
+      }
+
       await localDB.catalog_items.add({
         id: uuidv4(),
         item_type: 'product',
@@ -487,6 +603,17 @@ export default function KatalogBelanjaPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {duplicateCount > 0 && (
+              <button
+                type="button"
+                onClick={handleRemoveDuplicates}
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-200/30 text-amber-100 px-3.5 py-2.5 text-xs font-semibold transition-all cursor-pointer active:scale-95"
+              >
+                <Broom size={15} weight="bold" />
+                <span>Hapus {duplicateCount} Duplikat</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleLoadMasterSeed}
@@ -521,7 +648,7 @@ export default function KatalogBelanjaPage() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari beras, minyak, telur, popok..."
+              placeholder="Cari beras, minyak, telur, popok, obat..."
               className="w-full min-h-[42px] rounded-full bg-[#F6F5F1] pl-10 pr-4 text-xs sm:text-sm text-stone-800 placeholder:text-stone-400 focus:bg-white focus:outline-none border border-transparent focus:border-[#3B665A]"
             />
           </div>

@@ -52,20 +52,71 @@ export default function OnboardingPage() {
 
     const verifySession = async () => {
       try {
-        const { data } = await supabase.auth.getSession();
-        if (!data.session) {
-          const { data: userRes } = await supabase.auth.getUser();
-          if (!userRes.user) {
-            setErrorMsg('Sesi belum ditemukan. Silakan masuk ulang.');
+        // 1. Cek cepat dari localStorage dulu (instan tanpa nunggu network)
+        const cachedRaw = localStorage.getItem('sakeena_member_profile');
+        if (cachedRaw) {
+          try {
+            const cached = JSON.parse(cachedRaw);
+            if (cached?.familyId) {
+              router.replace('/beranda');
+              return;
+            }
+          } catch {
+            localStorage.removeItem('sakeena_member_profile');
           }
         }
-      } catch {
-        // Biarkan pengecekan penuh terjadi saat submit
+
+        // 2. Pastikan sesi Supabase Auth aktif
+        const { data: sessionData } = await supabase.auth.getSession();
+        const user =
+          sessionData.session?.user ?? (await supabase.auth.getUser()).data.user;
+
+        if (!user) {
+          setErrorMsg('Sesi belum ditemukan. Silakan masuk ulang.');
+          return;
+        }
+
+        // 3. Cek ke database (tanpa join families dulu agar tidak terganjal RLS tabel families)
+        const { data: existingMember, error: memberErr } = await supabase
+          .from('family_members')
+          .select('id, family_id, full_name, role')
+          .eq('id', user.id)
+          .maybeSingle();
+
+        if (memberErr) {
+          console.error('[Onboarding] Gagal cek family_members:', memberErr);
+          return;
+        }
+
+        if (existingMember?.family_id) {
+          // Ambil info keluarga secara terpisah (opsional)
+          const { data: fam } = await supabase
+            .from('families')
+            .select('name, invite_code')
+            .eq('id', existingMember.family_id)
+            .maybeSingle();
+
+          localStorage.setItem(
+            'sakeena_member_profile',
+            JSON.stringify({
+              memberId: existingMember.id,
+              familyId: existingMember.family_id,
+              familyName: fam?.name || 'Ruang Keluarga',
+              inviteCode: fam?.invite_code || '',
+              fullName: existingMember.full_name,
+              role: existingMember.role,
+            })
+          );
+          localStorage.removeItem('sakeena_pending_name');
+          router.replace('/beranda');
+        }
+      } catch (err) {
+        console.error('[Onboarding] verifySession error:', err);
       }
     };
 
     verifySession();
-  }, []);
+  }, [router]);
 
   const getActiveUser = async () => {
     const { data: sessionData } = await supabase.auth.getSession();
