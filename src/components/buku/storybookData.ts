@@ -610,4 +610,344 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
       },
     ],
   },
+  // ===========================================================================
+  // CERITA 6: KANCIL & PAK TANI: BELAJAR MEMINTA IZIN (6 HALAMAN)
+  // ===========================================================================
+  {
+    id: 'kancil-pak-tani',
+    title: 'Kancil & Pak Tani: Belajar Meminta Izin',
+    subtitle: 'Kisah Jujur, Amanah & Menghargai Hasil Kerja Keras',
+    category: 'fabel',
+    ageRange: 'Usia 3–9 Tahun',
+    durationLabel: '5 Menit',
+    coverEmoji: '🥒',
+    coverGradient: 'from-[#2F5D3A] via-[#4C7F52] to-[#7BA56E]',
+    moralLesson:
+      'Mengambil milik orang lain tanpa izin adalah perbuatan yang tidak baik. Dengan jujur, meminta izin secara sopan, dan mau membantu, Allah akan memberi rezeki yang berkah serta teman yang menyayangi kita.',
+    pages: [
+      {
+        pageNumber: 1,
+        illustrationEmoji: '🥒',
+        secondaryEmojis: ['☀️', '🌾', '🦌'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Kebun Mentimun Hijau di Tepi Hutan',
+        sceneBadge: 'MasyaAllah, Segarnya!',
+        narrationText:
+          'Di pinggir hutan yang asri, terdapat kebun mentimun milik Pak Tani yang dirawat dengan penuh kesabaran. Pagi itu, Kiki si Kancil berjalan melintasi pagar bambu sambil perutnya berbunyi lapar. Melihat deretan mentimun hijau yang ranum dan segar, Kiki berhenti sejenak dan menatap kebun itu dengan kagum.',
+        interactivePrompt:
+          'Saat melewati kebun milik orang lain yang sedang berbuah, bolehkah kita langsung memetiknya? Yuk jawab bersama!',
+        imageUrl: '/images/stories/kancil-pak-tani-p1.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache and textured digital art style, soft pastel gradients, rounded simplified faceless characters without eyes or nose details, a cute little brown mouse deer (kancil) standing outside a bamboo fence admiring a lush Indonesian rural cucumber garden at sunny morning, no text',
+        audioUrl: '/audio/storybook/kancil-pak-tani-p1.mp3',
+      },
+      {
+        pageNumber: 2,
+        illustrationEmoji: '🤔',
+        secondaryEmojis: ['🪵', '🌿', '⚠️'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Tergoda & Mengingat Pesan Kebaikan',
+        sceneBadge: 'Ssttt... Tahan Diri!',
+        narrationText:
+          'Kiki sempat tergoda untuk menyelinap masuk lewat celah pagar bambu. Namun langkahnya terhenti ketika ia teringat nasihat Ibunya: "Mengambil barang milik orang lain tanpa izin itu tidak disukai Allah." Kiki menarik napas pelan, lalu memilih mundur dan mencari Pak Tani yang sedang merapikan gubuk kayu di ujung kebun.',
+        interactivePrompt:
+          'Bagus sekali Kiki menahan diri! Kalau kita ingin sesuatu milik teman atau orang lain, kita harus melakukan apa dulu?',
+        imageUrl: '/images/stories/kancil-pak-tani-p2.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the little brown kancil pausing thoughtfully outside the bamboo fence of a cucumber garden, looking toward a traditional Indonesian wooden hut (gubuk) in the distance under soft morning light, no text',
+        audioUrl: '/audio/storybook/kancil-pak-tani-p2.mp3',
+      },
+      {
+        pageNumber: 3,
+        illustrationEmoji: '🙏',
+        secondaryEmojis: ['👨‍🌾', '👒', '💬'],
+        bgGradient: 'from-sky-50 via-[#FAF8F4] to-emerald-50/60',
+        title: 'Menyapa & Meminta Izin dengan Sopan',
+        sceneBadge: 'Assalamu’alaikum, Pak Tani!',
+        narrationText:
+          'Dengan langkah tenang dan sopan, Kiki mendekati gubuk bambu. "Assalamu’alaikum, Pak Tani," sapanya ramah. Pak Tani yang mengenakan caping tersenyum hangat menjawab salamnya. Kiki lalu berkata jujur bahwa ia lapar dan ingin meminta izin, bukan mengambil diam-diam.',
+        interactivePrompt:
+          'Yuk tirukan cara Kiki menyapa dengan sopan: "Assalamu’alaikum, Pak Tani. Bolehkah saya meminta izin?"',
+        imageUrl: '/images/stories/kancil-pak-tani-p3.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, a kind Indonesian farmer wearing a woven conical hat (caping) and earth-toned clothes greeting the polite little kancil in front of a small bamboo garden hut, warm welcoming atmosphere, no text',
+        audioUrl: '/audio/storybook/kancil-pak-tani-p3.mp3',
+      },
+      {
+        pageNumber: 4,
+        illustrationEmoji: '🤝',
+        secondaryEmojis: ['🐦', '🧺', '💪'],
+        bgGradient: 'from-lime-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Membantu Menjaga Kebun dari Burung Pipit',
+        sceneBadge: 'Satu, Dua, Tiga... Semangat!',
+        narrationText:
+          'Pak Tani sangat senang melihat kejujuran Kiki. Ia pun mengajak Kiki bekerja sama: "Bagaimana kalau Kiki bantu merapikan ranting dan menghalau burung pipit yang hinggap di daun?" Dengan riang, Kiki berlari lincah di antara bedengan mentimun sambil menggoyangkan lonceng bambu kecil hingga burung-burung terbang menjauh.',
+        interactivePrompt:
+          'Coba gerakkan tanganmu seolah menggoyangkan lonceng bambu: "Klinting... klinting!" Wah, seru sekali membantu Pak Tani!',
+        imageUrl: '/images/stories/kancil-pak-tani-p4.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the joyful kancil helping the farmer inside the lush cucumber garden, gently shooing away small sparrows flying above green vines while the farmer tends plants nearby with a woven basket, sunny daytime, no text',
+        audioUrl: '/audio/storybook/kancil-pak-tani-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '🎁',
+        secondaryEmojis: ['🥒', '😊', '🌿'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-yellow-50/60',
+        title: 'Hadiah Manis untuk Anak yang Amanah',
+        sceneBadge: 'Terima Kasih, Pak Tani!',
+        narrationText:
+          'Saat matahari mulai condong ke barat, pekerjaan mereka pun selesai. Pak Tani memetik beberapa buah mentimun hijau yang paling segar dan menyerahkannya di dalam keranjang anyaman kecil untuk Kiki. Kiki menerimanya dengan kedua kaki depan sambil mengucapkan terima kasih dengan penuh rasa hormat.',
+        interactivePrompt:
+          'Kalau ada yang memberi kita hadiah atau makanan, ucapan apa yang harus kita sampaikan? Betul: "Jazakallahu khairan" atau "Terima kasih!"',
+        imageUrl: '/images/stories/kancil-pak-tani-p5.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the Indonesian farmer in a caping handing a small woven bamboo basket filled with fresh green cucumbers to the grateful little kancil near the wooden hut at golden afternoon, soft warm light, no text',
+        audioUrl: '/audio/storybook/kancil-pak-tani-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🌅',
+        secondaryEmojis: ['🦌', '💖', '🤲'],
+        bgGradient: 'from-orange-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Pulang Membawa Berkah & Rasa Syukur',
+        sceneBadge: 'Alhamdulillaahi Rabbil Aalamiin!',
+        narrationText:
+          'Kiki melangkah pulang menuju hutan dengan hati yang lega dan gembira. Tidak hanya kenyang, ia juga mendapatkan sahabat baru dan merasakan betapa nikmatnya rezeki yang didapat dengan cara jujur dan halal. Sebelum makan bersama keluarganya, Kiki tak lupa membaca Bismillah dan bersyukur kepada Allah.',
+        interactivePrompt:
+          'Yuk ucapkan syukur bersama-sama: "Alhamdulillaahi Rabbil Aalamiin!" Apa sifat baik Kiki yang ingin Adik tiru hari ini?',
+        imageUrl: '/images/stories/kancil-pak-tani-p6.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the happy kancil carrying a small basket of fresh cucumbers walking along a grassy path back toward the peaceful green forest at warm golden sunset, waving back to the farmer in the distance, no text',
+        audioUrl: '/audio/storybook/kancil-pak-tani-p6.mp3',
+      },
+    ],
+  },
+  // ===========================================================================
+  // CERITA 7: SEMUT & BELALANG: IKHTIAR SEBELUM MUSIM HUJAN (6 HALAMAN)
+  // ===========================================================================
+  {
+    id: 'semut-belalang',
+    title: 'Semut & Belalang: Ikhtiar Sebelum Musim Hujan',
+    subtitle: 'Kisah Kerja Keras, Disiplin Waktu & Saling Berbagi',
+    category: 'fabel',
+    ageRange: 'Usia 3–9 Tahun',
+    durationLabel: '5 Menit',
+    coverEmoji: '🐜',
+    coverGradient: 'from-[#8A5A32] via-[#B4783E] to-[#D9A760]',
+    moralLesson:
+      'Berusaha dan bersiap-siap sebelum datangnya kesulitan adalah tanda anak yang bijak. Jangan suka menunda pekerjaan, dan tetaplah mau berbagi kebaikan kepada teman yang sedang kesusahan.',
+    pages: [
+      {
+        pageNumber: 1,
+        illustrationEmoji: '🐜',
+        secondaryEmojis: ['☀️', '🌾', '🍃'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-yellow-50/70',
+        title: 'Barisan Semut di Taman Tropis',
+        sceneBadge: 'Satu, Dua... Angkat Bersama!',
+        narrationText:
+          'Di sebuah taman hijau yang hangat saat musim kemarau, tampak barisan semut kecil berjalan rapi. Sejak pagi, mereka bergotong royong mengumpulkan biji-bijian dan remah makanan menuju sarang di bawah akar pohon. Mereka tahu, sebentar lagi musim hujan akan datang dan jalanan taman akan menjadi becek.',
+        interactivePrompt:
+          'Coba lihat semut-semut kecil itu! Mereka bekerja bersama-sama dengan rapi. Kalau di rumah, pekerjaan apa yang seru dilakukan bersama?',
+        imageUrl: '/images/stories/semut-belalang-p1.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache and textured digital art style, soft pastel gradients, rounded simplified faceless characters, a neat line of cute little brown ants carrying tiny grains and seeds along a sunny tropical Indonesian garden path toward a cozy tree-root mound under warm golden morning sky, no text',
+        audioUrl: '/audio/storybook/semut-belalang-p1.mp3',
+      },
+      {
+        pageNumber: 2,
+        illustrationEmoji: '🦗',
+        secondaryEmojis: ['🎵', '🌿', '😄'],
+        bgGradient: 'from-lime-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Belalang yang Suka Menunda',
+        sceneBadge: 'Nanti Saja Ah...',
+        narrationText:
+          'Di atas daun pandan yang teduh, Bela si Belalang hijau asyik bersantai sambil menggesek kakinya mengeluarkan bunyi riang. Melihat semut yang sibuk, Bela berkata, "Buat apa buru-buru? Matahari masih terang kok! Nanti saja mengumpulkan makanannya." Semut pun mengingatkan dengan lembut agar Bela mulai bersiap sebelum hujan turun.',
+        interactivePrompt:
+          'Menurut Adik-adik, apakah baik kalau kita suka menunda-nunda pekerjaan dengan berkata "nanti saja"? Yuk jawab bersama!',
+        imageUrl: '/images/stories/semut-belalang-p2.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, a relaxed green grasshopper lounging happily on a wide tropical pandan leaf in a sunny garden, watching the hardworking brown ants pass below carrying seeds, warm pastel daylight, no text',
+        audioUrl: '/audio/storybook/semut-belalang-p2.mp3',
+      },
+      {
+        pageNumber: 3,
+        illustrationEmoji: '🌧️',
+        secondaryEmojis: ['☁️', '💨', '🍂'],
+        bgGradient: 'from-slate-100 via-[#F4F6F8] to-sky-100/70',
+        title: 'Musim Hujan pun Tiba',
+        sceneBadge: 'Tik... Tik... Byur!',
+        narrationText:
+          'Hari berganti hari, awan gelap mulai berkumpul di langit. Tak lama kemudian, hujan deras turun membasahi seluruh taman! Daun-daun basah kuyup dan tanah berubah menjadi genangan air. Bela si Belalang kedinginan dan perutnya mulai lapar karena tidak ada lagi biji kering yang bisa dicari di luar.',
+        interactivePrompt:
+          'Coba dengarkan suara hujan: "Tik... tik... tik!" Kalau hujan deras turun di luar, bagaimana perasaan Bela sekarang?',
+        imageUrl: '/images/stories/semut-belalang-p3.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, gentle tropical rain falling over the lush garden, muted cool blue-grey pastel sky, the little green grasshopper shivering slightly while sheltering under a big drooping taro leaf surrounded by puddles, no text',
+        audioUrl: '/audio/storybook/semut-belalang-p3.mp3',
+      },
+      {
+        pageNumber: 4,
+        illustrationEmoji: '🚪',
+        secondaryEmojis: ['🏠', '🐜', '🙏'],
+        bgGradient: 'from-sky-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Mengetuk Pintu Sarang Semut',
+        sceneBadge: 'Assalamu’alaikum, Semut...',
+        narrationText:
+          'Dengan langkah pelan, Bela berjalan menuju akar pohon beringin dan mengetuk pintu sarang semut. "Assalamu’alaikum, Semut. Maafkan aku dulu tidak mendengar nasihatmu. Bolehkah aku berteduh sebentar?" Semut membukakan pintu dengan ramah dan segera mengajak Bela masuk ke dalam rumah yang hangat.',
+        interactivePrompt:
+          'Wah, baik sekali ya Semut mau membukakan pintu! Bela juga berani meminta maaf karena kesalahannya.',
+        imageUrl: '/images/stories/semut-belalang-p4.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the wet little green grasshopper politely knocking at the cozy round wooden doorway of the ants underground home beneath gnarled tree roots, a kind brown ant welcoming him in as soft rain falls outside, warm lantern glow from inside, no text',
+        audioUrl: '/audio/storybook/semut-belalang-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '🥣',
+        secondaryEmojis: ['🤝', '💖', '✨'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-orange-50/60',
+        title: 'Hangatnya Berbagi Makanan',
+        sceneBadge: 'MasyaAllah, Baik Sekali!',
+        narrationText:
+          'Bukannya mengejek, para semut justru membagikan biji-bijian hangat yang telah mereka simpan selama musim kemarau. Sambil makan bersama, Bela merasa sangat bersyukur dan berterima kasih. Ia belajar dua hal besar hari itu: pentingnya berusaha lebih awal dan indahnya saling membantu saat teman kesulitan.',
+        interactivePrompt:
+          'Siapa yang suka berbagi makanan atau mainan dengan teman? Kalau ada teman yang kesulitan, kita sebaiknya membantu ya!',
+        imageUrl: '/images/stories/semut-belalang-p5.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, inside the warm cozy earthen burrow of the ants lit by soft amber light, the friendly brown ants sharing small wooden bowls of seeds and grains with the grateful green grasshopper, heartwarming atmosphere, no text',
+        audioUrl: '/audio/storybook/semut-belalang-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🌈',
+        secondaryEmojis: ['☀️', '🐜', '🦗'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/70',
+        title: 'Bekerja Sama Saat Cerah Kembali',
+        sceneBadge: 'Alhamdulillah, Semangat Baru!',
+        narrationText:
+          'Ketika hujan reda dan matahari kembali bersinar cerah, Bela tidak lagi bermalas-malasan. Ia mengajak para semut mengumpulkan makanan bersama-sama sambil tetap bernyanyi riang di sela waktu istirahat. Kini mereka menjadi sahabat baik yang selalu bersiap dan saling mengingatkan dalam kebaikan.',
+        interactivePrompt:
+          'Yuk ucapkan syukur bersama: "Alhamdulillah!" Pekerjaan apa yang akan Adik lakukan hari ini tanpa ditunda-tunda?',
+        imageUrl: '/images/stories/semut-belalang-p6.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, a bright sunny morning after the rain with a soft pastel rainbow in the distance, the green grasshopper happily working alongside the brown ants carrying seeds together in the fresh green tropical garden, no text',
+        audioUrl: '/audio/storybook/semut-belalang-p6.mp3',
+      },
+    ],
+  },
+
+  // ===========================================================================
+  // CERITA 8: NADINE, NOURA & 3 KATA AJAIB (6 HALAMAN)
+  // ===========================================================================
+  {
+    id: 'nadine-noura-kata-ajaib',
+    title: 'Nadine, Noura & 3 Kata Ajaib',
+    subtitle: 'Belajar Maaf, Tolong & Terima Kasih Bersama Kakak-Adik',
+    category: 'adab',
+    ageRange: 'Usia 2–9 Tahun',
+    durationLabel: '5 Menit',
+    coverEmoji: '💖',
+    coverGradient: 'from-[#9D5C63] via-[#C17C74] to-[#E3A69A]',
+    moralLesson:
+      'Tiga kata ajaib—Maaf, Tolong, dan Terima Kasih—membuat hati menjadi lembut, bermain terasa lebih nyaman, dan kasih sayang kakak-adik semakin erat.',
+    pages: [
+      {
+        pageNumber: 1,
+        illustrationEmoji: '🧱',
+        secondaryEmojis: ['👧', '🧒', '☀️'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-rose-50/60',
+        title: 'Menara Balok di Pagi Hari',
+        sceneBadge: 'Bismillah... Yuk Main!',
+        narrationText:
+          'Pagi yang cerah di ruang tengah rumah, Nadine dan Noura sedang asyik bermain balok kayu warna-warni. Dengan penuh semangat, Nadine menyusun balok satu per satu hingga menjadi menara yang tinggi sekali. Noura yang duduk di dekatnya tampak takjub melihat menara buatan Kakak Nadine.',
+        interactivePrompt:
+          'Coba lihat, warna balok apa saja yang sedang disusun Nadine? Yuk kita hitung bersama dari satu sampai lima!',
+        imageUrl: '/images/stories/nadine-noura-kata-ajaib-p1.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache and textured digital art style, soft pastel gradients, rounded simplified faceless characters without eyes or nose details, two Indonesian sisters Nadine (older) and Noura (younger) sitting on a cozy woven rug in a sunlit living room building a tall colorful wooden block tower, warm homey atmosphere, no text',
+        audioUrl: '/audio/storybook/nadine-noura-kata-ajaib-p1.mp3',
+      },
+      {
+        pageNumber: 2,
+        illustrationEmoji: '💥',
+        secondaryEmojis: ['😮', '🧸', '💛'],
+        bgGradient: 'from-rose-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Ups! Menaranya Tergoyang',
+        sceneBadge: 'Bruk... Ups, Tidak Sengaja!',
+        narrationText:
+          'Saat Noura menggeser tubuhnya untuk mengambil boneka kecil, lengannya tidak sengaja menyenggol menara balok Nadine. Bruk! Balok-balok itu pun jatuh berserakan di atas karpet. Noura terkejut dan wajahnya mulai cemberut karena takut Kakak Nadine akan marah.',
+        interactivePrompt:
+          'Wah, menaranya roboh karena tidak sengaja! Kalau kamu jadi Nadine, kira-kira bagaimana sebaiknya kita bersikap?',
+        imageUrl: '/images/stories/nadine-noura-kata-ajaib-p2.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the colorful wooden block tower tumbling down onto the living room rug as little sister Noura accidentally bumps it while reaching for a plush toy, older sister Nadine looking surprised but gentle, soft pastel daylight, no text',
+        audioUrl: '/audio/storybook/nadine-noura-kata-ajaib-p2.mp3',
+      },
+      {
+        pageNumber: 3,
+        illustrationEmoji: '🙏',
+        secondaryEmojis: ['🤍', '🤗', '✨'],
+        bgGradient: 'from-sky-50 via-[#FAF8F4] to-emerald-50/60',
+        title: 'Kata Ajaib Pertama: Maaf',
+        sceneBadge: 'Maaf ya, Kakak Nadine...',
+        narrationText:
+          'Nadine menarik napas pelan agar hatinya tetap tenang. Ia tidak marah dan tidak berteriak. Dengan lembut, Nadine memeluk Noura. Noura pun berani mengucapkan kata ajaib pertama: "Maaf ya, Kakak Nadine, Noura tidak sengaja." Nadine tersenyum dan menjawab, "Iya Dik, Kakak maafkan."',
+        interactivePrompt:
+          'Yuk ucapkan kata ajaib pertama bersama-sama dengan lembut: "Maaf ya, aku tidak sengaja." Hebat sekali!',
+        imageUrl: '/images/stories/nadine-noura-kata-ajaib-p3.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, older sister Nadine gently hugging little sister Noura on the cozy rug next to scattered wooden blocks, warm forgiving gesture, calm pastel tones, no text',
+        audioUrl: '/audio/storybook/nadine-noura-kata-ajaib-p3.mp3',
+      },
+      {
+        pageNumber: 4,
+        illustrationEmoji: '🤝',
+        secondaryEmojis: ['🧺', '🧱', '💪'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Kata Ajaib Kedua: Tolong',
+        sceneBadge: 'Tolong Bantu ya, Dik!',
+        narrationText:
+          'Kini saatnya merapikan dan membangun kembali bersama-sama. Nadine mengucapkan kata ajaib kedua dengan sopan: "Noura, tolong ambilkan balok yang berwarna biru ya." Dengan senang hati, Noura mengambil balok biru dan balok kuning lalu menyerahkannya kepada Kakak Nadine.',
+        interactivePrompt:
+          'Kalau kita butuh bantuan ayah, ibu, kakak, atau adik, kata ajaib apa yang harus diucapkan? Betul sekali: "Tolong!"',
+        imageUrl: '/images/stories/nadine-noura-kata-ajaib-p4.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and Noura smilingly working together on the living room rug picking up scattered wooden blocks and passing a blue block neatly to rebuild, soft sunny morning light, no text',
+        audioUrl: '/audio/storybook/nadine-noura-kata-ajaib-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '🌟',
+        secondaryEmojis: ['🏰', '😊', '💖'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-yellow-50/60',
+        title: 'Kata Ajaib Ketiga: Terima Kasih',
+        sceneBadge: 'Terima Kasih, Noura!',
+        narrationText:
+          'Tidak lama kemudian, menara balok yang baru sudah berdiri bahkan lebih kokoh dan indah dari sebelumnya! Nadine memandang adiknya dengan bangga lalu mengucapkan kata ajaib ketiga: "Terima kasih sudah membantu Kakak ya, Noura." Noura pun bertepuk tangan gembira.',
+        interactivePrompt:
+          'Yuk tirukan kata ajaib ketiga dengan ceria: "Terima kasih!" Wah, hati jadi terasa hangat ya mendengarnya.',
+        imageUrl: '/images/stories/nadine-noura-kata-ajaib-p5.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, the two sisters happily admiring their newly rebuilt tall wooden block castle together on the rug, little sister Noura clapping softly while Nadine gives a gentle thumbs up, cozy joyful atmosphere, no text',
+        audioUrl: '/audio/storybook/nadine-noura-kata-ajaib-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🤲',
+        secondaryEmojis: ['🏡', '💖', '🌸'],
+        bgGradient: 'from-rose-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Doa Kebaikan untuk Keluarga',
+        sceneBadge: 'Alhamdulillah, Akur Selalu!',
+        narrationText:
+          'Selesai bermain, Nadine dan Noura duduk manis berdampingan sambil mengangkat tangan. Mereka bersyukur bisa bermain dengan rukun dan saling menyayangi. Bersama-sama, mereka membaca doa kebaikan: "Rabbanaa aatinaa fid-dunyaa hasanah, wa fil-aakhirati hasanah, wa qinaa adzaaban-naar."',
+        interactivePrompt:
+          'Yuk sebutkan lagi 3 kata ajaib yang kita pelajari hari ini: Maaf, Tolong, dan Terima Kasih! Jangan lupa dipraktikkan di rumah ya.',
+        imageUrl: '/images/stories/nadine-noura-kata-ajaib-p6.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and Noura sitting side by side peacefully on the sunlit woven rug raising both hands together in a gentle prayer (dua), tidy living room with stacked wooden blocks behind them, soft warm pastel glow, no text',
+        audioUrl: '/audio/storybook/nadine-noura-kata-ajaib-p6.mp3',
+      },
+    ],
+  },
 ];

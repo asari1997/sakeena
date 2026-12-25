@@ -523,6 +523,289 @@ function renderFallbackVectorScene(sceneKey: string) {
       );
 
     // =========================================================================
+    // ADEGAN KANCIL & PAK TANI: BELAJAR MEMINTA IZIN (FALLBACK VECTOR)
+    // =========================================================================
+    case 'kancil-pak-tani-1':
+    case 'kancil-pak-tani-2':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="kancilMorning" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FEF9C3" />
+              <stop offset="100%" stopColor="#DCFCE7" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#kancilMorning)" />
+          <path d="M0,235 Q400,205 800,235 L800,360 L0,360 Z" fill="#86EFAC" />
+          {/* Pagar bambu */}
+          <rect x="0" y="210" width="800" height="8" fill="#A16207" />
+          <rect x="0" y="232" width="800" height="8" fill="#854D0E" />
+          <rect x="120" y="195" width="10" height="55" fill="#713F12" />
+          <rect x="260" y="195" width="10" height="55" fill="#713F12" />
+          <rect x="540" y="195" width="10" height="55" fill="#713F12" />
+          <rect x="680" y="195" width="10" height="55" fill="#713F12" />
+          {/* Bedengan mentimun */}
+          <ellipse cx="420" cy="285" rx="95" ry="22" fill="#15803D" />
+          <ellipse cx="385" cy="282" rx="14" ry="7" fill="#22C55E" />
+          <ellipse cx="435" cy="278" rx="14" ry="7" fill="#4ADE80" />
+          {/* Kiki si Kancil (faceless) */}
+          <g transform="translate(290,225)">
+            <ellipse cx="32" cy="36" rx="28" ry="18" fill="#B45309" />
+            <circle cx="52" cy="18" r="14" fill="#D97706" />
+            <ellipse cx="46" cy="4" rx="4" ry="10" fill="#B45309" />
+            <rect x="16" y="48" width="6" height="24" rx="3" fill="#78350F" />
+            <rect x="40" y="48" width="6" height="24" rx="3" fill="#78350F" />
+          </g>
+        </svg>
+      );
+
+    case 'kancil-pak-tani-3':
+    case 'kancil-pak-tani-5':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#E0F2FE" />
+          <path d="M0,245 Q400,215 800,245 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Gubuk bambu sederhana */}
+          <g transform="translate(510,120)">
+            <polygon points="0,75 85,15 170,75" fill="#92400E" />
+            <rect x="25" y="75" width="120" height="80" fill="#FDE68A" />
+            <rect x="20" y="75" width="10" height="90" fill="#78350F" />
+            <rect x="140" y="75" width="10" height="90" fill="#78350F" />
+          </g>
+          {/* Pak Tani ber-caping (faceless) */}
+          <g transform="translate(425,165)">
+            <polygon points="2,24 28,0 54,24" fill="#D97706" />
+            <circle cx="28" cy="34" r="14" fill="#FED7AA" />
+            <rect x="12" y="50" width="32" height="62" rx="8" fill="#334155" />
+          </g>
+          {/* Kiki si Kancil (faceless) */}
+          <g transform="translate(275,222)">
+            <ellipse cx="32" cy="36" rx="28" ry="18" fill="#B45309" />
+            <circle cx="52" cy="18" r="14" fill="#D97706" />
+            <ellipse cx="46" cy="4" rx="4" ry="10" fill="#B45309" />
+            <rect x="16" y="48" width="6" height="24" rx="3" fill="#78350F" />
+            <rect x="40" y="48" width="6" height="24" rx="3" fill="#78350F" />
+          </g>
+        </svg>
+      );
+
+    case 'kancil-pak-tani-4':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#ECFCCB" />
+          <path d="M0,245 Q400,215 800,245 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Burung pipit terbang */}
+          <path d="M210,110 Q222,98 234,110 Q246,98 258,110" stroke="#475569" strokeWidth="3" fill="none" />
+          <path d="M310,85 Q322,73 334,85 Q346,73 358,85" stroke="#475569" strokeWidth="3" fill="none" />
+          {/* Bedengan mentimun */}
+          <ellipse cx="400" cy="278" rx="140" ry="26" fill="#15803D" />
+          {/* Kiki si Kancil (faceless) */}
+          <g transform="translate(285,212)">
+            <ellipse cx="32" cy="36" rx="28" ry="18" fill="#B45309" />
+            <circle cx="52" cy="18" r="14" fill="#D97706" />
+            <ellipse cx="46" cy="4" rx="4" ry="10" fill="#B45309" />
+          </g>
+          {/* Pak Tani (faceless) */}
+          <g transform="translate(505,168)">
+            <polygon points="2,24 28,0 54,24" fill="#D97706" />
+            <circle cx="28" cy="34" r="14" fill="#FED7AA" />
+            <rect x="12" y="50" width="32" height="62" rx="8" fill="#334155" />
+          </g>
+        </svg>
+      );
+
+    case 'kancil-pak-tani-6':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="kancilSunset" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FDBA74" />
+              <stop offset="60%" stopColor="#FEF3C7" />
+              <stop offset="100%" stopColor="#BBF7D0" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#kancilSunset)" />
+          <path d="M0,248 Q400,218 800,248 L800,360 L0,360 Z" fill="#22C55E" />
+          {/* Kiki si Kancil pulang membawa keranjang mentimun */}
+          <g transform="translate(340,215)">
+            <ellipse cx="32" cy="36" rx="28" ry="18" fill="#B45309" />
+            <circle cx="52" cy="18" r="14" fill="#D97706" />
+            <ellipse cx="46" cy="4" rx="4" ry="10" fill="#B45309" />
+            <rect x="16" y="48" width="6" height="24" rx="3" fill="#78350F" />
+            <rect x="40" y="48" width="6" height="24" rx="3" fill="#78350F" />
+            {/* Keranjang kecil */}
+            <path d="M58,28 L86,28 L80,46 L64,46 Z" fill="#A16207" />
+            <circle cx="68" cy="24" r="5" fill="#16A34A" />
+            <circle cx="77" cy="24" r="5" fill="#22C55E" />
+          </g>
+        </svg>
+      );
+
+    // =========================================================================
+    // ADEGAN SEMUT & BELALANG: IKHTIAR SEBELUM MUSIM HUJAN (FALLBACK VECTOR)
+    // =========================================================================
+    case 'semut-belalang-1':
+    case 'semut-belalang-2':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="sbSunny" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FEF9C3" />
+              <stop offset="100%" stopColor="#DCFCE7" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#sbSunny)" />
+          <circle cx="680" cy="70" r="40" fill="#FDE047" opacity="0.85" />
+          <path d="M0,245 Q400,210 800,245 L800,360 L0,360 Z" fill="#86EFAC" />
+          {/* Barisan semut */}
+          {[220, 310, 400].map((x) => (
+            <g key={x} transform={`translate(${x},255)`}>
+              <circle cx="0" cy="10" r="7" fill="#78350F" />
+              <circle cx="13" cy="10" r="6" fill="#92400E" />
+              <circle cx="24" cy="8" r="6" fill="#78350F" />
+              <circle cx="12" cy="0" r="4" fill="#F59E0B" />
+            </g>
+          ))}
+          {/* Belalang di atas daun */}
+          <path d="M510,235 Q585,190 660,230 Q585,255 510,235 Z" fill="#16A34A" />
+          <g transform="translate(565,195)">
+            <ellipse cx="22" cy="18" rx="18" ry="8" fill="#4ADE80" />
+            <circle cx="38" cy="12" r="7" fill="#22C55E" />
+          </g>
+        </svg>
+      );
+
+    case 'semut-belalang-3':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#CBD5E1" />
+          <path d="M0,250 Q400,225 800,250 L800,360 L0,360 Z" fill="#64748B" />
+          {/* Garis hujan */}
+          {[120, 220, 320, 420, 520, 620, 700].map((x) => (
+            <line key={x} x1={x} y1="40" x2={x - 18} y2="210" stroke="#E2E8F0" strokeWidth="3" strokeLinecap="round" />
+          ))}
+          {/* Daun talas peneduh */}
+          <path d="M310,185 Q400,130 490,185 Q400,205 310,185 Z" fill="#15803D" />
+          <line x1="400" y1="190" x2="400" y2="265" stroke="#166534" strokeWidth="5" />
+          {/* Belalang berteduh */}
+          <g transform="translate(365,235)">
+            <ellipse cx="22" cy="18" rx="16" ry="7" fill="#4ADE80" />
+            <circle cx="36" cy="12" r="6" fill="#22C55E" />
+          </g>
+        </svg>
+      );
+
+    case 'semut-belalang-4':
+    case 'semut-belalang-5':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#FEF3C7" />
+          <path d="M0,255 Q400,230 800,255 L800,360 L0,360 Z" fill="#B45309" opacity="0.25" />
+          {/* Pintu sarang semut hangat */}
+          <path d="M270,320 L270,190 A130,110 0 0,1 530,190 L530,320 Z" fill="#78350F" />
+          <path d="M310,320 L310,205 A90,80 0 0,1 490,205 L490,320 Z" fill="#FDE68A" />
+          {/* Semut & Belalang */}
+          <g transform="translate(335,245)">
+            <circle cx="0" cy="10" r="8" fill="#78350F" />
+            <circle cx="14" cy="10" r="7" fill="#92400E" />
+          </g>
+          <g transform="translate(425,240)">
+            <ellipse cx="18" cy="16" rx="16" ry="7" fill="#4ADE80" />
+            <circle cx="32" cy="10" r="6" fill="#22C55E" />
+          </g>
+        </svg>
+      );
+
+    case 'semut-belalang-6':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#ECFCCB" />
+          <path d="M0,248 Q400,215 800,248 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Pelangi lembut */}
+          <path d="M180,240 A220,160 0 0,1 620,240" fill="none" stroke="#FCA5A5" strokeWidth="10" opacity="0.5" />
+          <path d="M195,240 A205,145 0 0,1 605,240" fill="none" stroke="#FDE047" strokeWidth="10" opacity="0.5" />
+          <path d="M210,240 A190,130 0 0,1 590,240" fill="none" stroke="#93C5FD" strokeWidth="10" opacity="0.5" />
+          {/* Semut & Belalang bekerja bersama */}
+          <g transform="translate(320,250)">
+            <circle cx="0" cy="10" r="8" fill="#78350F" />
+            <circle cx="14" cy="10" r="7" fill="#92400E" />
+          </g>
+          <g transform="translate(415,242)">
+            <ellipse cx="20" cy="16" rx="18" ry="8" fill="#4ADE80" />
+            <circle cx="36" cy="10" r="7" fill="#22C55E" />
+          </g>
+        </svg>
+      );
+
+    // =========================================================================
+    // ADEGAN NADINE, NOURA & 3 KATA AJAIB (FALLBACK VECTOR)
+    // =========================================================================
+    case 'nadine-noura-kata-ajaib-1':
+    case 'nadine-noura-kata-ajaib-5':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#FEF3C7" />
+          <path d="M0,255 Q400,235 800,255 L800,360 L0,360 Z" fill="#FDE68A" />
+          {/* Menara balok kayu */}
+          <rect x="372" y="232" width="56" height="28" rx="4" fill="#3B82F6" />
+          <rect x="378" y="202" width="44" height="30" rx="4" fill="#EF4444" />
+          <rect x="384" y="174" width="32" height="28" rx="4" fill="#10B981" />
+          <polygon points="400,145 382,174 418,174" fill="#F59E0B" />
+          {/* Nadine (kiri, faceless) */}
+          <circle cx="290" cy="186" r="18" fill="#FDBA74" />
+          <path d="M270,206 L310,206 L320,285 L260,285 Z" fill="#F472B6" />
+          {/* Noura (kanan, faceless) */}
+          <circle cx="505" cy="202" r="15" fill="#FED7AA" />
+          <path d="M488,218 L522,218 L530,285 L480,285 Z" fill="#60A5FA" />
+        </svg>
+      );
+
+    case 'nadine-noura-kata-ajaib-2':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#FFE4E6" />
+          <path d="M0,255 Q400,235 800,255 L800,360 L0,360 Z" fill="#FECDD3" />
+          {/* Balok berserakan */}
+          <rect x="345" y="262" width="42" height="22" rx="4" fill="#3B82F6" transform="rotate(-12 366 273)" />
+          <rect x="405" y="265" width="38" height="20" rx="4" fill="#EF4444" transform="rotate(18 424 275)" />
+          <rect x="378" y="242" width="30" height="20" rx="4" fill="#10B981" transform="rotate(-25 393 252)" />
+          {/* Nadine & Noura */}
+          <circle cx="285" cy="188" r="18" fill="#FDBA74" />
+          <path d="M265,208 L305,208 L315,285 L255,285 Z" fill="#F472B6" />
+          <circle cx="515" cy="204" r="15" fill="#FED7AA" />
+          <path d="M498,220 L532,220 L540,285 L490,285 Z" fill="#60A5FA" />
+        </svg>
+      );
+
+    case 'nadine-noura-kata-ajaib-3':
+    case 'nadine-noura-kata-ajaib-4':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#E0F2FE" />
+          <path d="M0,255 Q400,235 800,255 L800,360 L0,360 Z" fill="#BAE6FD" />
+          {/* Nadine & Noura berdekatan */}
+          <circle cx="362" cy="186" r="18" fill="#FDBA74" />
+          <path d="M342,206 L382,206 L392,285 L332,285 Z" fill="#F472B6" />
+          <circle cx="430" cy="202" r="15" fill="#FED7AA" />
+          <path d="M413,218 L447,218 L455,285 L405,285 Z" fill="#60A5FA" />
+        </svg>
+      );
+
+    case 'nadine-noura-kata-ajaib-6':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#DCFCE7" />
+          <path d="M0,255 Q400,235 800,255 L800,360 L0,360 Z" fill="#BBF7D0" />
+          {/* Nadine & Noura berdoa */}
+          <circle cx="352" cy="186" r="18" fill="#FDBA74" />
+          <path d="M332,206 L372,206 L382,285 L322,285 Z" fill="#F472B6" />
+          <circle cx="445" cy="202" r="15" fill="#FED7AA" />
+          <path d="M428,218 L462,218 L470,285 L420,285 Z" fill="#60A5FA" />
+          <circle cx="400" cy="128" r="10" fill="#FDE047" opacity="0.85" />
+        </svg>
+      );
+
+    // =========================================================================
     // ADEGAN NABI ADAM & HAWA (FALLBACK VECTOR BERLAPIS)
     // =========================================================================
     case 'nabi-adam-1':
