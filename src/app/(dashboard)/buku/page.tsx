@@ -29,6 +29,7 @@ import {
   STORYBOOK_LIBRARY,
   StorybookItem,
   StoryCategory,
+  StoryPage,
 } from '@/components/buku/storybookData';
 import { StoryIllustration } from '@/components/buku/StoryIllustration';
 
@@ -69,6 +70,10 @@ function normalizeCategory(raw: string | null | undefined): StoryCategory {
     return key as StoryCategory;
   }
   return 'adab';
+}
+
+function resolvePageAudioUrl(book: StorybookItem, page: StoryPage): string {
+  return page.audioUrl || `/audio/storybook/${book.id}-p${page.pageNumber}.mp3`;
 }
 
 export default function RuangBukuPage() {
@@ -311,9 +316,16 @@ export default function RuangBukuPage() {
       }
 
       window.speechSynthesis.cancel();
-      const textToRead = page.title
-        ? `${page.title}. ${page.narrationText}`
-        : page.narrationText;
+      const introGreeting =
+        page.pageNumber === 1
+          ? `Assalamu'alaikum warahmatullahi wabarakatuh, Adik-adik. Yuk dengarkan kisah ${activeBook.title}. `
+          : '';
+      const outroClosing =
+        pageIndex === activeBook.pages.length - 1
+          ? ` Hikmah cerita: ${activeBook.moralLesson}`
+          : '';
+      const titlePrefix = page.title ? `${page.title}. ` : '';
+      const textToRead = `${introGreeting}${titlePrefix}${page.narrationText}${outroClosing}`;
 
       const utterance = new SpeechSynthesisUtterance(textToRead);
       utteranceRef.current = utterance;
@@ -348,9 +360,7 @@ export default function RuangBukuPage() {
       return () => clearTimeout(timer);
     };
 
-    const resolvedAudioUrl =
-      page.audioUrl ||
-      `/audio/storybook/${activeBook.id}-p${page.pageNumber}.mp3`;
+    const resolvedAudioUrl = resolvePageAudioUrl(activeBook, page);
 
     if (!audioRef.current) {
       audioRef.current = new Audio();

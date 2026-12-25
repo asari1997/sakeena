@@ -96,6 +96,153 @@ export function StoryIllustration({
 function renderFallbackVectorScene(sceneKey: string) {
   switch (sceneKey) {
     // =========================================================================
+    // ADEGAN NADINE & AYAH BELAJAR MENANAM (FALLBACK VECTOR)
+    // =========================================================================
+    case 'nadine-berkebun-1':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="gardenMorning1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FEF9C3" />
+              <stop offset="100%" stopColor="#DCFCE7" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#gardenMorning1)" />
+          <path d="M0,248 Q400,222 800,248 L800,360 L0,360 Z" fill="#86EFAC" />
+          {/* Meja kayu & pot tanah liat */}
+          <rect x="330" y="232" width="140" height="16" rx="4" fill="#92400E" />
+          <rect x="348" y="248" width="12" height="44" fill="#78350F" />
+          <rect x="440" y="248" width="12" height="44" fill="#78350F" />
+          <polygon points="362,212 396,212 389,234 369,234" fill="#C2410C" />
+          <polygon points="408,208 444,208 437,234 415,234" fill="#EA580C" />
+          {/* Karung media tanam & kompos */}
+          <rect x="488" y="246" width="52" height="48" rx="8" fill="#D6D3D1" />
+          <ellipse cx="514" cy="248" rx="24" ry="8" fill="#451A03" />
+          {/* Nadine & Ayah (faceless) */}
+          <circle cx="295" cy="186" r="17" fill="#FDBA74" />
+          <path d="M276,204 L314,204 L322,286 L268,286 Z" fill="#F9A8D4" />
+          <circle cx="545" cy="158" r="19" fill="#FED7AA" />
+          <rect x="526" y="178" width="38" height="84" rx="10" fill="#B45309" />
+          {/* Kupu-kupu & belalang */}
+          <circle cx="215" cy="112" r="6" fill="#F472B6" />
+          <circle cx="628" cy="108" r="6" fill="#FBBF24" />
+          <ellipse cx="678" cy="285" rx="12" ry="5" fill="#16A34A" />
+        </svg>
+      );
+
+    case 'nadine-berkebun-2':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#ECFCCB" />
+          <path d="M0,248 Q400,222 800,248 L800,360 L0,360 Z" fill="#86EFAC" />
+          <rect x="330" y="232" width="140" height="16" rx="4" fill="#92400E" />
+          <polygon points="366,204 404,204 397,232 373,232" fill="#C2410C" />
+          <polygon points="414,204 452,204 445,232 421,232" fill="#EA580C" />
+          {/* Gembor perak & butiran air */}
+          <rect x="292" y="182" width="44" height="30" rx="6" fill="#94A3B8" />
+          <line x1="336" y1="198" x2="375" y2="212" stroke="#38BDF8" strokeWidth="3" strokeDasharray="4 4" />
+          <line x1="336" y1="204" x2="386" y2="216" stroke="#7DD3FC" strokeWidth="3" strokeDasharray="4 4" />
+          {/* Nadine & Ayah (faceless) */}
+          <circle cx="282" cy="186" r="17" fill="#FDBA74" />
+          <path d="M263,204 L301,204 L309,286 L255,286 Z" fill="#F9A8D4" />
+          <circle cx="545" cy="158" r="19" fill="#FED7AA" />
+          <rect x="526" y="178" width="38" height="84" rx="10" fill="#B45309" />
+          <circle cx="595" cy="118" r="6" fill="#FB7185" />
+          <ellipse cx="678" cy="285" rx="12" ry="5" fill="#16A34A" />
+        </svg>
+      );
+
+    case 'nadine-berkebun-3':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#D1FAE5" />
+          <path d="M0,248 Q400,222 800,248 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Kotak tanam kayu & bibit hijau */}
+          <rect x="425" y="248" width="142" height="46" rx="4" fill="#92400E" />
+          <rect x="433" y="242" width="126" height="12" fill="#451A03" />
+          <path d="M465,242 Q465,204 452,196 M465,222 Q480,204 482,196" stroke="#15803D" strokeWidth="4" fill="none" />
+          <path d="M525,242 Q525,204 512,196 M525,222 Q540,204 542,196" stroke="#16A34A" strokeWidth="4" fill="none" />
+          {/* Nadine & Ayah (faceless) */}
+          <circle cx="295" cy="186" r="17" fill="#FDBA74" />
+          <path d="M276,204 L314,204 L322,286 L268,286 Z" fill="#F9A8D4" />
+          <circle cx="605" cy="162" r="19" fill="#FED7AA" />
+          <rect x="586" y="182" width="38" height="84" rx="10" fill="#B45309" />
+          <circle cx="215" cy="122" r="6" fill="#C084FC" />
+          <ellipse cx="678" cy="285" rx="12" ry="5" fill="#16A34A" />
+        </svg>
+      );
+
+    case 'nadine-berkebun-4':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#FEF9C3" />
+          <path d="M0,248 Q400,222 800,248 L800,360 L0,360 Z" fill="#86EFAC" />
+          {/* Kupu-kupu menari di sekitar Nadine */}
+          <circle cx="265" cy="135" r="7" fill="#F472B6" />
+          <circle cx="335" cy="118" r="6" fill="#FBBF24" />
+          <circle cx="372" cy="156" r="7" fill="#60A5FA" />
+          <circle cx="225" cy="175" r="6" fill="#FB923C" />
+          {/* Nadine & Ayah (faceless) */}
+          <circle cx="305" cy="184" r="17" fill="#FDBA74" />
+          <path d="M286,202 L324,202 L332,286 L278,286 Z" fill="#F9A8D4" />
+          <circle cx="535" cy="160" r="19" fill="#FED7AA" />
+          <rect x="516" y="180" width="38" height="84" rx="10" fill="#B45309" />
+          <rect x="422" y="255" width="110" height="38" rx="4" fill="#92400E" />
+          <ellipse cx="402" cy="286" rx="12" ry="5" fill="#16A34A" />
+        </svg>
+      );
+
+    case 'nadine-berkebun-5':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <rect width="800" height="360" fill="#ECFCCB" />
+          <path d="M0,248 Q400,222 800,248 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Tanaman rimbun & bunga mekar */}
+          <rect x="422" y="248" width="146" height="46" rx="4" fill="#92400E" />
+          <circle cx="458" cy="212" r="24" fill="#15803D" />
+          <circle cx="502" cy="204" r="28" fill="#16A34A" />
+          <circle cx="542" cy="216" r="22" fill="#22C55E" />
+          <circle cx="485" cy="196" r="7" fill="#F472B6" />
+          <circle cx="532" cy="205" r="7" fill="#FBBF24" />
+          {/* Nadine & Ayah (faceless) */}
+          <circle cx="300" cy="184" r="17" fill="#FDBA74" />
+          <path d="M281,202 L319,202 L327,286 L273,286 Z" fill="#F9A8D4" />
+          <circle cx="605" cy="160" r="19" fill="#FED7AA" />
+          <rect x="586" y="180" width="38" height="84" rx="10" fill="#B45309" />
+          <ellipse cx="678" cy="285" rx="12" ry="5" fill="#16A34A" />
+        </svg>
+      );
+
+    case 'nadine-berkebun-6':
+      return (
+        <svg viewBox="0 0 800 360" className="w-full h-full object-cover">
+          <defs>
+            <linearGradient id="harvestGold6" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FEF3C7" />
+              <stop offset="100%" stopColor="#BBF7D0" />
+            </linearGradient>
+          </defs>
+          <rect width="800" height="360" fill="url(#harvestGold6)" />
+          <path d="M0,248 Q400,222 800,248 L800,360 L0,360 Z" fill="#4ADE80" />
+          {/* Keranjang panen sayur & tomat */}
+          <path d="M325,232 L395,232 L384,268 L336,268 Z" fill="#D97706" />
+          <circle cx="348" cy="226" r="10" fill="#EF4444" />
+          <circle cx="366" cy="224" r="11" fill="#16A34A" />
+          <circle cx="378" cy="228" r="8" fill="#F472B6" />
+          {/* Kotak tanam penuh panen */}
+          <rect x="440" y="250" width="136" height="44" rx="4" fill="#92400E" />
+          <circle cx="485" cy="236" r="11" fill="#EF4444" />
+          <circle cx="520" cy="232" r="14" fill="#15803D" />
+          {/* Nadine & Ayah (faceless) */}
+          <circle cx="295" cy="184" r="17" fill="#FDBA74" />
+          <path d="M276,202 L314,202 L322,286 L268,286 Z" fill="#F9A8D4" />
+          <circle cx="605" cy="160" r="19" fill="#FED7AA" />
+          <rect x="586" y="180" width="38" height="84" rx="10" fill="#B45309" />
+          <ellipse cx="678" cy="285" rx="12" ry="5" fill="#16A34A" />
+        </svg>
+      );
+
+    // =========================================================================
     // ADEGAN NADINE & PETUALANGAN MALAM PENUH CAHAYA (FALLBACK VECTOR)
     // =========================================================================
     case 'nadine-petualangan-malam-1':

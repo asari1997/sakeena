@@ -7,6 +7,8 @@ import {
   decryptMessageContent,
   deriveFamilyAesKey,
   encryptMessageContent,
+  getDeterministicFamilyPassphrase,
+  isWebCryptoSupported,
 } from '@/lib/crypto/familyChatCrypto';
 import {
   ArrowLeft,
@@ -35,6 +37,7 @@ import {
   MagnifyingGlass,
   MagnifyingGlassPlus,
   CaretDown,
+  Broom,
 } from '@phosphor-icons/react';
 
 type ChatTopic = 'all' | 'umum' | 'belanja' | 'jadwal' | 'rumah';
@@ -117,7 +120,6 @@ const SENDER_COLORS = [
 
 const LOCAL_MESSAGES_KEY = 'sakeena_family_chat_cache_v1';
 const LOCAL_PROFILE_KEY = 'sakeena_family_chat_profile_v1';
-const E2EE_KEY_PREFIX = 'sakeena_family_e2ee_key_';
 
 const QUICK_REPLIES = [
   'InsyaAllah siap 👍',
@@ -195,17 +197,6 @@ function formatFullChatDateTime(iso: string): string {
     hour12: false,
   });
   return `${datePart} • ${timePart}`;
-}
-
-function getOrCreateFamilySecret(familyId: string): string {
-  if (typeof window === 'undefined') return `sakeena-default-${familyId}`;
-  const storageKey = `${E2EE_KEY_PREFIX}${familyId}`;
-  let secret = localStorage.getItem(storageKey);
-  if (!secret) {
-    secret = `sakeena-e2ee-v1-${familyId}`;
-    localStorage.setItem(storageKey, secret);
-  }
-  return secret;
 }
 
 function compressChatImage(
@@ -521,10 +512,15 @@ export default function ObrolanKeluargaPage() {
   const [sending, setSending] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
-  // Pencarian pesan & scroll-to-bottom
+  // Pencarian pesan, menu titik 3 mobile & scroll-to-bottom
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [headerMenuOpen, setHeaderMenuOpen] = useState<boolean>(false);
   const [showScrollBottom, setShowScrollBottom] = useState<boolean>(false);
+
+  // Modal bersihkan obrolan
+  const [clearModalOpen, setClearModalOpen] = useState<boolean>(false);
+  const [clearingChat, setClearingChat] = useState<boolean>(false);
 
   const [pushReady, setPushReady] = useState<boolean>(false);
   const [notifPermission, setNotifPermission] =
@@ -561,6 +557,7 @@ export default function ObrolanKeluargaPage() {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -584,6 +581,21 @@ export default function ObrolanKeluargaPage() {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
+
+  // Tutup dropdown titik 3 saat klik di luar
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        headerMenuRef.current &&
+        !headerMenuRef.current.contains(e.target as Node)
+      ) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [headerMenuOpen]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.visualViewport) return;
@@ -729,6 +741,24 @@ export default function ObrolanKeluargaPage() {
           return merged;
         });
 
+        let derivedKey: CryptoKey | null = null;
+        if (isWebCryptoSupported()) {
+          try {
+            const secret = getDeterministicFamilyPassphrase(
+              resolvedProfile.familyId
+            );
+            derivedKey = await deriveFamilyAesKey(
+              secret,
+              resolvedProfile.familyId
+            );
+            if (!isCancelled) setAesKey(derivedKey);
+          } catch (err) {
+            console.error('[E2EE] Gagal menurunkan kunci AES:', err);
+          }
+        } else {
+          showToast('Koneksi tidak aman (HTTP): enkripsi E2EE nonaktif.');
+        }
+
         if (typeof window !== 'undefined' && 'Notification' in window) {
           let perm = Notification.permission;
           if (perm === 'default') {
@@ -749,18 +779,7 @@ export default function ObrolanKeluargaPage() {
           }
         }
 
-        let derivedKey: CryptoKey | null = null;
-        if (typeof window !== 'undefined' && window.crypto?.subtle) {
-          const secret = getOrCreateFamilySecret(resolvedProfile.familyId);
-          derivedKey = await deriveFamilyAesKey(
-            secret,
-            resolvedProfile.familyId
-          );
-          if (!isCancelled) setAesKey(derivedKey);
-        }
-
         const decryptRow = async (row: FamilyMessage): Promise<FamilyMessage> => {
-          if (!derivedKey) return row;
           const plain = await decryptMessageContent(row.content, derivedKey);
           return { ...row, content: plain };
         };
@@ -803,8 +822,8 @@ export default function ObrolanKeluargaPage() {
                   });
                 }
               }
-            } catch {
-              // Abaikan cache korup
+            } catch (err) {
+              console.error('Gagal flush pesan offline:', err);
             }
           }
         }
@@ -898,8 +917,8 @@ export default function ObrolanKeluargaPage() {
             }
           )
           .subscribe();
-      } catch {
-        // Tetap berjalan dengan cache lokal jika offline
+      } catch (err) {
+        console.error('Init chat error:', err);
       }
     };
 
@@ -1013,8 +1032,19 @@ export default function ObrolanKeluargaPage() {
     showToast('Pesan diperbarui');
 
     if (isOnline && profile.familyId !== 'local-family') {
-      const cipherContent = aesKey
-        ? await encryptMessageContent(serializedUpdated, aesKey)
+      let activeKey = aesKey;
+      if (!activeKey && isWebCryptoSupported()) {
+        try {
+          const secret = getDeterministicFamilyPassphrase(profile.familyId);
+          activeKey = await deriveFamilyAesKey(secret, profile.familyId);
+          setAesKey(activeKey);
+        } catch (err) {
+          console.error('[E2EE] Gagal menurunkan kunci AES:', err);
+        }
+      }
+
+      const cipherContent = activeKey
+        ? await encryptMessageContent(serializedUpdated, activeKey)
         : serializedUpdated;
 
       const { error } = await supabase
@@ -1084,8 +1114,19 @@ export default function ObrolanKeluargaPage() {
     }
 
     if (isOnline) {
-      const cipherContent = aesKey
-        ? await encryptMessageContent(newMsg.content, aesKey)
+      let activeKey = aesKey;
+      if (!activeKey && isWebCryptoSupported()) {
+        try {
+          const secret = getDeterministicFamilyPassphrase(newMsg.family_id);
+          activeKey = await deriveFamilyAesKey(secret, newMsg.family_id);
+          setAesKey(activeKey);
+        } catch (err) {
+          console.error('[E2EE] Gagal menurunkan kunci AES:', err);
+        }
+      }
+
+      const cipherContent = activeKey
+        ? await encryptMessageContent(newMsg.content, activeKey)
         : newMsg.content;
 
       const { error } = await supabase.from('family_messages').insert({
@@ -1219,6 +1260,48 @@ export default function ObrolanKeluargaPage() {
         showToast(`Gagal menghapus di server: ${error.message}`);
       }
     }
+  };
+
+  const handleClearLocalChat = () => {
+    triggerHaptic(12);
+    setMessages([]);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(LOCAL_MESSAGES_KEY);
+    }
+    setReplyingTo(null);
+    setEditingMessage(null);
+    setSelectedMessage(null);
+    setClearModalOpen(false);
+    showToast('Riwayat obrolan lokal dibersihkan');
+  };
+
+  const handleClearAllChat = async () => {
+    triggerHaptic(16);
+    setClearingChat(true);
+
+    if (isOnline && profile.familyId !== 'local-family') {
+      const { error } = await supabase
+        .from('family_messages')
+        .delete()
+        .eq('family_id', profile.familyId);
+
+      if (error) {
+        showToast(`Gagal menghapus di cloud: ${error.message}`);
+        setClearingChat(false);
+        return;
+      }
+    }
+
+    setMessages([]);
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem(LOCAL_MESSAGES_KEY);
+    }
+    setReplyingTo(null);
+    setEditingMessage(null);
+    setSelectedMessage(null);
+    setClearModalOpen(false);
+    setClearingChat(false);
+    showToast('Seluruh riwayat obrolan lokal & cloud dibersihkan');
   };
 
   const handleCopyMessage = async (msg: FamilyMessage) => {
@@ -1420,7 +1503,7 @@ export default function ObrolanKeluargaPage() {
       : null;
 
   const hasActiveModal = Boolean(
-    selectedMessage || pendingPhotoDataUrl || lightboxPhoto
+    selectedMessage || pendingPhotoDataUrl || lightboxPhoto || clearModalOpen
   );
 
   return (
@@ -1442,7 +1525,7 @@ export default function ObrolanKeluargaPage() {
       )}
 
       {/* 1. APP BAR MODERN */}
-      <header className="shrink-0 bg-gradient-to-r from-[#2F5249] via-[#3B665A] to-[#4D7C72] text-white shadow-xs z-10 pt-[env(safe-area-inset-top)] md:pt-0">
+      <header className="shrink-0 bg-gradient-to-r from-[#2F5249] via-[#3B665A] to-[#4D7C72] text-white shadow-xs z-20 pt-[env(safe-area-inset-top)] md:pt-0">
         {searchOpen ? (
           <div className="flex items-center gap-2 px-3 sm:px-5 py-2.5">
             <button
@@ -1536,6 +1619,7 @@ export default function ObrolanKeluargaPage() {
                 <span>{isOnline ? 'Tersambung' : 'Offline'}</span>
               </span>
 
+              {/* Desktop: tampilkan ikon Search & Bersihkan langsung */}
               <button
                 type="button"
                 onClick={() => {
@@ -1545,9 +1629,22 @@ export default function ObrolanKeluargaPage() {
                 }}
                 title="Cari pesan"
                 aria-label="Cari pesan"
-                className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+                className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
               >
                 <MagnifyingGlass size={17} weight="bold" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic(8);
+                  setClearModalOpen(true);
+                }}
+                title="Bersihkan riwayat obrolan"
+                aria-label="Bersihkan riwayat obrolan"
+                className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+              >
+                <Broom size={17} weight="bold" />
               </button>
 
               <button
@@ -1571,6 +1668,57 @@ export default function ObrolanKeluargaPage() {
                   }`}
                 />
               </button>
+
+              {/* Mobile: gabungkan Search & Bersihkan Obrolan dalam menu titik 3 */}
+              <div ref={headerMenuRef} className="relative sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(6);
+                    setHeaderMenuOpen((prev) => !prev);
+                  }}
+                  title="Menu lainnya"
+                  aria-label="Menu lainnya"
+                  className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/15 text-white transition-colors cursor-pointer"
+                >
+                  <DotsThreeVertical size={20} weight="bold" />
+                </button>
+
+                {headerMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-48 rounded-2xl bg-white text-stone-800 shadow-xl border border-stone-200/80 py-1.5 z-50">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(6);
+                        setHeaderMenuOpen(false);
+                        setSearchOpen(true);
+                        setTimeout(() => searchInputRef.current?.focus(), 60);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 transition-colors cursor-pointer"
+                    >
+                      <MagnifyingGlass
+                        size={16}
+                        weight="bold"
+                        className="text-[#3B665A] shrink-0"
+                      />
+                      <span>Cari Pesan</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(8);
+                        setHeaderMenuOpen(false);
+                        setClearModalOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <Broom size={16} weight="bold" className="shrink-0" />
+                      <span>Bersihkan Obrolan</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1806,7 +1954,7 @@ export default function ObrolanKeluargaPage() {
                                 {msg.sender_name}
                               </span>
                               <span className="text-[10px] text-stone-400 shrink-0">
-                                - {formatRoleBadge(msg.sender_role, profile.role)}
+                                • {formatRoleBadge(msg.sender_role, profile.role)}
                               </span>
                             </div>
                           ) : (
@@ -2376,6 +2524,68 @@ export default function ObrolanKeluargaPage() {
             >
               Tutup
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* 7. MODAL BERSIHKAN RIWAYAT OBROLAN */}
+      {clearModalOpen && (
+        <div
+          onClick={() => !clearingChat && setClearModalOpen(false)}
+          className="fixed inset-0 z-[9999] flex items-end sm:items-center justify-center bg-stone-900/50 backdrop-blur-xs p-4 md:pl-[264px] lg:pl-[296px] pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:pb-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl border border-stone-200 space-y-3"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 shrink-0">
+                <Broom size={20} weight="duotone" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-stone-800">
+                  Bersihkan Riwayat Obrolan
+                </h2>
+                <p className="text-xs text-stone-500 mt-0.5 leading-relaxed">
+                  Pilih apakah Anda ingin membersihkan cache di perangkat ini
+                  saja atau menghapus seluruh pesan di cloud (Supabase).
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={handleClearLocalChat}
+                className="w-full rounded-2xl border border-stone-200 bg-stone-50 hover:bg-stone-100 py-2.5 px-4 text-xs font-bold text-stone-700 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Hapus Cache Lokal Saja
+              </button>
+
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={handleClearAllChat}
+                className="w-full rounded-2xl bg-rose-600 hover:bg-rose-700 py-2.5 px-4 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                <Trash size={14} weight="bold" />
+                <span>
+                  {clearingChat
+                    ? 'Menghapus...'
+                    : 'Hapus Semua (Lokal & Cloud)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={() => setClearModalOpen(false)}
+                className="w-full rounded-full py-2 text-xs font-semibold text-stone-500 hover:text-stone-800 cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
           </div>
         </div>
       )}

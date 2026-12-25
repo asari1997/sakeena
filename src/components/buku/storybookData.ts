@@ -496,4 +496,118 @@ export const STORYBOOK_LIBRARY: StorybookItem[] = [
       },
     ],
   },
+
+  // ===========================================================================
+  // CERITA 5: NADINE & AYAH BELAJAR MENANAM DI HALAMAN RUMAH (6 HALAMAN)
+  // ===========================================================================
+  {
+    id: 'nadine-berkebun',
+    title: 'Nadine & Ayah Belajar Menanam di Halaman Rumah',
+    subtitle: 'Merawat Bumi, Menyayangi Makhluk Hidup & Bersyukur',
+    category: 'sains',
+    ageRange: 'Usia 3–9 Tahun',
+    durationLabel: '5 Menit',
+    coverEmoji: '🌱',
+    coverGradient: 'from-[#2D5A27] via-[#4C7C44] to-[#74A566]',
+    moralLesson:
+      'Sabar merawat, menyayangi makhluk hidup, dan selalu bersyukur akan membuat usaha kita berbuah manis.',
+    pages: [
+      {
+        pageNumber: 1,
+        illustrationEmoji: '🪴',
+        secondaryEmojis: ['🦋', '🦗', '☀️'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-amber-50/60',
+        title: 'Menyiapkan Media Tanam di Halaman Rumah',
+        sceneBadge: 'Bismillah... Yuk Menanam!',
+        narrationText:
+          'Pagi yang cerah menyambut Nadine dan Ayah di halaman rumah. Di atas tikar kecil dan meja kayu, mereka mulai menyiapkan media tanam: mencampur tanah subur, kompos, dan sekop kecil ke dalam pot-pot tanah liat. Di sela kesibukan mereka, kupu-kupu menari pelan dan seekor belalang hijau mengintip dari balik daun. Nadine tersenyum senang karena belajar merawat bumi bersama Ayah terasa begitu seru.',
+        interactivePrompt:
+          'Coba tebak, hewan kecil apa saja yang ada di dekat Nadine dan Ayah pada gambar ini? Yuk tunjuk kupu-kupunya, lalu tirukan gerakan sayapnya pelan-pelan ya!',
+        imageUrl: '/images/stories/nadine-berkebun-p1.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache and textured digital art style, soft pastel gradients, rounded simplified faceless characters without eyes or nose details, Nadine and her father kneeling beside a small wooden table and sacks of soil and compost in a sunny front yard with butterflies and a green grasshopper, no text',
+        audioUrl: '/audio/storybook/nadine-berkebun-p1.mp3',
+      },
+      {
+        pageNumber: 2,
+        illustrationEmoji: '🚿',
+        secondaryEmojis: ['🌱', '🦋', '🦗'],
+        bgGradient: 'from-lime-50 via-[#FAF8F4] to-emerald-50/60',
+        title: 'Menebar Benih & Menyiram Penuh Kasih',
+        sceneBadge: 'Kricik... Kricik... Segar!',
+        narrationText:
+          'Setelah tanah subur dan kompos siap di dalam pot, Nadine dan Ayah menebar benih-benih kecil dengan hati-hati lalu menyiramnya perlahan menggunakan gembor perak. Butiran air berkilau tertimpa sinar matahari pagi, seolah menyapa tunas-tunas yang mulai mengintip. Kupu-kupu berterbangan di sekitar bunga, sementara belalang hijau ikut memperhatikan dari balik daun.',
+        interactivePrompt:
+          'Coba tirukan suara air yang menyiram tanaman pelan-pelan: "Kricik... kricik..." Menurut Adik, setelah disiram, apa yang dibutuhkan tanaman agar tumbuh subur?',
+        imageUrl: '/images/stories/nadine-berkebun-p2.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and her father in the sunny front yard gently watering freshly planted terracotta pots and seedlings with a silver watering can, soft droplets, butterflies, and a green grasshopper on a leaf, no text',
+        audioUrl: '/audio/storybook/nadine-berkebun-p2.mp3',
+      },
+      {
+        pageNumber: 3,
+        illustrationEmoji: '🌿',
+        secondaryEmojis: ['🪵', '🦋', '🦗'],
+        bgGradient: 'from-emerald-50 via-[#FAF8F4] to-teal-50/60',
+        title: 'Pindah Tanam Penuh Hati-Hati',
+        sceneBadge: 'MasyaAllah, Akarnya Kuat!',
+        narrationText:
+          'Beberapa hari kemudian, benih-benih itu sudah tumbuh menjadi bibit hijau yang kuat. Kini saatnya pindah tanam! Dengan sangat hati-hati agar akarnya tidak terluka, Nadine memindahkan bibit ke pot tanah liat yang lebih besar, sementara Ayah menggali lubang di kotak kayu menggunakan sekop kecil. Kupu-kupu menari di atas bunga dan belalang hijau ikut mengawasi dari balik daun.',
+        interactivePrompt:
+          'Menurut Adik, kenapa kita harus berhati-hati saat memindahkan bibit tanaman? Yuk ikut ucapkan: "MasyaAllah, akarnya kuat sekali!"',
+        imageUrl: '/images/stories/nadine-berkebun-p3.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and her father transplanting young green seedlings carefully from small pots into larger terracotta pots and a raised wooden planter box with a small trowel, butterflies, and a green grasshopper, no text',
+        audioUrl: '/audio/storybook/nadine-berkebun-p3.mp3',
+      },
+      {
+        pageNumber: 4,
+        illustrationEmoji: '🦋',
+        secondaryEmojis: ['🦗', '🌸', '💛'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-yellow-50/60',
+        title: 'Bermain Bersama Kupu-Kupu & Belalang',
+        sceneBadge: 'Lembut & Menyayangi Makhluk!',
+        narrationText:
+          'Setelah tanaman tertanam rapi, Nadine dan Ayah beristirahat sejenak sambil bermain di halaman. Kupu-kupu berwarna-warni menari riang di sekitar tangan Nadine, sementara seekor belalang hijau melompat ramah di dekat pot tanah liat dan kotak kayu. Ayah berpesan agar mereka selalu menyayangi makhluk hidup tanpa menyakiti sayap atau kakinya.',
+        interactivePrompt:
+          'Yuk hitung bersama, ada berapa kupu-kupu yang menari di dekat Nadine? Dan ingat, saat bermain dengan hewan kecil, kita harus lembut ya!',
+        imageUrl: '/images/stories/nadine-berkebun-p4.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and her father joyfully playing in the sunny front yard garden with colorful butterflies fluttering around Nadine hands and a green grasshopper hopping near planted pots, no text',
+        audioUrl: '/audio/storybook/nadine-berkebun-p4.mp3',
+      },
+      {
+        pageNumber: 5,
+        illustrationEmoji: '✂️',
+        secondaryEmojis: ['🌺', '🦋', '🦗'],
+        bgGradient: 'from-lime-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Merawat Tunas yang Mulai Tumbuh Subur',
+        sceneBadge: 'MasyaAllah, Subur Sekali!',
+        narrationText:
+          'Hari demi hari berlalu, tanaman di pot tanah liat dan kotak kayu tumbuh semakin tinggi dan rimbun. Nadine memeriksa daun-daun hijau dengan penuh rasa ingin tahu, sementara Ayah memangkas daun kering dengan gunting kecil agar tanaman tetap sehat. Kupu-kupu beterbangan di sekitar bunga-bunga yang mekar, dan seekor belalang hijau ikut beristirahat di balik daun.',
+        interactivePrompt:
+          'Coba perhatikan, apa yang sedang dilakukan Ayah pada tanaman itu? Betul, merapikan daun kering supaya tanaman makin sehat! Yuk kita ucapkan: "MasyaAllah, subur sekali!"',
+        imageUrl: '/images/stories/nadine-berkebun-p5.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and her father tending taller thriving green plants and blooming flowers in terracotta pots and wooden planter box, pruning a dry leaf with small scissors, butterflies, and a green grasshopper, no text',
+        audioUrl: '/audio/storybook/nadine-berkebun-p5.mp3',
+      },
+      {
+        pageNumber: 6,
+        illustrationEmoji: '🧺',
+        secondaryEmojis: ['🍅', '🥬', '🤲'],
+        bgGradient: 'from-amber-50 via-[#FAF8F4] to-emerald-50/70',
+        title: 'Panen Penuh Syukur di Halaman Rumah',
+        sceneBadge: 'Alhamdulillaahi Rabbil Aalamiin!',
+        narrationText:
+          'Tibalah hari yang paling dinantikan! Sayuran hijau, tomat segar, dan bunga-bunga bermekaran siap dipanen. Nadine memegang keranjang anyaman penuh hasil panen dengan wajah berseri, sementara Ayah memetik daun segar dari kotak kayu. Kupu-kupu ikut menari merayakan panen, dan belalang hijau tampak damai di balik daun.',
+        interactivePrompt:
+          'Yuk ucapkan syukur bersama-sama: "Alhamdulillaahi Rabbil Aalamiin!" Menurut Adik, apa yang paling seru dari belajar menanam bersama Ayah?',
+        imageUrl: '/images/stories/nadine-berkebun-p6.webp',
+        imagePromptHint:
+          'Children storybook illustration in flat gouache faceless style, Nadine and her father harvesting fresh green vegetables, tomatoes, and blooming flowers into a woven basket beside a wooden planter box in golden afternoon sunlight, butterflies, and a green grasshopper, no text',
+        audioUrl: '/audio/storybook/nadine-berkebun-p6.mp3',
+      },
+    ],
+  },
 ];
