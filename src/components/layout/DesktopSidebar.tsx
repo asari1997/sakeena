@@ -16,7 +16,14 @@ import {
   ChatCircleText,
   GearSix,
   UsersThree,
+  ShoppingBag,
+  Database,
+  ShieldCheck,
 } from '@phosphor-icons/react';
+
+const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '')
+  .trim()
+  .toLowerCase();
 
 interface DesktopSidebarProps {
   familyName: string;
@@ -36,6 +43,11 @@ const KID_DESKTOP_NAV_ITEMS = [
   { href: '/keluarga', label: 'Keluarga', icon: CalendarHeart },
 ];
 
+const ADMIN_DESKTOP_NAV_ITEMS = [
+  { href: '/admin/affiliate', label: 'Affiliate & Konten', icon: ShoppingBag },
+  { href: '/admin/katalog', label: 'Katalog Shopee', icon: Database },
+];
+
 export function DesktopSidebar({
   familyName,
   memberName,
@@ -51,12 +63,31 @@ export function DesktopSidebar({
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [userEmail, setUserEmail] = useState('');
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      setUserEmail((data.user?.email || '').trim().toLowerCase());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isKidRole = useMemo(() => {
     const normalized = (memberRole || '').trim().toLowerCase();
     return normalized === 'kid' || normalized === 'anak';
   }, [memberRole]);
+
+  const isAdmin = useMemo(() => {
+    const normalized = (memberRole || '').trim().toLowerCase();
+    if (normalized === 'admin') return true;
+    if (ADMIN_EMAIL && userEmail === ADMIN_EMAIL) return true;
+    return false;
+  }, [memberRole, userEmail]);
 
   const navItems = useMemo(() => {
     return isKidRole ? KID_DESKTOP_NAV_ITEMS : SAKEENA_NAV_ITEMS;
@@ -177,6 +208,42 @@ export function DesktopSidebar({
             </Link>
           );
         })}
+
+        {/* Menu Khusus Admin (Hanya Desktop) */}
+        {isAdmin && (
+          <div className="pt-4 mt-4 border-t border-stone-100 space-y-1">
+            <div className="flex items-center gap-1.5 px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-stone-400">
+              <ShieldCheck size={13} weight="fill" className="text-[#3B665A]" />
+              <span>Admin</span>
+            </div>
+            {ADMIN_DESKTOP_NAV_ITEMS.map((item) => {
+              const IconComp = item.icon;
+              const isActive = pathname.startsWith(item.href);
+
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm transition-colors ${
+                    isActive
+                      ? 'bg-[#3B665A] text-white font-semibold'
+                      : 'text-stone-600 font-medium hover:bg-[#F6F5F1] hover:text-stone-900'
+                  }`}
+                >
+                  <IconComp
+                    size={19}
+                    weight={isActive ? 'fill' : 'regular'}
+                    className={`shrink-0 ${
+                      isActive ? 'text-white' : 'text-stone-400'
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </nav>
 
       {/* Profil Anggota + Popover */}

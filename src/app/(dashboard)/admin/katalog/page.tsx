@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase/client';
 import { localDB, LocalCatalogItem } from '@/lib/db/dexie';
@@ -19,6 +20,8 @@ import {
   FloppyDisk,
   CaretDown,
   CaretUp,
+  Megaphone,
+  ShoppingBag,
 } from '@phosphor-icons/react';
 
 const ADMIN_EMAIL = (process.env.NEXT_PUBLIC_ADMIN_EMAIL || '')
@@ -35,6 +38,14 @@ function triggerHaptic(ms = 10) {
   }
 }
 
+function mapCatalogCategoryToAffiliate(cat: string): 'ibadah' | 'dapur' | 'anak' | 'rumah' {
+  const normalized = (cat || '').toLowerCase();
+  if (normalized === 'dapur') return 'dapur';
+  if (normalized === 'anak') return 'anak';
+  if (normalized === 'ibadah') return 'ibadah';
+  return 'rumah';
+}
+
 export default function AdminKatalogPage() {
   const router = useRouter();
   const [authStatus, setAuthStatus] = useState<
@@ -43,10 +54,14 @@ export default function AdminKatalogPage() {
   const [userEmail, setUserEmail] = useState<string>('');
 
   const [items, setItems] = useState<LocalCatalogItem[]>([]);
+  const [affiliatedCatalogIds, setAffiliatedCatalogIds] = useState<Set<string>>(
+    new Set()
+  );
+  const [promotingId, setPromotingId] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<
-    'all' | 'missing_link' | 'featured'
+    'all' | 'missing_link' | 'featured' | 'affiliated'
   >('all');
 
   // State edit inline
@@ -92,25 +107,41 @@ export default function AdminKatalogPage() {
 
   const fetchCatalogFromSupabase = async () => {
     setLoadingData(true);
-    const { data, error } = await supabase
-      .from('catalog_items')
-      .select('*')
-      .order('category', { ascending: true })
-      .order('name', { ascending: true });
+    const [catRes, affRes] = await Promise.all([
+      supabase
+        .from('catalog_items')
+        .select('*')
+        .order('category', { ascending: true })
+        .order('name', { ascending: true }),
+      supabase
+        .from('affiliate_products')
+        .select('catalog_item_id')
+        .not('catalog_item_id', 'is', null),
+    ]);
 
-    if (!error && data) {
-      setItems(data);
-      await localDB.catalog_items.bulkPut(data);
+    if (!catRes.error && catRes.data) {
+      setItems(catRes.data);
+      await localDB.catalog_items.bulkPut(catRes.data);
 
       const initialLinks: Record<string, string> = {};
       const initialPrices: Record<string, string> = {};
-      data.forEach((row) => {
+      catRes.data.forEach((row) => {
         initialLinks[row.id] = row.shopee_affiliate_url || '';
         initialPrices[row.id] = String(row.estimated_price || 0);
       });
       setLinkDrafts(initialLinks);
       setPriceDrafts(initialPrices);
     }
+
+    if (!affRes.error && affRes.data) {
+      const ids = new Set(
+        affRes.data
+          .map((row) => row.catalog_item_id as string)
+          .filter(Boolean)
+      );
+      setAffiliatedCatalogIds(ids);
+    }
+
     setLoadingData(false);
   };
 
@@ -128,9 +159,12 @@ export default function AdminKatalogPage() {
       if (filterMode === 'featured') {
         return item.is_featured;
       }
+      if (filterMode === 'affiliated') {
+        return affiliatedCatalogIds.has(item.id);
+      }
       return true;
     });
-  }, [items, searchQuery, filterMode]);
+  }, [items, searchQuery, filterMode, affiliatedCatalogIds]);
 
   const missingLinkCount = useMemo(
     () =>
@@ -171,6 +205,58 @@ export default function AdminKatalogPage() {
       showToast(`"${item.name}" tersimpan`);
     }
     setSavingId(null);
+  };
+
+  const handlePromoteToAffiliate = async (item: LocalCatalogItem) => {
+    const cleanUrl = (linkDrafts[item.id] || item.shopee_affiliate_url || '').trim();
+    if (!cleanUrl) {
+      showToast('Isi & simpan link Shopee dulu sebelum dikirim ke /link');
+      return;
+    }
+
+    triggerHaptic(12);
+    setPromotingId(item.id);
+    const numericPrice = Number(priceDrafts[item.id] ?? item.estimated_price) || 0;
+
+    // Pastikan catalog_items ikut punya link terbaru terlebih dahulu
+    if (cleanUrl !== (item.shopee_affiliate_url || '')) {
+      await supabase
+        .from('catalog_items')
+        .update({
+          shopee_affiliate_url: cleanUrl,
+          estimated_price: numericPrice,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', item.id);
+    }
+
+    const { error } = await supabase.from('affiliate_products').insert({
+      catalog_item_id: item.id,
+      title: item.name,
+      category: mapCatalogCategoryToAffiliate(item.category),
+      description: 'Rekomendasi pilihan keluarga Sakeena.',
+      price:
+        numericPrice > 0
+          ? `Rp${numericPrice.toLocaleString('id-ID')}`
+          : 'Cek di Shopee',
+      shopee_url: cleanUrl,
+      commission_rate: 10,
+      estimated_commission: Math.round(numericPrice * 0.1),
+      content_status: 'ide',
+      is_active: true,
+    });
+
+    if (error) {
+      showToast(`Gagal mengirim ke /link: ${error.message}`);
+    } else {
+      setAffiliatedCatalogIds((prev) => {
+        const next = new Set(prev);
+        next.add(item.id);
+        return next;
+      });
+      showToast(`"${item.name}" dikirim ke /admin/affiliate & /link`);
+    }
+    setPromotingId(null);
   };
 
   const handleToggleFeatured = async (item: LocalCatalogItem) => {
@@ -296,20 +382,22 @@ export default function AdminKatalogPage() {
             Shortlink Shopee
           </h1>
           <p className="text-xs text-stone-500 mt-0.5">
-            Kelola tautan <code className="text-orange-600 font-semibold">s.shopee.co.id</code> & estimasi harga.
+            Kelola tautan <code className="text-orange-600 font-semibold">s.shopee.co.id</code>, harga estimasi, &amp; kirim item terpilih ke{' '}
+            <Link href="/admin/affiliate" className="font-bold text-[#3B665A] hover:underline">
+              /admin/affiliate
+            </Link>
+            .
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 self-start sm:self-auto">
-          <div className="rounded-2xl bg-orange-50 border border-orange-200/80 px-4 py-2">
-            <p className="text-[10px] font-semibold text-orange-800 uppercase">
-              Tanpa Link
-            </p>
-            <p className="text-lg font-extrabold text-orange-950 leading-tight">
-              {missingLinkCount}{' '}
-              <span className="text-xs font-semibold">item</span>
-            </p>
-          </div>
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          <Link
+            href="/admin/affiliate"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F2ED] hover:bg-stone-200/70 px-3.5 py-2.5 text-xs font-bold text-stone-700 transition-colors"
+          >
+            <ShoppingBag size={15} weight="duotone" className="text-[#EE4D2D]" />
+            <span>Affiliate ({affiliatedCatalogIds.size})</span>
+          </Link>
 
           <button
             type="button"
@@ -471,6 +559,17 @@ export default function AdminKatalogPage() {
           </button>
           <button
             type="button"
+            onClick={() => setFilterMode('affiliated')}
+            className={`px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer shrink-0 transition-colors ${
+              filterMode === 'affiliated'
+                ? 'bg-[#EE4D2D] text-white'
+                : 'bg-white text-stone-600 border border-stone-200/80'
+            }`}
+          >
+            Di /link ({affiliatedCatalogIds.size})
+          </button>
+          <button
+            type="button"
             onClick={() => setFilterMode('featured')}
             className={`px-3.5 py-2 rounded-full text-xs font-semibold cursor-pointer shrink-0 transition-colors ${
               filterMode === 'featured'
@@ -497,6 +596,7 @@ export default function AdminKatalogPage() {
             const hasChanges =
               currentLink !== (item.shopee_affiliate_url || '') ||
               Number(currentPrice) !== Number(item.estimated_price || 0);
+            const isAffiliated = affiliatedCatalogIds.has(item.id);
 
             return (
               <div
@@ -537,7 +637,12 @@ export default function AdminKatalogPage() {
                       <span>{item.default_unit}</span>
                       {item.shopee_affiliate_url && (
                         <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">
-                          Aktif
+                          Link Aktif
+                        </span>
+                      )}
+                      {isAffiliated && (
+                        <span className="rounded-full bg-orange-50 text-[#EE4D2D] border border-orange-200/80 px-2 py-0.5 text-[10px] font-bold">
+                          Di /link
                         </span>
                       )}
                     </div>
@@ -561,6 +666,9 @@ export default function AdminKatalogPage() {
                       aria-label="Harga estimasi"
                       className="w-full min-h-[38px] rounded-xl border border-stone-200 bg-[#F6F5F1] px-3 text-xs font-semibold text-stone-800 focus:bg-white focus:border-[#3B665A] focus:outline-none tabular-nums"
                     />
+                    <p className="text-[10px] font-semibold text-stone-500 mt-0.5 px-1 tabular-nums">
+                      Rp{(Number(currentPrice) || 0).toLocaleString('id-ID')}
+                    </p>
                   </div>
 
                   {item.item_type === 'product' ? (
@@ -604,6 +712,19 @@ export default function AdminKatalogPage() {
                       <FloppyDisk size={14} weight="bold" />
                       <span>{savingId === item.id ? '...' : 'Simpan'}</span>
                     </button>
+
+                    {item.item_type === 'product' && !isAffiliated && (
+                      <button
+                        type="button"
+                        onClick={() => handlePromoteToAffiliate(item)}
+                        disabled={promotingId === item.id}
+                        title="Kirim ke /admin/affiliate & /link"
+                        className="inline-flex items-center gap-1 rounded-full bg-orange-50 text-[#EE4D2D] border border-orange-200 px-3 py-2 text-[11px] font-bold hover:bg-orange-100 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                      >
+                        <Megaphone size={13} weight="bold" />
+                        <span>{promotingId === item.id ? '...' : 'Ke /link'}</span>
+                      </button>
+                    )}
 
                     {currentLink && (
                       <a
