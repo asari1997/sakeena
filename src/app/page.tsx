@@ -530,6 +530,12 @@ export default function AppLaunchPage() {
               >
                 Masuk
               </Link>
+              <Link
+                href="/link"
+                className="text-stone-700 hover:text-[#3B665A] transition-colors"
+              >
+                Rekomendasi Produk
+              </Link>
               <button
                 type="button"
                 onClick={handleStartClick}
